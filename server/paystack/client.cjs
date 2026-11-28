@@ -33,7 +33,7 @@ function validateAmount(amountCents) {
   if (!Number.isSafeInteger(amountCents) || amountCents < 100) throw new TypeError("Invalid ZAR amount");
 }
 
-function assertPreauthorizationRequest(payload) {
+function assertPreauthorizationRequest(payload, env = process.env) {
   if (!payload || typeof payload !== "object") throw new TypeError("A preauthorization request is required");
   validateReference(payload.reference);
   validateAmount(payload.amount);
@@ -41,9 +41,19 @@ function assertPreauthorizationRequest(payload) {
   if (payload.expire_action !== "release" || payload.expire_after_days < 1 || payload.expire_after_days > 7) {
     throw new TypeError("Preauthorization must release on expiry within Paystack's supported period");
   }
+  if (env.PAYSTACK_PRICING_POLICY_STATUS !== "confirmed"
+      || typeof env.PAYSTACK_PRICING_POLICY_REFERENCE !== "string"
+      || !env.PAYSTACK_PRICING_POLICY_REFERENCE.trim()) {
+    throw new Error("Paystack pricing remains unresolved; preauthorization initialization is blocked");
+  }
+  const configuredFeeBearer = env.PAYSTACK_PREAUTH_FEE_BEARER;
+  if (configuredFeeBearer !== "account"
+      || payload.metadata?.pricing_approval_reference !== env.PAYSTACK_PRICING_POLICY_REFERENCE) {
+    throw new Error("Preauthorization must use the explicitly confirmed customer recovery model with Paystack fees charged to the main account");
+  }
   const split = payload.split;
-  if (!split || split.type !== "flat" || split.currency !== "ZAR" || split.bearer_type !== "account") {
-    throw new TypeError("A flat ZAR split with StoreNest as fee bearer is required");
+  if (!split || split.type !== "flat" || split.currency !== "ZAR" || split.bearer_type !== configuredFeeBearer) {
+    throw new TypeError("A flat ZAR split with the explicitly confirmed fee bearer is required");
   }
   if (!Array.isArray(split.subaccounts) || split.subaccounts.length !== 1) {
     throw new TypeError("Each preauthorization must contain exactly one business subaccount");
@@ -54,6 +64,18 @@ function assertPreauthorizationRequest(payload) {
   }
   if (!Number.isSafeInteger(share.share) || share.share < 0 || share.share > payload.amount) {
     throw new TypeError("Invalid business split share");
+  }
+  const subtotal = payload.metadata?.goods_subtotal_cents;
+  const adjustment = payload.metadata?.approved_customer_price_adjustment_cents;
+  const eligiblePlatformAmount = payload.metadata?.storenest_commission_and_recovery_cents;
+  const platformGrossAmount = payload.metadata?.expected_platform_gross_share_cents;
+  if (!Number.isSafeInteger(subtotal) || subtotal < 100
+      || !Number.isSafeInteger(adjustment) || adjustment < 1
+      || payload.amount !== subtotal + adjustment
+      || !Number.isSafeInteger(eligiblePlatformAmount) || eligiblePlatformAmount < 0
+      || platformGrossAmount !== payload.amount - share.share
+      || platformGrossAmount !== eligiblePlatformAmount + adjustment) {
+    throw new TypeError("Customer price, platform allocation, and business split do not reconcile");
   }
 }
 
@@ -94,7 +116,7 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
 
   return Object.freeze({
     async initializePreauthorization(payload) {
-      assertPreauthorizationRequest(payload);
+      assertPreauthorizationRequest(payload, env);
       return request("/preauthorization/initialize", { method: "POST", body: payload });
     },
     async capturePreauthorization({ reference, amountCents }) {

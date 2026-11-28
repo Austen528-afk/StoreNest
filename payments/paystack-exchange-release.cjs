@@ -15,17 +15,14 @@ const PAYMENT_STATES = Object.freeze([
   "created",
   "awaiting_authorization",
   "authorized",
+  "funds_reserved",
+  "exchange_confirmed",
   "capture_requested",
   "capture_ongoing",
-  "captured",
-  "settlement_pending",
-  "settled",
-  "release_requested",
-  "release_ongoing",
-  "released",
+  "payment_captured",
+  "authorization_released",
   "capture_failed",
-  "release_failed",
-  "failed",
+  "payment_failed",
   "abandoned",
   "expired",
   "cancelled",
@@ -37,34 +34,30 @@ const PAYMENT_STATES = Object.freeze([
 
 const ALLOWED_TRANSITIONS = Object.freeze({
   created: ["awaiting_authorization", "cancelled"],
-  awaiting_authorization: ["authorized", "failed", "abandoned", "cancelled", "expired"],
-  authorized: ["capture_requested", "release_requested", "expired", "disputed"],
-  capture_requested: ["capture_ongoing", "captured", "capture_failed", "disputed"],
-  capture_ongoing: ["captured", "capture_failed", "disputed"],
-  captured: ["settlement_pending", "refund_pending", "disputed", "chargeback"],
-  settlement_pending: ["settled", "refund_pending", "disputed", "chargeback"],
-  settled: ["refund_pending", "disputed", "chargeback"],
-  release_requested: ["release_ongoing", "released", "release_failed", "disputed"],
-  release_ongoing: ["released", "release_failed", "disputed"],
-  capture_failed: ["release_requested", "disputed"],
-  release_failed: ["release_requested", "disputed"],
-  failed: ["cancelled"],
-  abandoned: ["cancelled"],
+  awaiting_authorization: ["authorized", "payment_failed", "abandoned", "cancelled", "expired"],
+  authorized: ["funds_reserved", "payment_failed", "expired", "cancelled", "disputed"],
+  funds_reserved: ["exchange_confirmed", "authorization_released", "payment_failed", "abandoned", "expired", "disputed"],
+  exchange_confirmed: ["capture_requested", "disputed"],
+  capture_requested: ["capture_ongoing", "payment_captured", "capture_failed", "payment_failed", "disputed"],
+  capture_ongoing: ["payment_captured", "capture_failed", "payment_failed", "disputed"],
+  payment_captured: ["refund_pending", "refunded", "disputed", "chargeback"],
+  capture_failed: ["authorization_released", "payment_failed", "disputed"],
+  payment_failed: ["authorization_released", "disputed"],
+  abandoned: ["authorization_released", "disputed"],
   refund_pending: ["refunded", "disputed", "chargeback"],
-  disputed: ["settlement_pending", "refund_pending", "refunded", "chargeback"],
+  disputed: ["refund_pending", "refunded", "chargeback"],
   chargeback: ["refunded"],
-  released: [],
-  expired: ["released", "release_failed", "disputed"],
-  cancelled: [],
+  authorization_released: [],
+  expired: ["authorization_released", "disputed"],
+  cancelled: ["authorization_released"],
   refunded: [],
 });
 
 const EVENT_TO_STATE = Object.freeze({
-  "preauthorization.reserve.success": "authorized",
-  "preauthorization.capture.success": "captured",
+  "preauthorization.reserve.success": "funds_reserved",
+  "preauthorization.capture.success": "payment_captured",
   "preauthorization.capture.failed": "capture_failed",
-  "preauthorization.release.success": "released",
-  "preauthorization.release.failed": "release_failed",
+  "preauthorization.release.success": "authorization_released",
 });
 
 function requireInteger(value, label, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
@@ -107,8 +100,9 @@ function quoteOrderAllocation({
     businessId,
     currency: CURRENCY,
     subtotalCents,
-    customerTotalCents: subtotalCents,
-    cardSurchargeCents: 0,
+    // Provider-cost recovery and lawful customer pricing have not been approved.
+    customerPaymentAmountCents: null,
+    customerPricingStatus: "unresolved",
     currentCommissionCents,
     reservedOutstandingFeeCents,
     recoveredOutstandingFeeCents,
@@ -151,7 +145,14 @@ function generatePaymentReference(randomBytes = crypto.randomBytes) {
   return `sn-pre-${randomBytes(16).toString("hex")}`;
 }
 
-function buildPreauthorizationRequest({ customerEmail, orderId, allocation, reference = generatePaymentReference(), callbackUrl }) {
+function buildPreauthorizationRequest({
+  customerEmail,
+  orderId,
+  allocation,
+  pricingConfiguration,
+  reference = generatePaymentReference(),
+  callbackUrl,
+}) {
   if (typeof customerEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
     throw new TypeError("Invalid customer email");
   }
@@ -165,6 +166,28 @@ function buildPreauthorizationRequest({ customerEmail, orderId, allocation, refe
   if (allocation.businessSettlementCents + allocation.platformAllocationCents !== allocation.subtotalCents) {
     throw new Error("Split shares do not match the validated order amount");
   }
+  if (!pricingConfiguration || pricingConfiguration.status !== "confirmed"
+      || typeof pricingConfiguration.approvalReference !== "string"
+      || !pricingConfiguration.approvalReference.trim()) {
+    throw new Error("Paystack fees and customer pricing remain unresolved; payment initialization is blocked");
+  }
+  const providerFeeBearer = pricingConfiguration.providerFeeBearer;
+  if (!["account", "subaccount"].includes(providerFeeBearer)) {
+    throw new TypeError("Paystack preauthorization fee bearer requires an explicit confirmed configuration");
+  }
+  const customerPaymentAmountCents = requireInteger(
+    pricingConfiguration.customerPaymentAmountCents,
+    "confirmed customer payment amount",
+    { min: allocation.subtotalCents, max: 100000000 },
+  );
+  const customerPriceAdjustmentCents = customerPaymentAmountCents - allocation.subtotalCents;
+  if (customerPriceAdjustmentCents <= 0) {
+    throw new Error("A positive customer processing-cost recovery is required; StoreNest cannot absorb provider fees into its commission");
+  }
+  if (providerFeeBearer !== "account") {
+    throw new Error("The confirmed pricing model must route provider costs through StoreNest's separate customer recovery allocation");
+  }
+  const expectedPlatformGrossShareCents = allocation.platformAllocationCents + customerPriceAdjustmentCents;
   if (typeof reference !== "string" || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference)) {
     throw new TypeError("Invalid Paystack reference");
   }
@@ -176,7 +199,7 @@ function buildPreauthorizationRequest({ customerEmail, orderId, allocation, refe
 
   return Object.freeze({
     email: customerEmail,
-    amount: allocation.subtotalCents,
+    amount: customerPaymentAmountCents,
     currency: CURRENCY,
     reference,
     expire_action: "release",
@@ -185,13 +208,23 @@ function buildPreauthorizationRequest({ customerEmail, orderId, allocation, refe
       name: `StoreNest order ${orderId}`.slice(0, 100),
       type: "flat",
       currency: CURRENCY,
-      bearer_type: "account",
+      bearer_type: providerFeeBearer,
+      ...(providerFeeBearer === "subaccount" ? { bearer_subaccount: allocation.subaccountCode } : {}),
       subaccounts: [{
         subaccount: allocation.subaccountCode,
         share: allocation.businessSettlementCents,
       }],
     },
-    metadata: { order_id: orderId, business_id: allocation.businessId, purpose: "exchange_confirmed_order" },
+    metadata: {
+      order_id: orderId,
+      business_id: allocation.businessId,
+      purpose: "exchange_confirmed_order",
+      goods_subtotal_cents: allocation.subtotalCents,
+      approved_customer_price_adjustment_cents: customerPriceAdjustmentCents,
+      pricing_approval_reference: pricingConfiguration.approvalReference,
+      storenest_commission_and_recovery_cents: allocation.platformAllocationCents,
+      expected_platform_gross_share_cents: expectedPlatformGrossShareCents,
+    },
     ...(callbackUrl ? { callback_url: callbackUrl } : {}),
   });
 }
@@ -201,17 +234,22 @@ function assertCaptureEligible(snapshot, now = Date.now()) {
   if (snapshot.paymentMethod !== "card") throw new Error("Only a card order can be captured by this flow");
   if (snapshot.orderStatus !== "completed") throw new Error("Order collection has not been completed");
   if (!snapshot.collectionPinConsumedAt) throw new Error("Collection PIN verification is not recorded");
-  if (snapshot.paymentState !== "authorized") throw new Error("Payment is not in the authorized state");
+  if (snapshot.paymentState !== "funds_reserved") throw new Error("Payment funds are not reserved");
   if (snapshot.captureAttemptExists !== false) throw new Error("A capture has already been requested");
   const expiry = Date.parse(snapshot.authorizationExpiresAt);
   if (!Number.isFinite(expiry) || expiry <= now) throw new Error("Card authorization has expired");
   requireInteger(snapshot.reservedAmountCents, "reserved amount", { min: 100 });
   requireInteger(snapshot.captureAmountCents, "capture amount", { min: 100 });
+  requireInteger(snapshot.customerPaymentAmountCents, "customer payment amount", { min: 100 });
+  requireInteger(snapshot.customerPriceAdjustmentCents, "customer price adjustment", { min: 1 });
+  if (snapshot.validatedOrderSubtotalCents + snapshot.customerPriceAdjustmentCents !== snapshot.customerPaymentAmountCents) {
+    throw new Error("Customer payment does not match the validated order and approved adjustment");
+  }
   if (snapshot.captureAmountCents > snapshot.reservedAmountCents) {
     throw new Error("Capture amount exceeds the reserved amount");
   }
-  if (snapshot.captureAmountCents !== snapshot.validatedOrderSubtotalCents) {
-    throw new Error("Capture amount does not match the validated order total");
+  if (snapshot.captureAmountCents !== snapshot.customerPaymentAmountCents) {
+    throw new Error("Capture amount does not match the authorized customer payment");
   }
   if (typeof snapshot.reference !== "string" || !snapshot.reference) throw new Error("Missing provider reference");
   return true;
@@ -349,7 +387,13 @@ function validatePreauthorizationEvent(event, { reference, reservedAmountCents, 
   requireInteger(providerAmount, "provider amount", { min: 1 });
   if (providerAmount !== expectedAmount) throw new Error("Provider amount mismatch");
   const nextState = EVENT_TO_STATE[event.event];
-  if (data.status && data.status !== nextState && !(nextState === "authorized" && data.status === "authorized")) {
+  const permittedProviderStatuses = {
+    "preauthorization.reserve.success": ["reserved", "authorized", "success"],
+    "preauthorization.capture.success": ["captured", "success"],
+    "preauthorization.capture.failed": ["failed", "capture_failed"],
+    "preauthorization.release.success": ["released", "success"],
+  }[event.event];
+  if (data.status && !permittedProviderStatuses.includes(data.status)) {
     throw new Error("Provider status does not match event");
   }
   return Object.freeze({
@@ -400,7 +444,7 @@ function reconcileSplitSettlement({ expected, observations }) {
     captureSettlementId: capture.settlementId ?? null,
     platformSettlementId: platform.settlementId,
     businessSettlementId: business.settlementId,
-    collectedPlatformFeeCents: platformGrossShareCents,
+    collectedPlatformFeeCents: (expected.currentCommissionCents ?? 0) + (expected.recoveredOutstandingFeeCents ?? 0),
     recoveredOutstandingFeeCents: expected.recoveredOutstandingFeeCents ?? 0,
     currentCommissionCents: expected.currentCommissionCents ?? 0,
     providerFeesCents: platform.providerFeesCents,

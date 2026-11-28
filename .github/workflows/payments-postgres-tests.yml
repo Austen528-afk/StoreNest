@@ -1,0 +1,44 @@
+name: Card financial ledger PostgreSQL tests
+on:
+  push:
+    branches: [feat/paystack-card-payments]
+    paths:
+      - 'supabase/migrations/**'
+      - 'tests/postgres/**'
+      - '.github/workflows/payments-postgres-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: storenest_synthetic
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storenest_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: storenest_synthetic
+    steps:
+      - name: Check out payment development branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run synthetic PostgreSQL ledger and concurrency tests
+        run: tests/postgres/run-financial-postgres-tests.sh

@@ -23,11 +23,13 @@ function captureSnapshot(overrides = {}) {
     paymentMethod: "card",
     orderStatus: "completed",
     collectionPinConsumedAt: "2026-11-28T10:00:00.000Z",
-    paymentState: "authorized",
+    paymentState: "funds_reserved",
     captureAttemptExists: false,
     authorizationExpiresAt: "2026-12-01T10:00:00.000Z",
-    reservedAmountCents: 10000,
-    captureAmountCents: 10000,
+    reservedAmountCents: 10564,
+    captureAmountCents: 10564,
+    customerPaymentAmountCents: 10564,
+    customerPriceAdjustmentCents: 564,
     validatedOrderSubtotalCents: 10000,
     reference: "sn-pre-test-order-001",
     ...overrides,
@@ -41,20 +43,30 @@ function captureWebhook() {
       id: 745,
       status: "captured",
       reference: "sn-pre-test-order-001",
-      amount: 10000,
-      captured_amount: 10000,
+      amount: 10564,
+      captured_amount: 10564,
       currency: "ZAR",
       transaction_id: "900123",
     },
   };
 }
 
-test("R100 order allocation keeps the customer total at subtotal and estimates provider VAT separately", () => {
+function syntheticPricingConfiguration(overrides = {}) {
+  return {
+    status: "confirmed",
+    approvalReference: "synthetic-test-pricing-fixture",
+    customerPaymentAmountCents: 10564,
+    providerFeeBearer: "account",
+    ...overrides,
+  };
+}
+
+test("R100 fee allocation keeps provider pricing unresolved and estimates provider VAT separately", () => {
   const allocation = orderAllocation();
   const providerCost = exchange.estimatePreauthorizationCost({ amountCents: 10000 });
 
-  assert.equal(allocation.customerTotalCents, 10000);
-  assert.equal(allocation.cardSurchargeCents, 0);
+  assert.equal(allocation.customerPaymentAmountCents, null);
+  assert.equal(allocation.customerPricingStatus, "unresolved");
   assert.equal(allocation.currentCommissionCents, 500);
   assert.equal(allocation.businessSettlementCents, 9500);
   assert.equal(allocation.platformAllocationCents, 500);
@@ -81,24 +93,26 @@ test("outstanding fee recovery cannot exceed available net earnings", () => {
   assert.equal(allocation.remainingOutstandingFeeCents, 9905);
 });
 
-test("each business order receives its own reference, verified subaccount, and flat split", () => {
+test("each business order receives its own verified subaccount and flat split only with explicit pricing configuration", () => {
   const first = orderAllocation({ businessId: "business-A", subaccountCode: "ACCT_BusinessA01" });
   const second = orderAllocation({ businessId: "business-B", subaccountCode: "ACCT_BusinessB01" });
   const firstRequest = exchange.buildPreauthorizationRequest({
     customerEmail: "customer@example.com",
     orderId: "order-A",
     allocation: first,
+    pricingConfiguration: syntheticPricingConfiguration(),
     reference: "sn-pre-order-A-0001",
   });
   const secondRequest = exchange.buildPreauthorizationRequest({
     customerEmail: "customer@example.com",
     orderId: "order-B",
     allocation: second,
+    pricingConfiguration: syntheticPricingConfiguration({ approvalReference: "synthetic-test-pricing-fixture-2" }),
     reference: "sn-pre-order-B-0001",
   });
 
   assert.notEqual(firstRequest.reference, secondRequest.reference);
-  assert.equal(firstRequest.amount, 10000);
+  assert.equal(firstRequest.amount, 10564);
   assert.equal(firstRequest.expire_action, "release");
   assert.equal(firstRequest.expire_after_days, 5);
   assert.equal(firstRequest.split.type, "flat");
@@ -106,7 +120,21 @@ test("each business order receives its own reference, verified subaccount, and f
   assert.equal(firstRequest.split.subaccounts.length, 1);
   assert.equal(firstRequest.split.subaccounts[0].share, 9500);
   assert.equal(firstRequest.split.subaccounts[0].subaccount, "ACCT_BusinessA01");
+  assert.equal(firstRequest.metadata.approved_customer_price_adjustment_cents, 564);
+  assert.equal(firstRequest.metadata.storenest_commission_and_recovery_cents, 500);
+  assert.equal(firstRequest.metadata.expected_platform_gross_share_cents, 1064);
   assert.equal(secondRequest.split.subaccounts[0].subaccount, "ACCT_BusinessB01");
+});
+
+test("unresolved customer pricing or provider fee allocation blocks preauthorization construction", () => {
+  const allocation = orderAllocation();
+  assert.throws(() => exchange.buildPreauthorizationRequest({
+    customerEmail: "customer@example.com", orderId: "order-1", allocation, reference: "sn-pre-order-1",
+  }), /pricing remain unresolved/);
+  assert.throws(() => exchange.buildPreauthorizationRequest({
+    customerEmail: "customer@example.com", orderId: "order-1", allocation, reference: "sn-pre-order-1",
+    pricingConfiguration: syntheticPricingConfiguration({ providerFeeBearer: "unresolved" }),
+  }), /fee bearer/);
 });
 
 test("unverified bank mapping, invalid order values, and insecure callback URLs are rejected", () => {
@@ -116,6 +144,7 @@ test("unverified bank mapping, invalid order values, and insecure callback URLs 
   const allocation = orderAllocation();
   assert.throws(() => exchange.buildPreauthorizationRequest({
     customerEmail: "customer@example.com", orderId: "order-1", allocation,
+    pricingConfiguration: syntheticPricingConfiguration(),
     reference: "sn-pre-order-1", callbackUrl: "http://example.com/callback",
   }), /HTTPS/);
 });
@@ -124,12 +153,12 @@ test("authorization, ready status, expiry, and duplicate capture requests cannot
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentMethod: "pay_on_collection" })), /Only a card order/);
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ orderStatus: "ready" })), /not been completed/);
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ collectionPinConsumedAt: null })), /PIN verification/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentState: "captured" })), /authorized state/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentState: "payment_captured" })), /funds are not reserved/);
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAttemptExists: true })), /already been requested/);
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ authorizationExpiresAt: "2026-11-27T00:00:00.000Z" }), Date.parse("2026-11-28T00:00:00.000Z")), /expired/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAmountCents: 10001 })), /exceeds/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAmountCents: 10565 })), /exceeds/);
   assert.equal(exchange.assertCaptureEligible(captureSnapshot(), Date.parse("2026-11-28T12:00:00.000Z")), true);
-  assert.throws(() => exchange.transitionPaymentState("authorized", "captured"), /not allowed/);
+  assert.throws(() => exchange.transitionPaymentState("authorized", "capture_requested"), /not allowed/);
 });
 
 test("capture orchestration calls the trusted database claim before Paystack and does not trust browser state", async () => {
@@ -151,7 +180,7 @@ test("capture orchestration calls the trusted database claim before Paystack and
   const result = await exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider });
   assert.deepEqual(calls, [
     ["claim", "order-1"],
-    ["capture", "sn-pre-test-order-001", 10000],
+    ["capture", "sn-pre-test-order-001", 10564],
     ["persist", "attempt-1", "ongoing"],
   ]);
   assert.equal(result.providerStatus, "ongoing");
@@ -247,16 +276,16 @@ test("Paystack webhook signature validates raw bytes and rejects stale or altere
 test("preauthorization webhook validates reference, amount, currency, and provider status", () => {
   const event = captureWebhook();
   const normalized = exchange.validatePreauthorizationEvent(event, {
-    reference: "sn-pre-test-order-001", reservedAmountCents: 10000, captureAmountCents: 10000,
+    reference: "sn-pre-test-order-001", reservedAmountCents: 10564, captureAmountCents: 10564,
   });
-  assert.equal(normalized.nextState, "captured");
+  assert.equal(normalized.nextState, "payment_captured");
   assert.equal(normalized.providerTransactionId, "900123");
   assert.throws(() => exchange.validatePreauthorizationEvent(event, {
-    reference: "sn-pre-another-order", reservedAmountCents: 10000,
+    reference: "sn-pre-another-order", reservedAmountCents: 10564,
   }), /reference mismatch/);
   assert.throws(() => exchange.validatePreauthorizationEvent({
-    ...event, data: { ...event.data, amount: 9999, captured_amount: 9999 },
-  }, { reference: event.data.reference, reservedAmountCents: 10000 }), /amount mismatch/);
+    ...event, data: { ...event.data, amount: 10563, captured_amount: 10563 },
+  }, { reference: event.data.reference, reservedAmountCents: 10564 }), /amount mismatch/);
   assert.throws(() => exchange.validatePreauthorizationEvent({
     ...event, data: { ...event.data, currency: "USD" },
   }, { reference: event.data.reference, reservedAmountCents: 10000 }), /currency mismatch/);
@@ -275,18 +304,19 @@ test("settlement fee obligations and split shares are reconciled only with both 
   const expected = {
     reference: "sn-pre-test-order-001",
     currency: "ZAR",
-    capturedAmountCents: 20000,
-    platformGrossShareCents: 1500,
+    capturedAmountCents: 20564,
+    customerPriceAdjustmentCents: 564,
+    platformGrossShareCents: 2064,
     businessGrossShareCents: 18500,
     currentCommissionCents: 1000,
     recoveredOutstandingFeeCents: 500,
     subaccountCode: "ACCT_BusinessOne01",
   };
   const observations = {
-    capture: { status: "captured", reference: expected.reference, currency: "ZAR", amountCents: 20000, settlementId: "capture-settlement" },
+    capture: { status: "captured", reference: expected.reference, currency: "ZAR", amountCents: 20564, settlementId: "capture-settlement" },
     platformSettlement: {
       status: "success", settlementId: "platform-settlement", reference: expected.reference,
-      currency: "ZAR", grossAllocationCents: 1500, providerFeesCents: 797, netSettlementCents: 703,
+      currency: "ZAR", grossAllocationCents: 2064, providerFeesCents: 564, netSettlementCents: 1500,
     },
     businessSettlement: {
       status: "success", settlementId: "business-settlement", reference: expected.reference,
@@ -296,8 +326,8 @@ test("settlement fee obligations and split shares are reconciled only with both 
   const result = exchange.reconcileSplitSettlement({ expected, observations });
   assert.equal(result.reconciled, true);
   assert.equal(result.collectedPlatformFeeCents, 1500);
-  assert.equal(result.providerFeesCents, 797);
-  assert.equal(result.platformNetSettlementCents, 703);
+  assert.equal(result.providerFeesCents, 564);
+  assert.equal(result.platformNetSettlementCents, 1500);
   assert.throws(() => exchange.reconcileSplitSettlement({
     expected,
     observations: { ...observations, businessSettlement: { ...observations.businessSettlement, status: "pending" } },
@@ -336,14 +366,14 @@ test("publisher commission requires completed exchange and reconciled StoreNest 
 });
 
 test("cancel, release, refund, dispute, chargeback, and expiry remain distinct states", () => {
-  assert.equal(exchange.transitionPaymentState("authorized", "release_requested"), "release_requested");
-  assert.equal(exchange.transitionPaymentState("release_requested", "released"), "released");
-  assert.equal(exchange.transitionPaymentState("captured", "refund_pending"), "refund_pending");
-  assert.equal(exchange.transitionPaymentState("settlement_pending", "disputed"), "disputed");
-  assert.equal(exchange.transitionPaymentState("settled", "chargeback"), "chargeback");
+  assert.equal(exchange.transitionPaymentState("funds_reserved", "exchange_confirmed"), "exchange_confirmed");
+  assert.equal(exchange.transitionPaymentState("exchange_confirmed", "capture_requested"), "capture_requested");
+  assert.equal(exchange.transitionPaymentState("payment_captured", "refund_pending"), "refund_pending");
+  assert.equal(exchange.transitionPaymentState("payment_captured", "disputed"), "disputed");
+  assert.equal(exchange.transitionPaymentState("disputed", "chargeback"), "chargeback");
   assert.equal(exchange.transitionPaymentState("awaiting_authorization", "abandoned"), "abandoned");
   assert.throws(() => exchange.transitionPaymentState("expired", "capture_requested"), /not allowed/);
-  assert.throws(() => exchange.transitionPaymentState("authorized", "cancelled"), /not allowed/);
+  assert.throws(() => exchange.transitionPaymentState("authorized", "capture_requested"), /not allowed/);
   assert.throws(() => exchange.transitionPaymentState("ready", "captured"), /Unknown payment state/);
 });
 
@@ -368,6 +398,9 @@ test("test client initializes an expiring release-only preauthorization over HTT
       PAYSTACK_TEST_MODE: "true",
       NODE_ENV: "development",
       STORENEST_PAYMENT_BRANCH: "feat/paystack-card-payments",
+      PAYSTACK_PRICING_POLICY_STATUS: "confirmed",
+      PAYSTACK_PRICING_POLICY_REFERENCE: "synthetic-test-pricing-fixture",
+      PAYSTACK_PREAUTH_FEE_BEARER: "account",
     },
     fetchImpl: async (url, options) => {
       requests.push({ url, options });
@@ -375,7 +408,8 @@ test("test client initializes an expiring release-only preauthorization over HTT
     },
   });
   const payload = exchange.buildPreauthorizationRequest({
-    customerEmail: "customer@example.com", orderId: "order-1", allocation: orderAllocation(), reference: "sn-pre-order-1",
+    customerEmail: "customer@example.com", orderId: "order-1", allocation: orderAllocation(),
+    pricingConfiguration: syntheticPricingConfiguration(), reference: "sn-pre-order-1",
   });
   const response = await client.initializePreauthorization(payload);
   assert.equal(response.status, true);
@@ -387,4 +421,23 @@ test("test client initializes an expiring release-only preauthorization over HTT
 
   await client.listSettlements({ subaccountId: 12345 });
   assert.match(requests[1].url, /subaccount=12345/);
+});
+
+test("test client refuses preauthorization without an explicit pricing approval", async () => {
+  let requests = 0;
+  const client = createPaystackTestClient({
+    env: {
+      PAYSTACK_SECRET_KEY: "sk_test_example_only",
+      PAYSTACK_TEST_MODE: "true",
+      NODE_ENV: "development",
+      STORENEST_PAYMENT_BRANCH: "feat/paystack-card-payments",
+    },
+    fetchImpl: async () => { requests += 1; throw new Error("Network must not be reached"); },
+  });
+  const payload = exchange.buildPreauthorizationRequest({
+    customerEmail: "customer@example.com", orderId: "order-1", allocation: orderAllocation(),
+    pricingConfiguration: syntheticPricingConfiguration(), reference: "sn-pre-order-1",
+  });
+  await assert.rejects(() => client.initializePreauthorization(payload), /pricing remains unresolved/);
+  assert.equal(requests, 0);
 });
