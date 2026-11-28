@@ -8,3 +8,4 @@ psql --no-password --set=ON_ERROR_STOP=1 --file=supabase/migrations/202611290100
 psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/card-financial-ledger.sql
 psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/fee-recovery-concurrency-setup.sql
 bash tests/postgres/run-concurrent-fee-recovery.sh
+bash tests/postgres/run-concurrent-card-capture.sh
