@@ -1,0 +1,146 @@
+"use strict";
+
+const API_BASE = "https://api.paystack.co";
+const DEVELOPMENT_BRANCH = "feat/paystack-card-payments";
+
+function assertTestOnlyEnvironment(env = process.env) {
+  const secret = env.PAYSTACK_SECRET_KEY;
+  if (env.PAYSTACK_TEST_MODE !== "true") throw new Error("Paystack test mode is not explicitly enabled");
+  if (typeof secret !== "string" || !secret.startsWith("sk_test_")) {
+    throw new Error("A Paystack test secret key is required");
+  }
+  if (env.NODE_ENV === "production" || env.VERCEL_ENV === "production") {
+    throw new Error("Paystack test client is disabled in production");
+  }
+  const deployedBranch = env.VERCEL_GIT_COMMIT_REF;
+  const localBranch = env.STORENEST_PAYMENT_BRANCH;
+  if (deployedBranch && deployedBranch !== DEVELOPMENT_BRANCH) {
+    throw new Error("Paystack test client is restricted to the payment development branch");
+  }
+  if (!deployedBranch && localBranch !== DEVELOPMENT_BRANCH) {
+    throw new Error("Set STORENEST_PAYMENT_BRANCH to the payment development branch for local tests");
+  }
+  return secret;
+}
+
+function validateReference(reference) {
+  if (typeof reference !== "string" || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference)) {
+    throw new TypeError("Invalid Paystack reference");
+  }
+}
+
+function validateAmount(amountCents) {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 100) throw new TypeError("Invalid ZAR amount");
+}
+
+function assertPreauthorizationRequest(payload) {
+  if (!payload || typeof payload !== "object") throw new TypeError("A preauthorization request is required");
+  validateReference(payload.reference);
+  validateAmount(payload.amount);
+  if (payload.currency !== "ZAR") throw new TypeError("Paystack South African preauthorization requires ZAR");
+  if (payload.expire_action !== "release" || payload.expire_after_days < 1 || payload.expire_after_days > 7) {
+    throw new TypeError("Preauthorization must release on expiry within Paystack's supported period");
+  }
+  const split = payload.split;
+  if (!split || split.type !== "flat" || split.currency !== "ZAR" || split.bearer_type !== "account") {
+    throw new TypeError("A flat ZAR split with StoreNest as fee bearer is required");
+  }
+  if (!Array.isArray(split.subaccounts) || split.subaccounts.length !== 1) {
+    throw new TypeError("Each preauthorization must contain exactly one business subaccount");
+  }
+  const share = split.subaccounts[0];
+  if (!share || typeof share.subaccount !== "string" || !/^ACCT_[A-Za-z0-9]+$/.test(share.subaccount)) {
+    throw new TypeError("Invalid business subaccount");
+  }
+  if (!Number.isSafeInteger(share.share) || share.share < 0 || share.share > payload.amount) {
+    throw new TypeError("Invalid business split share");
+  }
+}
+
+function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 12000 } = {}) {
+  const secret = assertTestOnlyEnvironment(env);
+  if (typeof fetchImpl !== "function") throw new TypeError("Fetch is unavailable");
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 60000) throw new TypeError("Invalid timeout");
+
+  async function request(path, { method = "GET", body } = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(`${API_BASE}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: controller.signal,
+        redirect: "error",
+      });
+      let payload;
+      try { payload = await response.json(); } catch { throw new Error(`Paystack returned an unreadable response (${response.status})`); }
+      if (!response.ok || payload?.status !== true) {
+        throw new Error(`Paystack request failed (${response.status})`);
+      }
+      return payload;
+    } catch (error) {
+      if (error?.name === "AbortError") throw new Error("Paystack request timed out");
+      if (/^Paystack request failed|^Paystack returned an unreadable response/.test(error?.message ?? "")) throw error;
+      throw new Error("Paystack request failed before a verified response was received");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  return Object.freeze({
+    async initializePreauthorization(payload) {
+      assertPreauthorizationRequest(payload);
+      return request("/preauthorization/initialize", { method: "POST", body: payload });
+    },
+    async capturePreauthorization({ reference, amountCents }) {
+      validateReference(reference);
+      validateAmount(amountCents);
+      return request("/preauthorization/capture", {
+        method: "POST",
+        body: { reference, amount: amountCents, currency: "ZAR" },
+      });
+    },
+    async releasePreauthorization({ reference }) {
+      validateReference(reference);
+      return request("/preauthorization/release", { method: "POST", body: { reference } });
+    },
+    async verifyPreauthorization({ reference }) {
+      validateReference(reference);
+      return request(`/preauthorization/verify/${encodeURIComponent(reference)}`);
+    },
+    async listSettlements({ page = 1, perPage = 50, from, to, subaccountId } = {}) {
+      validatePage(page, perPage);
+      const query = new URLSearchParams({ page: String(page), perPage: String(perPage) });
+      if (from) query.set("from", requireTimestamp(from));
+      if (to) query.set("to", requireTimestamp(to));
+      if (subaccountId !== undefined) {
+        if (subaccountId !== "none" && !/^\d+$/.test(String(subaccountId))) throw new TypeError("Invalid Paystack subaccount id");
+        query.set("subaccount", String(subaccountId));
+      }
+      return request(`/settlement?${query.toString()}`);
+    },
+    async listSettlementTransactions({ settlementId, page = 1, perPage = 100 }) {
+      if (!/^[A-Za-z0-9_-]+$/.test(String(settlementId ?? ""))) throw new TypeError("Invalid settlement id");
+      validatePage(page, perPage);
+      return request(`/settlement/${encodeURIComponent(settlementId)}/transactions?page=${page}&perPage=${perPage}`);
+    },
+  });
+}
+
+function validatePage(page, perPage) {
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(perPage) || perPage < 1 || perPage > 100) {
+    throw new TypeError("Invalid settlement page");
+  }
+}
+
+function requireTimestamp(value) {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new TypeError("Invalid settlement timestamp");
+  return value;
+}
+
+module.exports = { createPaystackTestClient, assertTestOnlyEnvironment, assertPreauthorizationRequest };
