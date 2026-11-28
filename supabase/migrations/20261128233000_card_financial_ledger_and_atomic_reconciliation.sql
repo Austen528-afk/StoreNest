@@ -1169,8 +1169,9 @@ BEGIN
     RAISE EXCEPTION 'Paystack settlement evidence does not match the captured order allocation.' USING errcode = '22023';
   END IF;
 
-  SELECT * INTO v_existing FROM private.card_payment_settlements
-   WHERE payment_attempt_id = v_attempt.id;
+  SELECT settlement.* INTO v_existing
+  FROM private.card_payment_settlements AS settlement
+  WHERE settlement.payment_attempt_id = v_attempt.id;
   IF FOUND THEN
     IF v_existing.provider_event_id IS DISTINCT FROM p_provider_event_id
        OR v_existing.provider_reference IS DISTINCT FROM p_provider_reference
