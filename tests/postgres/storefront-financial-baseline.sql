@@ -138,13 +138,17 @@ DECLARE
   v_fee_id uuid;
   v_fee numeric(12,2);
 BEGIN
-  SELECT o, b.owner_id, b.name, p.referred_by_publisher_id
-    INTO v_order, v_owner, v_name, v_publisher
+  SELECT o.* INTO v_order
   FROM public.storefront_orders o
-  JOIN public.businesses b ON b.id = o.business_id
-  LEFT JOIN public.business_owner_profiles p ON p.user_id = b.owner_id
   WHERE o.id = p_order_id
-  FOR UPDATE OF o;
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+
+  SELECT b.owner_id, b.name, p.referred_by_publisher_id
+    INTO v_owner, v_name, v_publisher
+  FROM public.businesses b
+  LEFT JOIN public.business_owner_profiles p ON p.user_id = b.owner_id
+  WHERE b.id = v_order.business_id;
   IF NOT FOUND OR v_order.payment_method <> 'pay_on_collection'
      OR v_order.payment_status <> 'paid' OR v_order.status <> 'completed'
      OR v_publisher IS NULL THEN RETURN; END IF;
