@@ -43,10 +43,13 @@ BEGIN
     '00000000-0000-0000-0000-000000000401', '111111'
   );
   IF NOT v_result.verified OR v_result.status <> 'completed' THEN RAISE EXCEPTION 'Correct PIN did not complete the exchange.'; END IF;
-  SELECT * INTO v_result FROM storenest_private.verify_storefront_order_collection_pin(
-    '00000000-0000-0000-0000-000000000401', '111111'
-  );
-  IF v_result.verified THEN RAISE EXCEPTION 'Consumed PIN was accepted twice.'; END IF;
+  BEGIN
+    SELECT * INTO v_result FROM storenest_private.verify_storefront_order_collection_pin(
+      '00000000-0000-0000-0000-000000000401', '111111'
+    );
+    RAISE EXCEPTION 'Consumed PIN was accepted twice.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
   SELECT * INTO v_result FROM storenest_private.confirm_storefront_order_cash_payment(
     '00000000-0000-0000-0000-000000000401'
   );
@@ -163,6 +166,13 @@ BEGIN
     '00000000-0000-0000-0000-000000000403', '333333'
   );
   IF NOT v_result.verified THEN RAISE EXCEPTION 'Valid card order PIN was not accepted.'; END IF;
+  BEGIN
+    SELECT * INTO v_result FROM storenest_private.verify_storefront_order_collection_pin(
+      '00000000-0000-0000-0000-000000000403', '333333'
+    );
+    RAISE EXCEPTION 'Consumed card collection PIN was accepted twice.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
   SELECT * INTO v_capture FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
   IF v_capture.decision <> 'claimed' OR v_capture.amount_cents <> 20564 THEN RAISE EXCEPTION 'PIN-confirmed capture was not claimed.'; END IF;
   SELECT * INTO v_result FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
