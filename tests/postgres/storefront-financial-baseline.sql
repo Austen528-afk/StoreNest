@@ -42,6 +42,7 @@ CREATE TABLE public.storefront_orders (
   customer_name text NOT NULL DEFAULT 'Synthetic Customer',
   contact_phone text NOT NULL DEFAULT '+27000000000',
   contact_email text,
+  tracking_token text NOT NULL DEFAULT pg_catalog.gen_random_uuid()::text,
   payment_method text NOT NULL CHECK (payment_method IN ('pay_on_collection', 'card')),
   payment_status text NOT NULL DEFAULT 'unpaid'
     CHECK (payment_status IN ('unpaid', 'pending', 'paid', 'failed', 'refunded')),
