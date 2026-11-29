@@ -9,7 +9,12 @@ SET search_path = ''
 AS $function$
 BEGIN
   IF NEW.payment_method = 'card'
-     AND NEW.status IN ('accepted', 'preparing', 'prepared', 'ready', 'completed') THEN
+     AND NEW.status IN ('accepted', 'preparing', 'prepared', 'ready', 'completed')
+     AND (
+       TG_OP = 'INSERT'
+       OR NEW.status IS DISTINCT FROM OLD.status
+       OR NEW.payment_method IS DISTINCT FROM OLD.payment_method
+     ) THEN
     IF TG_OP = 'INSERT' THEN
       RAISE EXCEPTION 'A card order cannot proceed until Paystack funds are verified as reserved.'
         USING errcode = '23514';
