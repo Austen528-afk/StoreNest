@@ -16,7 +16,7 @@ The browser harness blocks every non-read request except these three explicitly 
 - `browse_storenest_category`
 - `latest_storenest_category_items`
 
-They allow anonymous public listings and their public image URLs to load so storefront and Cloudflare R2 behavior can be measured. The test does not call customer order, booking, payment, inbox, mutation or authorization endpoints. No request or response body is saved in the report.
+They allow anonymous public listings and their public image URLs to load so storefront image origins can be observed, including Cloudflare R2 where a listing uses it. The main cold/returning comparison disables the browser HTTP cache to keep network requests comparable; a separate mobile 4G check enables it and records browser cache hits across two storefront visits. The test does not call customer order, booking, payment, inbox, mutation or authorization endpoints. No request or response body or image URL is saved in the report.
 
 The service-worker browser checks start with both the original and previous optimized workers, open multiple tabs, force an update with one deliberately unsafe shell response, verify the old shell remains usable, then retry with the valid Phase 2 shell. The new worker must wait while old tabs remain open; after they close, the browser verifies activation, obsolete-cache deletion, unrelated-cache preservation, cache exclusions, offline reopening and reconnection. This avoids forcing a controller change or page reload during an active session. The separate Save Data check verifies that idle and focus preloads are suppressed while an explicit Chat Centre click still loads the feature.
 
@@ -24,7 +24,7 @@ The workflow writes JSON and a progress report after every startup sample. If la
 
 ## Output notes
 
-`report.md` contains medians, p25–p75 ranges and successful sample counts. `results.json` contains raw per-run timings, route and network summaries, and each service-worker check. `menuOpenMs` and Chat Centre action times are scripted durations, not INP. Cross-origin byte counts may be unavailable when the provider does not expose `Content-Length` or Resource Timing data.
+`report.md` contains medians, p25–p75 ranges and successful sample counts. `results.json` contains raw per-run timings, route and network summaries, image cache observations, and each service-worker check. Chat acknowledgement records the loading cue or open panel, while usable time waits for the message list to leave its loading state. These scripted action timings are not field INP. Cross-origin byte counts may be unavailable when the provider does not expose `Content-Length` or Resource Timing data.
 
 These are laboratory measurements, not real South African handset data or Vercel edge timings. Authenticated operations, logout and account switching are not exercised without an authorized isolated test account. No checkout, order, booking or payment submission is run.
 

@@ -653,6 +653,100 @@ async function runSaveDataCheck(browser, root) {
   };
 }
 
+async function runPublicMediaCacheCheck(browser, root) {
+  const server = await createStaticServer(root);
+  const origin = server.baseUrl;
+  const blocked = { count: 0 };
+  const profile = PROFILES.find(item => item.name === "mobile-4g");
+  const { context, page, cdp, monitor } = await makePage(browser, profile, origin, blocked);
+  const imageRecords = [];
+  const recordsByRequestId = new Map();
+  const cacheServedRequestIds = new Set();
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
+  cdp.on("Network.responseReceived", event => {
+    if (event.type !== "Image") return;
+    const info = classify(event.response.url, origin);
+    const headers = event.response.headers || {};
+    const record = {
+      host: info.host,
+      status: event.response.status,
+      cacheControl: headers["cache-control"] || headers["Cache-Control"] || null,
+      fromDiskCache: Boolean(event.response.fromDiskCache),
+      fromServiceWorker: Boolean(event.response.fromServiceWorker),
+      servedFromCache: cacheServedRequestIds.has(event.requestId),
+      encodedBytes: null
+    };
+    recordsByRequestId.set(event.requestId, record);
+    imageRecords.push(record);
+  });
+  cdp.on("Network.requestServedFromCache", event => {
+    cacheServedRequestIds.add(event.requestId);
+    const record = recordsByRequestId.get(event.requestId);
+    if (record) record.servedFromCache = true;
+  });
+  cdp.on("Network.loadingFinished", event => {
+    const record = recordsByRequestId.get(event.requestId);
+    if (record) record.encodedBytes = Math.round(event.encodedDataLength || 0);
+  });
+
+  const result = { networkProfile: profile.name, browserHttpCacheEnabled: true };
+  const summarizeVisit = records => ({
+    imageRequests: records.length,
+    successfulImageRequests: records.filter(item => item.status >= 200 && item.status < 400).length,
+    imageHosts: [...new Set(records.map(item => item.host))],
+    responseCacheControl: [...new Set(records.map(item => item.cacheControl).filter(Boolean))],
+    browserCacheHits: records.filter(item => item.fromDiskCache || item.servedFromCache).length,
+    serviceWorkerImageResponses: records.filter(item => item.fromServiceWorker).length,
+    encodedImageBytes: records.reduce((sum, item) => sum + (item.encodedBytes || 0), 0)
+  });
+  try {
+    await page.goto(origin, { waitUntil: "commit", timeout: 15000 });
+    await waitForHomeReady(page);
+    await page.locator("#marketplaceCategoryGrid [data-market-category]").first().click({ timeout: 10000 });
+    const businessLink = page.locator('#searchResults a[data-business-slug]').first();
+    await businessLink.waitFor({ state: "visible", timeout: 15000 });
+    const href = await businessLink.getAttribute("href");
+    if (!href) throw new Error("Public business link had no storefront URL");
+    result.publicStorefrontAvailable = true;
+    const storefrontUrl = new URL(href, origin).href;
+
+    let imageStart = imageRecords.length;
+    await page.goto(storefrontUrl, { waitUntil: "commit", timeout: 15000 });
+    await waitForDocumentReady(page, "__storefront__");
+    await page.waitForFunction(() => {
+      const image = document.querySelector("#main .catalog-area .card .art img");
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    }, null, { timeout: 20000 });
+    await Promise.race([page.waitForLoadState("load").catch(() => {}), page.waitForTimeout(500)]);
+    result.firstVisit = summarizeVisit(imageRecords.slice(imageStart));
+
+    imageStart = imageRecords.length;
+    await page.goto(storefrontUrl, { waitUntil: "commit", timeout: 15000 });
+    await waitForDocumentReady(page, "__storefront__");
+    await page.waitForFunction(() => {
+      const image = document.querySelector("#main .catalog-area .card .art img");
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    }, null, { timeout: 20000 });
+    await Promise.race([page.waitForLoadState("load").catch(() => {}), page.waitForTimeout(500)]);
+    result.repeatVisit = summarizeVisit(imageRecords.slice(imageStart));
+    result.cacheHitRate = result.repeatVisit.imageRequests
+      ? result.repeatVisit.browserCacheHits / result.repeatVisit.imageRequests
+      : null;
+    result.r2ImagesObserved = imageRecords.some(item => item.host === "r2");
+    result.blockedNonReadRequests = blocked.count;
+    result.allowedPublicReadOnlyRpcRequests = blocked.allowedPublicReadOnlyRpcRequests || 0;
+  } catch (error) {
+    result.error = String(error.message || error).slice(0, 300);
+    result.partialImageObservations = summarizeVisit(imageRecords);
+    result.blockedNonReadRequests = blocked.count;
+    result.allowedPublicReadOnlyRpcRequests = blocked.allowedPublicReadOnlyRpcRequests || 0;
+  } finally {
+    await context.close();
+    await server.close();
+  }
+  return result;
+}
+
 function workerCacheName(root) {
   const source = fs.readFileSync(path.join(root, "sw.js"), "utf8");
   return source.match(/const\s+CACHE_NAME\s*=\s*["']([^"']+)["']/)?.[1] || null;
@@ -749,7 +843,9 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
     });
     result.waitingWorkerDidNotReplaceActiveWorker = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.waiting && registration?.active && registration.waiting !== registration.active);
+      return Boolean(registration?.waiting && registration.waiting.state === "installed" &&
+        registration.active && registration.active.state === "activated" &&
+        navigator.serviceWorker.controller === registration.active);
     });
 
     // The update is deliberately allowed to wait until old tabs close. This
@@ -853,7 +949,7 @@ function markdownReport(data) {
     ...data.metadata.versions.map(version => `- ${version.name}: \`${version.commit}\`.`),
     `- Samples: up to ${data.metadata.runsPerProfile} per version and network condition; clean anonymous browser contexts.`,
     `- Lab: ${data.metadata.runner || "Local Chromium runner"}; source trees use equivalent Brotli-capable static servers. Writes and unapproved non-read requests are blocked; only the three reviewed public read-only catalogue RPCs may use POST. These results are not Vercel edge or South African handset measurements.`,
-    "- Ready time is captured as soon as the essential controls become visible and enabled; the full page `load` event is not a readiness gate. Reported ranges are p25–p75 and include successful-run counts. `menuOpenMs` and Chat Centre times are scripted action durations, not INP.",
+    "- Ready time is captured as soon as the essential controls become visible and enabled; the full page `load` event is not a readiness gate. Reported ranges are p25–p75 and include successful-run counts. Chat Centre acknowledgement captures the visible loading state or open panel, while usable time waits for the message list; scripted timings are not INP.",
     "- Resource bytes combine visible response `Content-Length` values and same-origin Resource Timing where available. Cross-origin timing restrictions can hide byte counts.",
     "",
     "## Cold and returning startup",
@@ -891,6 +987,7 @@ function markdownReport(data) {
   for (const profile of data.metadata.conditions) lines.push(`| ${profile.name} | ${profile.viewport.width}×${profile.viewport.height} | ${profile.latencyMs} ms | ${Math.round(profile.downloadBps / 1000)} / ${Math.round(profile.uploadBps / 1000)} kbit/s | ${profile.cpuRate}× |`);
   lines.push("", "## Navigation and feature checks", "", "Route, category, storefront and repeat-navigation measurements are in the JSON artifact. These browser runs are anonymous. No authorized customer or business account was available for an end-to-end session test; no order, booking, payment or other write request is performed.", "", "## Service worker verification", "");
   for (const [name, result] of Object.entries(data.serviceWorkerUpdates || {})) lines.push(`### ${name}`, "", `\`${JSON.stringify(result)}\``, "");
+  lines.push("## Public image browser-cache check", "", `\`${JSON.stringify(data.publicMediaCacheCheck)}\``, "", "This separate mobile 4G check enables the browser HTTP cache and compares two visits to an available public storefront. Image origins are reported by category only; no image URLs or listing data are stored.", "");
   lines.push("## Save Data check", "", `\`${JSON.stringify(data.saveDataCheck)}\``, "", "## Limits", "", "These are controlled browser laboratory measurements. The workflow does not test real login/logout or account switching, and does not claim field LCP/INP or deployed South African network performance. Public storefront and R2 checks depend on an available public listing in the live catalogue; local anonymous routes may have no listing data.", "");
   return lines.join("\n");
 }
@@ -920,7 +1017,7 @@ async function main() {
     conditions: PROFILES.map(({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }) => ({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }))
   };
   const samples = [];
-  const data = { metadata, status: "running", completedSamples: 0, lastProgress: "initializing", samples, summary: {}, serviceWorkerUpdates: {}, saveDataCheck: null };
+  const data = { metadata, status: "running", completedSamples: 0, lastProgress: "initializing", samples, summary: {}, serviceWorkerUpdates: {}, saveDataCheck: null, publicMediaCacheCheck: null };
   writeProgress(data);
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   try {
@@ -940,6 +1037,10 @@ async function main() {
     }
     try { data.saveDataCheck = await runSaveDataCheck(browser, OPTIMIZED_DIR); }
     catch (error) { data.saveDataCheck = { error: String(error.message || error).slice(0, 300) }; }
+    writeProgress(data);
+    try { data.publicMediaCacheCheck = await runPublicMediaCacheCheck(browser, OPTIMIZED_DIR); }
+    catch (error) { data.publicMediaCacheCheck = { error: String(error.message || error).slice(0, 300) }; }
+    data.lastProgress = "public image browser-cache check recorded";
     writeProgress(data);
     const updatePairs = [
       ["baselineToPhase2", BASELINE_DIR],

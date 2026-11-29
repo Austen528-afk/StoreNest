@@ -72,6 +72,15 @@ test("chat acknowledgement is measured before the conversation list becomes usab
   assert.match(performanceHarness, /buttonAcknowledged\s*\|\|\s*centreVisible/);
 });
 
+test("public storefront image caching is measured with the browser HTTP cache enabled", () => {
+  const check = performanceHarness.match(/async function runPublicMediaCacheCheck\(browser, root\) \{[\s\S]*?\n\}/)?.[0] || "";
+  assert.match(check, /Network\.setCacheDisabled", \{ cacheDisabled: false \}/);
+  assert.match(check, /Network\.requestServedFromCache/);
+  assert.match(check, /fromDiskCache/);
+  assert.match(check, /imageHosts/);
+  assert.match(performanceHarness, /Public image browser-cache check/);
+});
+
 test("service worker waits for existing tabs before activating an updated cache", () => {
   assert.doesNotMatch(serviceWorker, /skipWaiting/);
   assert.match(serviceWorker, /self\.clients\.claim\(\)/);
