@@ -68,6 +68,15 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.publisher_commissions WHERE source_order_id = '00000000-0000-0000-0000-000000000401') THEN
     RAISE EXCEPTION 'Non-referred business received a publisher commission.';
   END IF;
+  BEGIN
+    UPDATE public.storefront_orders SET payment_method = 'card'
+     WHERE id = '00000000-0000-0000-0000-000000000401';
+    RAISE EXCEPTION 'A ready Pay on Collection order switched to card without reserved funds.';
+  EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+  END;
+  IF (SELECT payment_method FROM public.storefront_orders WHERE id = '00000000-0000-0000-0000-000000000401') <> 'pay_on_collection' THEN
+    RAISE EXCEPTION 'Card preparation gate allowed a cash order to change its payment method.';
+  END IF;
 
   -- The same unchanged PIN/cash path still records referred-owner fees and leaves publisher pay pending.
   PERFORM pg_catalog.set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000102', true);
@@ -96,6 +105,17 @@ BEGIN
   UPDATE storenest_private.storefront_order_collection_pins SET pin_value = '333333'
    WHERE order_id = '00000000-0000-0000-0000-000000000403';
 
+  -- The business cannot accept or prepare a card order until funds are secured.
+  BEGIN
+    UPDATE public.storefront_orders SET status = 'ready'
+     WHERE id = '00000000-0000-0000-0000-000000000403';
+    RAISE EXCEPTION 'Card order became ready without a verified reservation.';
+  EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+  END;
+  IF (SELECT status FROM public.storefront_orders WHERE id = '00000000-0000-0000-0000-000000000403') <> 'new' THEN
+    RAISE EXCEPTION 'Unreserved card order status changed despite the financial gate.';
+  END IF;
+
   BEGIN
     PERFORM * FROM private.create_card_payment_attempt(
       '00000000-0000-0000-0000-000000000403', 'sn-test-card-pricing-blocked', 564, 'synthetic-test-pricing-policy'
@@ -122,7 +142,7 @@ BEGIN
     '00000000-0000-0000-0000-000000000302', 'ACCT_SYNTHETIC302',
     'verified', 'synthetic-bank-check-302', '00000000-0000-0000-0000-000000000102', pg_catalog.now()
   );
-  SELECT * INTO v_attempt FROM private.create_card_payment_attempt(
+  SELECT * INTO v_attempt FROM public.storenest_payment_create_attempt(
     '00000000-0000-0000-0000-000000000403', 'sn-test-card-0001', 564, 'synthetic-test-pricing-policy'
   );
   IF v_attempt.amount_cents <> 20564 OR v_attempt.order_subtotal_cents <> 20000
@@ -139,11 +159,11 @@ BEGIN
     RAISE EXCEPTION 'Incorrect authorization amount was accepted.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
-  SELECT * INTO v_result FROM private.record_card_funds_reserved(
+  SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
     v_attempt.provider_reference, 'auth-event-1', 20564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF v_result.payment_state <> 'funds_reserved' OR v_result.duplicate THEN RAISE EXCEPTION 'Funds reservation did not record.'; END IF;
-  SELECT * INTO v_result FROM private.record_card_funds_reserved(
+  SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
     v_attempt.provider_reference, 'auth-event-1', 20564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF NOT v_result.duplicate THEN RAISE EXCEPTION 'Duplicate authorization notification was not idempotent.'; END IF;
@@ -154,7 +174,7 @@ BEGIN
   SELECT * INTO v_result FROM storenest_private.verify_storefront_order_collection_pin(
     '00000000-0000-0000-0000-000000000403', '999999'
   );
-  SELECT * INTO v_capture FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
+  SELECT * INTO v_capture FROM public.storenest_payment_claim_capture('00000000-0000-0000-0000-000000000403');
   IF v_capture.decision <> 'not_eligible'
      OR EXISTS (SELECT 1 FROM private.card_capture_attempts WHERE payment_attempt_id = v_attempt.payment_attempt_id) THEN
     RAISE EXCEPTION 'Incorrect PIN or ready state created a capture request.';
@@ -175,7 +195,7 @@ BEGIN
   END;
   SELECT * INTO v_capture FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
   IF v_capture.decision <> 'claimed' OR v_capture.amount_cents <> 20564 THEN RAISE EXCEPTION 'PIN-confirmed capture was not claimed.'; END IF;
-  SELECT * INTO v_result FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
+  SELECT * INTO v_result FROM public.storenest_payment_claim_capture('00000000-0000-0000-0000-000000000403');
   IF v_result.decision <> 'duplicate' THEN RAISE EXCEPTION 'Duplicate PIN/capture request created a second capture.'; END IF;
   SELECT * INTO v_result FROM private.record_card_capture_uncertainty(
     v_capture.capture_attempt_id, 'timeout'
@@ -389,6 +409,15 @@ BEGIN
   IF has_function_privilege('authenticated', 'private.claim_card_capture_after_collection(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.record_card_settlement_confirmation(uuid,text,text,text,bigint,text,bigint,bigint,bigint,bigint,bigint,text,text,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Authenticated browser role can execute server-only card financial operations.';
+  END IF;
+  IF has_function_privilege('anon', 'public.storenest_payment_create_attempt(uuid,text,bigint,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.storenest_payment_create_attempt(uuid,text,bigint,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.storenest_payment_claim_capture(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.storenest_payment_record_settlement_confirmation(uuid,text,text,text,bigint,text,bigint,bigint,bigint,bigint,bigint,text,text,text,text,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.storenest_payment_create_attempt(uuid,text,bigint,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.storenest_payment_claim_capture(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.storenest_payment_record_settlement_confirmation(uuid,text,text,text,bigint,text,bigint,bigint,bigint,bigint,bigint,text,text,text,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Payment RPC wrappers are not restricted to the server role.';
   END IF;
 END;
 $test$;

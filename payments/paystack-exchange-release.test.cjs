@@ -61,6 +61,18 @@ function syntheticPricingConfiguration(overrides = {}) {
   };
 }
 
+function atomicCaptureClaim(overrides = {}) {
+  return {
+    decision: "claimed",
+    captureAttemptId: "capture-attempt-1",
+    paymentAttemptId: "payment-attempt-1",
+    reference: "sn-pre-test-order-001",
+    amountCents: 10564,
+    authorizationExpiresAt: "2026-12-01T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
 test("R100 fee allocation keeps provider pricing unresolved and estimates provider VAT separately", () => {
   const allocation = orderAllocation();
   const providerCost = exchange.estimatePreauthorizationCost({ amountCents: 10000 });
@@ -166,9 +178,10 @@ test("capture orchestration calls the trusted database claim before Paystack and
   const repository = {
     async claimCaptureForCompletedCollection(id) {
       calls.push(["claim", id]);
-      return { decision: "claimed", captureAttemptId: "attempt-1", snapshot: captureSnapshot() };
+      return atomicCaptureClaim();
     },
     async recordCaptureProviderResponse(id, response) { calls.push(["persist", id, response.data.status]); },
+    async recordCaptureTransportUncertainty() {},
   };
   const provider = {
     async capturePreauthorization(request) {
@@ -181,7 +194,7 @@ test("capture orchestration calls the trusted database claim before Paystack and
   assert.deepEqual(calls, [
     ["claim", "order-1"],
     ["capture", "sn-pre-test-order-001", 10564],
-    ["persist", "attempt-1", "ongoing"],
+    ["persist", "capture-attempt-1", "ongoing"],
   ]);
   assert.equal(result.providerStatus, "ongoing");
   assert.equal(result.settlementStatus, "pending_reconciliation");
@@ -191,6 +204,8 @@ test("duplicate capture claims do not call Paystack twice", async () => {
   let captureCalls = 0;
   const repository = {
     async claimCaptureForCompletedCollection() { return { decision: "already_requested" }; },
+    async recordCaptureProviderResponse() {},
+    async recordCaptureTransportUncertainty() {},
   };
   const provider = { async capturePreauthorization() { captureCalls += 1; } };
   const result = await exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider });
@@ -203,6 +218,8 @@ test("a rejected or incorrect PIN result from the trusted database claim never c
   let captureCalls = 0;
   const repository = {
     async claimCaptureForCompletedCollection() { return { decision: "not_eligible" }; },
+    async recordCaptureProviderResponse() {},
+    async recordCaptureTransportUncertainty() {},
   };
   const provider = { async capturePreauthorization() { captureCalls += 1; } };
   const result = await exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider });
@@ -218,9 +235,10 @@ test("parallel calls are serialized by the required atomic repository claim", as
     async claimCaptureForCompletedCollection() {
       if (claimed) return { decision: "already_requested" };
       claimed = true;
-      return { decision: "claimed", captureAttemptId: "attempt-1", snapshot: captureSnapshot() };
+      return atomicCaptureClaim();
     },
     async recordCaptureProviderResponse() {},
+    async recordCaptureTransportUncertainty() {},
   };
   const provider = { async capturePreauthorization() { captureCalls += 1; return { data: { status: "ongoing" } }; } };
   const results = await Promise.all([
@@ -234,7 +252,8 @@ test("parallel calls are serialized by the required atomic repository claim", as
 test("ambiguous network outcomes are not retried as a second capture", async () => {
   let uncertaintyRecorded = false;
   const repository = {
-    async claimCaptureForCompletedCollection() { return { decision: "claimed", captureAttemptId: "attempt-1", snapshot: captureSnapshot() }; },
+    async claimCaptureForCompletedCollection() { return atomicCaptureClaim(); },
+    async recordCaptureProviderResponse() {},
     async recordCaptureTransportUncertainty() { uncertaintyRecorded = true; },
   };
   const provider = { async capturePreauthorization() { throw new Error("temporary failure"); } };
@@ -271,6 +290,11 @@ test("Paystack webhook signature validates raw bytes and rejects stale or altere
     nowSeconds: timestamp + 301,
   }).valid, false);
   assert.throws(() => exchange.parseVerifiedWebhook("not json"), /Invalid Paystack/);
+  const largeProviderId = exchange.parseVerifiedWebhook(
+    Buffer.from('{"event":"preauthorization.capture.success","data":{"id":18446744073709551615,"transaction_id":18446744073709551614,"reference":"sn-pre-test-order-001"}}'),
+  );
+  assert.equal(largeProviderId.data.id, "18446744073709551615");
+  assert.equal(largeProviderId.data.transaction_id, "18446744073709551614");
 });
 
 test("preauthorization webhook validates reference, amount, currency, and provider status", () => {
@@ -383,6 +407,7 @@ test("test client refuses live keys, production, and unrelated deployment branch
     PAYSTACK_TEST_MODE: "true",
     NODE_ENV: "development",
     STORENEST_PAYMENT_BRANCH: "feat/paystack-card-payments",
+    PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE: "synthetic-preauthorization-approval",
   };
   assert.throws(() => createPaystackTestClient({ env: { ...base, PAYSTACK_SECRET_KEY: "sk_live_do-not-use" } }), /test secret/);
   assert.throws(() => createPaystackTestClient({ env: { ...base, VERCEL_ENV: "production" } }), /disabled in production/);
@@ -401,10 +426,16 @@ test("test client initializes an expiring release-only preauthorization over HTT
       PAYSTACK_PRICING_POLICY_STATUS: "confirmed",
       PAYSTACK_PRICING_POLICY_REFERENCE: "synthetic-test-pricing-fixture",
       PAYSTACK_PREAUTH_FEE_BEARER: "account",
+      PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE: "synthetic-preauthorization-approval",
     },
     fetchImpl: async (url, options) => {
       requests.push({ url, options });
-      return { ok: true, status: 200, async json() { return { status: true, data: { reference: "sn-pre-order-1" } }; } };
+      const payload = url.endsWith("/subaccount/ACCT_Synthetic01")
+        ? '{"status":true,"data":{"id":12345,"subaccount_code":"ACCT_Synthetic01"}}'
+        : url.endsWith("/transaction/verify/900812")
+          ? '{"status":true,"data":{"id":18446744073709551615,"reference":"sn-pre-order-1"}}'
+          : '{"status":true,"data":{"reference":"sn-pre-order-1"},"meta":{"pageCount":1}}';
+      return { ok: true, status: 200, async text() { return payload; } };
     },
   });
   const payload = exchange.buildPreauthorizationRequest({
@@ -421,6 +452,14 @@ test("test client initializes an expiring release-only preauthorization over HTT
 
   await client.listSettlements({ subaccountId: 12345 });
   assert.match(requests[1].url, /subaccount=12345/);
+  await client.listSettlements({ subaccountId: "none", status: "success", from: "2026-11-28T00:00:00.000Z" });
+  assert.match(requests[2].url, /subaccount=none/);
+  assert.match(requests[2].url, /status=success/);
+  await client.fetchSubaccount({ subaccountCode: "ACCT_Synthetic01" });
+  assert.equal(requests[3].url, "https://api.paystack.co/subaccount/ACCT_Synthetic01");
+  const verification = await client.verifyTransaction({ idOrReference: "900812" });
+  assert.equal(requests[4].url, "https://api.paystack.co/transaction/verify/900812");
+  assert.equal(verification.data.id, "18446744073709551615");
 });
 
 test("test client refuses preauthorization without an explicit pricing approval", async () => {
@@ -431,6 +470,7 @@ test("test client refuses preauthorization without an explicit pricing approval"
       PAYSTACK_TEST_MODE: "true",
       NODE_ENV: "development",
       STORENEST_PAYMENT_BRANCH: "feat/paystack-card-payments",
+      PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE: "synthetic-preauthorization-approval",
     },
     fetchImpl: async () => { requests += 1; throw new Error("Network must not be reached"); },
   });

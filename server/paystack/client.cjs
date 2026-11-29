@@ -2,6 +2,7 @@
 
 const API_BASE = "https://api.paystack.co";
 const DEVELOPMENT_BRANCH = "feat/paystack-card-payments";
+const { parsePaystackJson } = require("../../payments/paystack-provider-json.cjs");
 
 function assertTestOnlyEnvironment(env = process.env) {
   const secret = env.PAYSTACK_SECRET_KEY;
@@ -9,7 +10,7 @@ function assertTestOnlyEnvironment(env = process.env) {
   if (typeof secret !== "string" || !secret.startsWith("sk_test_")) {
     throw new Error("A Paystack test secret key is required");
   }
-  if (env.NODE_ENV === "production" || env.VERCEL_ENV === "production") {
+  if (env.VERCEL_ENV === "production" || (!env.VERCEL_ENV && env.NODE_ENV === "production")) {
     throw new Error("Paystack test client is disabled in production");
   }
   const deployedBranch = env.VERCEL_GIT_COMMIT_REF;
@@ -19,6 +20,10 @@ function assertTestOnlyEnvironment(env = process.env) {
   }
   if (!deployedBranch && localBranch !== DEVELOPMENT_BRANCH) {
     throw new Error("Set STORENEST_PAYMENT_BRANCH to the payment development branch for local tests");
+  }
+  if (typeof env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE !== "string"
+      || !env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE.trim()) {
+    throw new Error("Paystack South African card preauthorization approval is required before provider calls");
   }
   return secret;
 }
@@ -46,13 +51,18 @@ function assertPreauthorizationRequest(payload, env = process.env) {
       || !env.PAYSTACK_PRICING_POLICY_REFERENCE.trim()) {
     throw new Error("Paystack pricing remains unresolved; preauthorization initialization is blocked");
   }
+  if (typeof env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE !== "string"
+      || !env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE.trim()) {
+    throw new Error("Paystack South African card preauthorization approval is required before provider calls");
+  }
   const configuredFeeBearer = env.PAYSTACK_PREAUTH_FEE_BEARER;
   if (configuredFeeBearer !== "account"
       || payload.metadata?.pricing_approval_reference !== env.PAYSTACK_PRICING_POLICY_REFERENCE) {
     throw new Error("Preauthorization must use the explicitly confirmed customer recovery model with Paystack fees charged to the main account");
   }
   const split = payload.split;
-  if (!split || split.type !== "flat" || split.currency !== "ZAR" || split.bearer_type !== configuredFeeBearer) {
+  if (payload.bearer !== configuredFeeBearer
+      || !split || split.type !== "flat" || split.currency !== "ZAR" || split.bearer_type !== configuredFeeBearer) {
     throw new TypeError("A flat ZAR split with the explicitly confirmed fee bearer is required");
   }
   if (!Array.isArray(split.subaccounts) || split.subaccounts.length !== 1) {
@@ -100,7 +110,8 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
         redirect: "error",
       });
       let payload;
-      try { payload = await response.json(); } catch { throw new Error(`Paystack returned an unreadable response (${response.status})`); }
+      try { payload = parsePaystackJson(await response.text()); }
+      catch { throw new Error(`Paystack returned an unreadable response (${response.status})`); }
       if (!response.ok || payload?.status !== true) {
         throw new Error(`Paystack request failed (${response.status})`);
       }
@@ -135,11 +146,27 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
       validateReference(reference);
       return request(`/preauthorization/verify/${encodeURIComponent(reference)}`);
     },
-    async listSettlements({ page = 1, perPage = 50, from, to, subaccountId } = {}) {
+    async verifyTransaction({ idOrReference }) {
+      if (typeof idOrReference !== "string" || !/^[A-Za-z0-9._=-]{1,100}$/.test(idOrReference)) {
+        throw new TypeError("Invalid Paystack transaction identifier");
+      }
+      return request(`/transaction/verify/${encodeURIComponent(idOrReference)}`);
+    },
+    async fetchSubaccount({ subaccountCode }) {
+      if (typeof subaccountCode !== "string" || !/^ACCT_[A-Za-z0-9]+$/.test(subaccountCode)) {
+        throw new TypeError("Invalid Paystack subaccount code");
+      }
+      return request(`/subaccount/${encodeURIComponent(subaccountCode)}`);
+    },
+    async listSettlements({ page = 1, perPage = 50, from, to, subaccountId, status } = {}) {
       validatePage(page, perPage);
       const query = new URLSearchParams({ page: String(page), perPage: String(perPage) });
       if (from) query.set("from", requireTimestamp(from));
       if (to) query.set("to", requireTimestamp(to));
+      if (status !== undefined) {
+        if (!["pending", "success", "failed"].includes(status)) throw new TypeError("Invalid settlement status");
+        query.set("status", status);
+      }
       if (subaccountId !== undefined) {
         if (subaccountId !== "none" && !/^\d+$/.test(String(subaccountId))) throw new TypeError("Invalid Paystack subaccount id");
         query.set("subaccount", String(subaccountId));

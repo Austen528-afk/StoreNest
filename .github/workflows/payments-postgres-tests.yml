@@ -5,6 +5,10 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'tests/postgres/**'
+      - 'tests/paystack-*.test.cjs'
+      - 'server/paystack/**'
+      - 'api/paystack/**'
+      - 'payments/paystack-*.cjs'
       - '.github/workflows/payments-postgres-tests.yml'
   workflow_dispatch:
 
@@ -40,5 +44,11 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Set up Node.js for mocked payment endpoint tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run card allocation, provider client, and endpoint tests
+        run: node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-repository.test.cjs tests/paystack-server-handlers.test.cjs tests/paystack-reconciliation.test.cjs
       - name: Run synthetic PostgreSQL ledger and concurrency tests
         run: tests/postgres/run-financial-postgres-tests.sh

@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { parsePaystackJson } = require("./paystack-provider-json.cjs");
 
 const CURRENCY = "ZAR";
 const STORE_NEST_FEE_BPS = 500;
@@ -215,6 +216,7 @@ function buildPreauthorizationRequest({
         share: allocation.businessSettlementCents,
       }],
     },
+    bearer: providerFeeBearer,
     metadata: {
       order_id: orderId,
       business_id: allocation.businessId,
@@ -256,7 +258,9 @@ function assertCaptureEligible(snapshot, now = Date.now()) {
 }
 
 // repository.claimCaptureForCompletedCollection must be an atomic, server-only DB operation.
-// It must read the consumed PIN/order state, lock the order/payment rows, and create one capture attempt.
+// The database function checks the completed order, consumed PIN, active reservation,
+// expiry, server-calculated amount, and unique capture row while holding the relevant locks.
+// Do not require a second, potentially stale browser or REST snapshot after that claim.
 async function requestCaptureAfterVerifiedCollection({ orderId, repository, provider, now = Date.now() }) {
   if (typeof orderId !== "string" || !orderId) throw new TypeError("Invalid order id");
   if (!repository || typeof repository.claimCaptureForCompletedCollection !== "function") {
@@ -265,18 +269,31 @@ async function requestCaptureAfterVerifiedCollection({ orderId, repository, prov
   if (!provider || typeof provider.capturePreauthorization !== "function") {
     throw new TypeError("A Paystack provider client is required");
   }
+  if (typeof repository.recordCaptureProviderResponse !== "function"
+      || typeof repository.recordCaptureTransportUncertainty !== "function") {
+    throw new TypeError("Capture result and uncertainty persistence are required");
+  }
 
   const claim = await repository.claimCaptureForCompletedCollection(orderId);
   if (!claim || claim.decision !== "claimed") {
     return Object.freeze({ requested: false, decision: claim?.decision ?? "not_eligible" });
   }
-  assertCaptureEligible(claim.snapshot, now);
+  if (typeof claim.captureAttemptId !== "string" || !claim.captureAttemptId
+      || typeof claim.paymentAttemptId !== "string" || !claim.paymentAttemptId
+      || typeof claim.reference !== "string" || !/^[A-Za-z0-9.=-]{8,100}$/.test(claim.reference)) {
+    throw new TypeError("The atomic database capture claim is incomplete");
+  }
+  requireInteger(claim.amountCents, "claimed capture amount", { min: 100, max: 100000000 });
+  const expiry = Date.parse(claim.authorizationExpiresAt);
+  if (!Number.isFinite(expiry) || expiry <= now) {
+    throw new Error("The atomic database capture claim has an invalid or expired authorization");
+  }
 
   let providerResponse;
   try {
     providerResponse = await provider.capturePreauthorization({
-      reference: claim.snapshot.reference,
-      amountCents: claim.snapshot.captureAmountCents,
+      reference: claim.reference,
+      amountCents: claim.amountCents,
     });
   } catch (error) {
     if (typeof repository.recordCaptureTransportUncertainty === "function") {
@@ -286,10 +303,7 @@ async function requestCaptureAfterVerifiedCollection({ orderId, repository, prov
     throw new Error("Capture outcome is uncertain; reconcile the provider reference before retrying", { cause: error });
   }
 
-  if (typeof repository.recordCaptureProviderResponse !== "function") {
-    throw new TypeError("Capture response persistence is required");
-  }
-  await repository.recordCaptureProviderResponse(claim.captureAttemptId, providerResponse);
+  await repository.recordCaptureProviderResponse(claim.captureAttemptId, providerResponse, claim);
   return Object.freeze({
     requested: true,
     captureAttemptId: claim.captureAttemptId,
@@ -357,7 +371,7 @@ function verifyPaystackWebhookSignature({
 function parseVerifiedWebhook(rawBody) {
   const body = rawBodyBuffer(rawBody);
   try {
-    const parsed = JSON.parse(body.toString("utf8"));
+    const parsed = parsePaystackJson(body);
     if (!parsed || typeof parsed.event !== "string" || !parsed.data || typeof parsed.data !== "object") {
       throw new Error("Invalid payload");
     }
