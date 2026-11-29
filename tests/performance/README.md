@@ -9,7 +9,7 @@ Each tree is served from an ephemeral local HTTP server using the same Brotli-ca
 
 ## Conditions and outputs
 
-The workflow runs five independent clean-browser samples per build under desktop broadband, mobile 4G, and throttled mobile 3G profiles. It records cold and service-worker-controlled returning startup, homepage interaction readiness, browser navigation timing, FCP, LCP, CLS, long tasks and TBT, script/task duration where Chromium exposes it, request counts, response sizes, Supabase and R2 request counts, and the time to open the menu and Chat Centre. It also records basket, customer-account, owner-login-shell, and any available public storefront navigation.
+The workflow runs three independent clean-browser samples per build under desktop broadband, mobile 4G, and throttled mobile 3G profiles. Each sample records cold and returning startup, homepage interaction readiness, navigation timing, FCP, LCP, CLS, long tasks and TBT, script/task duration where Chromium exposes it, request counts, response sizes, and Supabase and R2 request counts. The first sample per build/profile also measures menu and Chat Centre opening, basket/customer-account/owner-login-shell navigation, category browsing, available public storefront navigation, and offline shell access. The separate cache-upgrade and Save Data checks run once per build.
 
 `performance-report.md` contains medians and run ranges. `performance-results.json` contains per-run observations, conditions, and cache checks. The artifact is uploaded by the workflow.
 
@@ -29,6 +29,6 @@ Install the same pinned Playwright version and Chromium, then run the script wit
 
 ```sh
 STORENEST_PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright \
-STORENEST_PERF_RUNS=5 \
+STORENEST_PERF_RUNS=3 \
 node tests/performance/compare.cjs /path/to/baseline /path/to/optimized
 ```

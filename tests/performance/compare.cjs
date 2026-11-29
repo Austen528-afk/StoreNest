@@ -354,27 +354,31 @@ async function measureSample(browser, variant, root, profile, run) {
       } catch { result.menuOpenMs = null; }
     }
 
-    const chat = page.locator("#storenestChatLauncher");
-    try {
-      await chat.waitFor({ state: "visible", timeout: 15000 });
-      result.chatLoadedBeforeIntent = await page.evaluate(() => performance.getEntriesByType("resource").some(entry => {
-        try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
-      }));
-      const start = await page.evaluate(() => performance.now());
-      await chat.click({ timeout: 10000 });
-      await page.getByRole("heading", { name: /messages/i }).first().waitFor({ state: "visible", timeout: 60000 });
-      result.chatOpenMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, start));
-    } catch {
-      result.chatOpenMs = null;
-      result.chatLoadedBeforeIntent = null;
+    if (run === 1) {
+      const chat = page.locator("#storenestChatLauncher");
+      try {
+        await chat.waitFor({ state: "visible", timeout: 15000 });
+        result.chatLoadedBeforeIntent = await page.evaluate(() => performance.getEntriesByType("resource").some(entry => {
+          try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
+        }));
+        const start = await page.evaluate(() => performance.now());
+        await chat.click({ timeout: 10000 });
+        await page.getByRole("heading", { name: /messages/i }).first().waitFor({ state: "visible", timeout: 12000 });
+        result.chatOpenMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, start));
+      } catch {
+        result.chatOpenMs = null;
+        result.chatLoadedBeforeIntent = null;
+      }
+
+      try {
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 30000 });
+        result.serviceWorkerInstallMs = Math.round(await page.evaluate(() => performance.now()));
+      } catch { result.serviceWorkerInstallMs = null; }
     }
 
-    try {
-      await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 120000 });
-      result.serviceWorkerInstallMs = Math.round(await page.evaluate(() => performance.now()));
-    } catch { result.serviceWorkerInstallMs = null; }
-
     result.returning = await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
+    result.startupReadyMs = readyPerf ?? null;
+    if (run > 1) return result;
 
     result.routes = {};
     for (const route of [

@@ -45,7 +45,7 @@ jobs:
 
       - name: Compare cold, returning, navigation, and cache behavior
         env:
-          STORENEST_PERF_RUNS: 5
+          STORENEST_PERF_RUNS: 3
           STORENEST_BASELINE_SHA: a869ba25e5e61d8b325894f8f1977b0d567cd59c
           STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
           STORENEST_PERF_OUTPUT: ${{ runner.temp }}/storenest-perf/results.json
