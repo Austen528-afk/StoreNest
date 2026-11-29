@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const index = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+const storefront = fs.readFileSync(path.join(__dirname, "..", "storefront.html"), "utf8");
 const chatLauncher = fs.readFileSync(path.join(__dirname, "..", "chat-launcher.js"), "utf8");
 const messagingCentre = fs.readFileSync(path.join(__dirname, "..", "messaging-centre.js"), "utf8");
 const performanceHarness = fs.readFileSync(path.join(__dirname, "performance", "compare.cjs"), "utf8");
@@ -91,6 +92,22 @@ test("saved order and booking tracking remains scoped to the current customer", 
   assert.match(index, /function savedBookingsFor\(userId\)\{[\s\S]*?BOOKING_STORAGE_PREFIX\+\(userId\|\|"guest"\)[\s\S]*?\(x\.customerUserId\|\|null\)===\(userId\|\|null\)/);
 });
 
+test("public storefront and intent prefetch fetch published business data in one related read", () => {
+  const start = storefront.indexOf("async function load(){");
+  const end = storefront.indexOf("if(!ownerCataloguePreview)syncCartBadge()", start);
+  const publicLoad = start >= 0 && end > start ? storefront.slice(start, end) : "";
+  const publicSelect = publicLoad.match(/client\.from\("businesses"\)\.select\("([^\"]+)"\)/)?.[1] || "";
+  const prefetch = index.match(/function prefetchStorefrontSnapshot\(slug\)\{[\s\S]*?\n\}/)?.[0] || "";
+  const prefetchSelect = prefetch.match(/client\.from\("businesses"\)\s*\.select\("([^\"]+)"\)/)?.[1] || "";
+  for (const select of [publicSelect, prefetchSelect]) {
+    assert.match(select, /items:business_items\(/);
+    assert.match(select, /sections:business_categories\(/);
+  }
+  assert.doesNotMatch(publicLoad, /client\.from\("business_items"\)|client\.from\("business_categories"\)/);
+  assert.match(publicLoad, /\.eq\("is_published",true\)/);
+  assert.match(publicLoad, /Number\(a\.display_order\)/);
+});
+
 test("chat acknowledgement is measured before the conversation list becomes usable", () => {
   assert.match(performanceHarness, /buttonAcknowledged\s*\|\|\s*centreVisible/);
 });
@@ -119,4 +136,12 @@ test("performance browser runs allow only the reviewed public read-only RPCs", (
   assert.match(performanceHarness, /supabase\\\.\(\?:co\|in\)/);
   assert.match(performanceHarness, /if \(method !== "GET" && method !== "HEAD"\)/);
   assert.doesNotMatch(performanceHarness, /PUBLIC_READ_ONLY_RPCS[^;]*get_my_message_inbox|PUBLIC_READ_ONLY_RPCS[^;]*get_storefront_order_progress/);
+});
+
+test("marketplace performance checks require a positive search match and record image loading stages", () => {
+  assert.match(performanceHarness, /const searchSeed = result\.publicStorefrontAvailable[\s\S]*?businessLink\.locator\("strong"\)\.textContent\(\)/);
+  assert.match(performanceHarness, /matchedSlug[\s\S]*?link\.getAttribute\("data-business-slug"\) === expected/);
+  assert.match(performanceHarness, /storefrontFirstProductImageStages = await page\.evaluate\(async \(\) => \{/);
+  assert.match(performanceHarness, /urlAvailableMs:[\s\S]*?requestStartMs:[\s\S]*?responseStartMs:[\s\S]*?responseEndMs:[\s\S]*?decodeCompleteMs,[\s\S]*?renderOpportunityMs/);
+  assert.match(performanceHarness, /const checkMarketplaceJourneys = run === 1 \|\| variant === "phase2" \|\| variant === "phase3"/);
 });

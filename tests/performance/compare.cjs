@@ -147,6 +147,25 @@ function createStaticServer(initialRoot) {
 
 const VITALS_INIT = () => {
   window.__storeNestPerf = { lcp: null, cls: 0, longTasks: [], events: [] };
+  window.__storeNestImageUrlAvailable = new WeakMap();
+  const imageSelector = "#main .catalog-area .card .art img";
+  const trackImage = image => {
+    if (!image?.matches?.(imageSelector) || window.__storeNestImageUrlAvailable.has(image)) return;
+    if (image.getAttribute("src") || image.getAttribute("srcset")) window.__storeNestImageUrlAvailable.set(image, performance.now());
+  };
+  const trackNode = node => {
+    if (node?.nodeType !== 1) return;
+    trackImage(node);
+    node.querySelectorAll?.(imageSelector).forEach(trackImage);
+  };
+  try {
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "attributes") trackImage(record.target);
+        else for (const node of record.addedNodes) trackNode(node);
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src", "srcset"] });
+  } catch {}
   try {
     new PerformanceObserver(list => { for (const entry of list.getEntries()) window.__storeNestPerf.lcp = entry.startTime; })
       .observe({ type: "largest-contentful-paint", buffered: true });
@@ -501,7 +520,8 @@ async function measureSample(browser, variant, root, profile, run) {
     result.serviceWorkerControlledBeforeReturn = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
     result.returning = await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
     result.startupReadyMs = readyPerf ?? null;
-    if (run > 1) return result;
+    const checkMarketplaceJourneys = run === 1 || variant === "phase2" || variant === "phase3";
+    if (!checkMarketplaceJourneys) return result;
 
     result.routes = {};
     for (const route of [
@@ -513,27 +533,6 @@ async function measureSample(browser, variant, root, profile, run) {
     }
 
     await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
-    try {
-      const searchPositions = monitor.positions();
-      const searchStarted = await page.evaluate(() => performance.now());
-      await page.locator("#storeSearchInput").fill("storenest-performance-no-match");
-      await page.locator("#storeSearchForm").evaluate(form => form.requestSubmit());
-      await page.waitForFunction(() => {
-        const text = document.querySelector("#searchResults")?.textContent || "";
-        return /business(?:es)? found for|Search could not load/i.test(text);
-      }, null, { timeout: 20000 });
-      result.searchResponseMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, searchStarted));
-      result.searchFunctional = await page.evaluate(() => /business(?:es)? found for/i.test(document.querySelector("#searchResults")?.textContent || ""));
-      result.searchResultState = await page.evaluate(() => {
-        const text = document.querySelector("#searchResults")?.textContent || "";
-        return /No published businesses match/i.test(text) ? "no-match" : /Search could not load/i.test(text) ? "error" : "results";
-      });
-      result.searchRequests = monitor.snapshot(...searchPositions);
-      await page.locator("#storeSearchInput").fill("");
-    } catch (error) {
-      result.searchFunctional = false;
-      result.searchError = String(error.message || error).slice(0, 240);
-    }
     const category = page.locator("#marketplaceCategoryGrid [data-market-category]").first();
     try {
       const categoryPositions = monitor.positions();
@@ -562,14 +561,64 @@ async function measureSample(browser, variant, root, profile, run) {
       result.categoryBrowse = monitor.snapshot(...categoryPositions);
       result.categoryBrowse.sameOriginServerRequests = server.served.length - categoryServerStart;
       result.categoryBrowse.sameOriginServerBodyBytes = server.served.slice(categoryServerStart).reduce((sum, item) => sum + item.bytes, 0);
+      let storefrontUrl = null;
       if (result.publicStorefrontAvailable) {
         const href = await businessLink.getAttribute("href");
-        if (href) {
-          const storefrontUrl = new URL(href, origin).href;
+        if (href) storefrontUrl = new URL(href, origin).href;
+      }
+
+      // Use a real category result as the search seed, then verify the same public business slug is returned.
+      result.searchResponseMs = null;
+      result.searchFunctional = false;
+      result.searchMatchesSeed = null;
+      result.searchResultState = "unavailable";
+      try {
+        const searchSeed = result.publicStorefrontAvailable
+          ? (await businessLink.locator("strong").textContent())?.trim()
+          : "";
+        if (searchSeed) {
+          const expectedSlug = await businessLink.getAttribute("data-business-slug");
+          const searchPositions = monitor.positions();
+          const searchStarted = await page.evaluate(() => performance.now());
+          await page.locator("#storeSearchInput").fill(searchSeed);
+          await page.locator("#storeSearchForm").evaluate(form => form.requestSubmit());
+          await page.waitForFunction(() => {
+            const text = document.querySelector("#searchResults")?.textContent || "";
+            return /business(?:es)? found for|Search could not load/i.test(text);
+          }, null, { timeout: 20000 });
+          result.searchResponseMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, searchStarted));
+          const searchCheck = await page.evaluate(expected => {
+            const root = document.querySelector("#searchResults");
+            const text = root?.textContent || "";
+            const matchedSlug = [...(root?.querySelectorAll("a[data-business-slug]") || [])]
+              .some(link => link.getAttribute("data-business-slug") === expected);
+            return {
+              completed: /business(?:es)? found for/i.test(text),
+              matchedSlug,
+              state: /Search could not load/i.test(text) ? "error"
+                : /No published businesses match/i.test(text) ? "no-match"
+                  : matchedSlug ? "matching-result" : "other-results"
+            };
+          }, expectedSlug);
+          result.searchFunctional = searchCheck.completed && searchCheck.matchedSlug;
+          result.searchMatchesSeed = searchCheck.matchedSlug;
+          result.searchResultState = searchCheck.state;
+          result.searchRequests = monitor.snapshot(...searchPositions);
+          await page.locator("#storeSearchInput").fill("");
+        }
+      } catch (error) {
+        result.searchFunctional = false;
+        result.searchResultState = "error";
+        result.searchError = String(error.message || error).slice(0, 240);
+      }
+
+      if (result.publicStorefrontAvailable) {
+        if (storefrontUrl) {
           const storefrontPositions = monitor.positions();
           result.storefront = await measureNavigation(page, cdp, monitor, origin, server, storefrontUrl, "__storefront__");
           result.storefrontFirstListingReadyMs = null;
           result.storefrontFirstProductImageReadyMs = null;
+          result.storefrontFirstProductImageStages = null;
           try {
             await page.waitForFunction(() => Boolean(document.querySelector("#main .catalog-area .card")), null, { timeout: 15000 });
             result.storefrontFirstListingReadyMs = Math.round(await page.evaluate(() => performance.now()));
@@ -580,6 +629,44 @@ async function measureSample(browser, variant, root, profile, run) {
               return Boolean(image && image.complete && image.naturalWidth > 0);
             }, null, { timeout: 15000 });
             result.storefrontFirstProductImageReadyMs = Math.round(await page.evaluate(() => performance.now()));
+            result.storefrontFirstProductImageStages = await page.evaluate(async () => {
+              const image = document.querySelector("#main .catalog-area .card .art img");
+              if (!image) return null;
+              const url = image.currentSrc || image.src;
+              let host = "other";
+              try {
+                const hostname = new URL(url).hostname;
+                if (hostname.includes("supabase")) host = "supabase";
+                else if (/(?:\.r2\.dev|\.r2\.cloudflarestorage\.com|cloudflarestorage)/i.test(hostname)) host = "r2";
+              } catch {}
+              const resource = performance.getEntriesByType("resource")
+                .filter(entry => entry.name === url)
+                .sort((left, right) => right.responseEnd - left.responseEnd)[0];
+              const urlAvailableAt = window.__storeNestImageUrlAvailable?.get(image);
+              const completeAt = performance.now();
+              let decodeCompleteMs = null;
+              try {
+                await image.decode();
+                decodeCompleteMs = Math.round(performance.now());
+              } catch {}
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              const rect = image.getBoundingClientRect();
+              const style = getComputedStyle(image);
+              const renderOpportunityMs = image.isConnected && rect.width > 0 && rect.height > 0
+                && style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0
+                ? Math.round(performance.now()) : null;
+              return {
+                sourceHost: host,
+                urlAvailableMs: Number.isFinite(urlAvailableAt) ? Math.round(urlAvailableAt) : null,
+                completeMs: Math.round(completeAt),
+                requestStartMs: resource ? Math.round(resource.startTime) : null,
+                responseStartMs: resource && resource.responseStart > 0 ? Math.round(resource.responseStart) : null,
+                responseEndMs: resource && resource.responseEnd > 0 ? Math.round(resource.responseEnd) : null,
+                resourceTransferBytes: resource ? Math.round(resource.transferSize || 0) : null,
+                decodeCompleteMs,
+                renderOpportunityMs
+              };
+            });
           } catch {}
           result.storefrontNetwork = monitor.snapshot(...storefrontPositions);
           const repeatPositions = monitor.positions();
@@ -1029,7 +1116,23 @@ function markdownReport(data) {
   }
   lines.push("", "## Network and CPU profiles", "", "| Condition | Viewport | Latency | Down / up | CPU throttle |", "|---|---:|---:|---:|---:|");
   for (const profile of data.metadata.conditions) lines.push(`| ${profile.name} | ${profile.viewport.width}×${profile.viewport.height} | ${profile.latencyMs} ms | ${Math.round(profile.downloadBps / 1000)} / ${Math.round(profile.uploadBps / 1000)} kbit/s | ${profile.cpuRate}× |`);
-  lines.push("", "## Navigation and feature checks", "", "Route, category, storefront and repeat-navigation measurements are in the JSON artifact. These browser runs are anonymous. No authorized customer or business account was available for an end-to-end session test; no order, booking, payment or other write request is performed.", "", "## Service worker verification", "");
+  lines.push("", "## Public marketplace journeys", "", "Search uses a real business surfaced by the category browse, searches by its displayed name, and checks that the same business slug appears in the search results. The name and slug are used in memory only; they are not written to the report. Phase 2 and Phase 3 each run these journeys in all five samples per profile. Baseline and previous versions run them in the first sample only.", "", "| Condition | Version | Search response ms | Matching search samples | Category data ready ms | Storefront data ready ms | First listing ms | First image ready ms |", "|---|---|---:|---:|---:|---:|---:|---:|");
+  for (const profile of PROFILES) {
+    for (const version of VERSIONS) {
+      const group = data.summary[profile.name]?.[version.name];
+      if (!group) continue;
+      lines.push(`| ${profile.name} | ${version.name} | ${formatSummary(group.searchResponseMs)} | ${group.searchMatchedRuns}/${group.searchMeasuredRuns} | ${formatSummary(group.categoryDataReadyMs)} | ${formatSummary(group.storefront.readyMs)} | ${formatSummary(group.storefrontFirstListingReadyMs)} | ${formatSummary(group.storefrontFirstProductImageReadyMs)} |`);
+    }
+  }
+  lines.push("", "## First storefront image stages", "", "Times are relative to storefront navigation. Resource Timing fields may be unavailable for cross-origin images. Render opportunity means the decoded image remained visible with nonzero geometry across two animation frames; it is not a direct measurement of display hardware presentation.", "", "| Condition | Version | URL assigned ms | Request start ms | Response start ms | Response end ms | Decode complete ms | Render opportunity ms | Image source |", "|---|---|---:|---:|---:|---:|---:|---:|---|");
+  for (const profile of PROFILES) {
+    for (const version of VERSIONS) {
+      const group = data.summary[profile.name]?.[version.name];
+      if (!group) continue;
+      lines.push(`| ${profile.name} | ${version.name} | ${formatSummary(group.storefrontFirstImageUrlAvailableMs)} | ${formatSummary(group.storefrontFirstImageRequestStartMs)} | ${formatSummary(group.storefrontFirstImageResponseStartMs)} | ${formatSummary(group.storefrontFirstImageResponseEndMs)} | ${formatSummary(group.storefrontFirstImageDecodeCompleteMs)} | ${formatSummary(group.storefrontFirstImageRenderOpportunityMs)} | Supabase ${group.storefrontFirstImageSupabaseRuns}; R2 ${group.storefrontFirstImageR2Runs}; other ${group.storefrontFirstImageOtherRuns} |`);
+    }
+  }
+  lines.push("", "These browser runs are anonymous. No authorized customer or business account was available for an end-to-end session test; no order, booking, payment or other write request is performed.", "", "## Service worker verification", "");
   for (const [name, result] of Object.entries(data.serviceWorkerUpdates || {})) lines.push(`### ${name}`, "", `\`${JSON.stringify(result)}\``, "");
   lines.push("## Public image browser-cache check", "", `\`${JSON.stringify(data.publicMediaCacheCheck)}\``, "", "This separate mobile 4G check enables the browser HTTP cache and compares two visits to an available public storefront. Image origins are reported by category only; no image URLs or listing data are stored.", "");
   lines.push("## Save Data check", "", `\`${JSON.stringify(data.saveDataCheck)}\``, "", "## Limits", "", "These are controlled browser laboratory measurements. The workflow does not test real login/logout or account switching, and does not claim field LCP/INP or deployed South African network performance. Public storefront and R2 checks depend on an available public listing in the live catalogue; local anonymous routes may have no listing data.", "");
@@ -1125,9 +1228,22 @@ async function main() {
           ownerAccountStart: summarize(group, sample => sample.routes?.ownerAccountStart?.readyMs),
           storefront: summarize(group, sample => sample.storefront?.readyMs),
           storefrontRepeat: summarize(group, sample => sample.storefrontRepeat?.readyMs),
+          searchResponseMs: summarize(group, sample => sample.searchResponseMs),
+          searchRequests: summarize(group, sample => sample.searchRequests?.allowedPublicReadOnlyRpcRequests),
+          searchMatchedRuns: group.filter(sample => sample.searchMatchesSeed === true).length,
+          searchMeasuredRuns: group.filter(sample => typeof sample.searchMatchesSeed === "boolean").length,
           categoryFirstProductImageReadyMs: summarize(group, sample => sample.categoryFirstProductImageReadyMs),
           storefrontFirstListingReadyMs: summarize(group, sample => sample.storefrontFirstListingReadyMs),
           storefrontFirstProductImageReadyMs: summarize(group, sample => sample.storefrontFirstProductImageReadyMs),
+          storefrontFirstImageUrlAvailableMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.urlAvailableMs),
+          storefrontFirstImageRequestStartMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.requestStartMs),
+          storefrontFirstImageResponseStartMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.responseStartMs),
+          storefrontFirstImageResponseEndMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.responseEndMs),
+          storefrontFirstImageDecodeCompleteMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.decodeCompleteMs),
+          storefrontFirstImageRenderOpportunityMs: summarize(group, sample => sample.storefrontFirstProductImageStages?.renderOpportunityMs),
+          storefrontFirstImageSupabaseRuns: group.filter(sample => sample.storefrontFirstProductImageStages?.sourceHost === "supabase").length,
+          storefrontFirstImageR2Runs: group.filter(sample => sample.storefrontFirstProductImageStages?.sourceHost === "r2").length,
+          storefrontFirstImageOtherRuns: group.filter(sample => sample.storefrontFirstProductImageStages?.sourceHost === "other").length,
           storefrontImageRequests: summarize(group, sample => sample.storefrontNetwork?.imageRequests),
           storefrontR2ImageRequests: summarize(group, sample => sample.storefrontNetwork?.r2ImageRequests),
           storefrontImageBytes: summarize(group, sample => sample.storefrontNetwork?.imageContentLengthBytes),

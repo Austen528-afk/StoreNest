@@ -727,25 +727,22 @@ function prefetchStorefrontSnapshot(slug){
  if(storefrontPreloadRequests.size>=1)return Promise.resolve(null);
  const request=(async()=>{
   const client=await getSearchClient();
-  const {data:business,error:businessError}=await client.from("businesses")
-   .select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,storefront_config")
+  const {data:storefront,error:storefrontError}=await client.from("businesses")
+   .select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order)")
    .eq("slug",slug).eq("is_published",true).maybeSingle();
-  if(businessError)throw businessError;
-  if(!business){
+  if(storefrontError)throw storefrontError;
+  if(!storefront){
    try{sessionStorage.removeItem(STOREFRONT_PRELOAD_CACHE_PREFIX+slug)}catch{}
    return null;
   }
-  const [catalog,sectionResult]=await Promise.all([
-   client.from("business_items")
-    .select("id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available")
-    .eq("business_id",business.id).order("display_order").order("created_at",{ascending:false}),
-   client.from("business_categories")
-    .select("id,name,description,display_style,display_order")
-    .eq("business_id",business.id).order("display_order").order("name")
-  ]);
-  if(catalog.error)throw catalog.error;
-  if(sectionResult.error)throw sectionResult.error;
-  const snapshot={savedAt:Date.now(),business,items:catalog.data||[],sections:sectionResult.data||[]};
+  const {items:catalogRows=[],sections:sectionRows=[],...business}=storefront;
+  const items=(Array.isArray(catalogRows)?catalogRows:[]).sort((a,b)=>
+   (Number(a.display_order)||0)-(Number(b.display_order)||0)
+   ||(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
+  const sections=(Array.isArray(sectionRows)?sectionRows:[]).sort((a,b)=>
+   (Number(a.display_order)||0)-(Number(b.display_order)||0)
+   ||String(a.name||"").localeCompare(String(b.name||"")));
+  const snapshot={savedAt:Date.now(),business,items,sections};
   try{sessionStorage.setItem(STOREFRONT_PRELOAD_CACHE_PREFIX+slug,JSON.stringify(snapshot))}catch{}
   warmStorefrontImages(slug,snapshot.business,snapshot.items);
   return snapshot;
