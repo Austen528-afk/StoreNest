@@ -376,11 +376,23 @@ BEGIN
   END IF;
 
   -- A failed capture after PIN confirmation remains a distinct unresolved financial case.
+  -- The preparation gate must reject a card order inserted directly into a ready state.
+  BEGIN
+    INSERT INTO public.storefront_orders (
+      id, business_id, customer_name, contact_phone, payment_method, payment_status, status, items, subtotal
+    ) VALUES (
+      '00000000-0000-0000-0000-000000000406', '00000000-0000-0000-0000-000000000302',
+      'Capture Failure Customer', '+27000000006', 'card', 'pending', 'ready', '[]', 30.00
+    );
+    RAISE EXCEPTION 'Card order was inserted as ready without a verified reservation.';
+  EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+  END;
+
   INSERT INTO public.storefront_orders (
     id, business_id, customer_name, contact_phone, payment_method, payment_status, status, items, subtotal
   ) VALUES (
     '00000000-0000-0000-0000-000000000406', '00000000-0000-0000-0000-000000000302',
-    'Capture Failure Customer', '+27000000006', 'card', 'pending', 'ready', '[]', 30.00
+    'Capture Failure Customer', '+27000000006', 'card', 'pending', 'new', '[]', 30.00
   );
   UPDATE storenest_private.storefront_order_collection_pins SET pin_value = '666666'
    WHERE order_id = '00000000-0000-0000-0000-000000000406';
@@ -390,6 +402,8 @@ BEGIN
   PERFORM * FROM private.record_card_funds_reserved(
     v_attempt.provider_reference, 'auth-event-406', 3564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
+  UPDATE public.storefront_orders SET status = 'ready'
+   WHERE id = '00000000-0000-0000-0000-000000000406';
   PERFORM pg_catalog.set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000102', true);
   PERFORM * FROM storenest_private.verify_storefront_order_collection_pin(
     '00000000-0000-0000-0000-000000000406', '666666'
