@@ -1,0 +1,64 @@
+name: StoreNest app performance comparison
+
+on:
+  push:
+    branches:
+      - feat/app-preload-optimization
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out the original implementation
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a869ba25e5e61d8b325894f8f1977b0d567cd59c
+          path: baseline
+          persist-credentials: false
+
+      - name: Check out the optimized implementation
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: optimized
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the pinned browser runner
+        run: npm install --prefix "$RUNNER_TEMP/storenest-perf" --no-save --no-package-lock playwright@1.62.1
+
+      - name: Install Chromium and system libraries
+        run: |
+          "$RUNNER_TEMP/storenest-perf/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Run the existing StoreNest test suite
+        working-directory: optimized
+        run: node --test tests/*.test.cjs
+
+      - name: Compare cold, returning, navigation, and cache behavior
+        env:
+          STORENEST_PERF_RUNS: 5
+          STORENEST_BASELINE_SHA: a869ba25e5e61d8b325894f8f1977b0d567cd59c
+          STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
+          STORENEST_PERF_OUTPUT: ${{ runner.temp }}/storenest-perf/results.json
+          STORENEST_PERF_REPORT: ${{ runner.temp }}/storenest-perf/report.md
+        run: |
+          node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/optimized"
+
+      - name: Upload comparison results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storenest-performance-comparison
+          path: |
+            ${{ runner.temp }}/storenest-perf/results.json
+            ${{ runner.temp }}/storenest-perf/report.md
+          if-no-files-found: warn
