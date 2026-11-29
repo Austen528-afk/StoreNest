@@ -864,7 +864,7 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
       const registration = await navigator.serviceWorker.getRegistration();
       return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
     });
-    result.workerStateWhileOldClientsOpen = await page.evaluate(async (oldCacheName, updatedCacheName) => {
+    result.workerStateWhileOldClientsOpen = await page.evaluate(async ({ oldCacheName, updatedCacheName }) => {
       const registration = await navigator.serviceWorker.getRegistration();
       const cacheNames = await caches.keys();
       return {
@@ -874,7 +874,7 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
         oldCachePresent: cacheNames.includes(oldCacheName),
         updatedCachePresent: cacheNames.includes(updatedCacheName)
       };
-    }, initialCacheName, targetCacheName);
+    }, { oldCacheName: initialCacheName, updatedCacheName: targetCacheName });
     result.waitingWorkerDidNotReplaceActiveWorker = result.workerStateWhileOldClientsOpen.activeState === "activated" &&
       result.workerStateWhileOldClientsOpen.controllerMatchesActive &&
       result.workerStateWhileOldClientsOpen.oldCachePresent &&
