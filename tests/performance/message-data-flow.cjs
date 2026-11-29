@@ -103,10 +103,11 @@ async function runSample(browser, root) {
 
   const startup = await page.evaluate(() => window.__calls.map(call => ({ type: call.type, name: call.name })));
   const opening = await page.evaluate(() => {
+    const startIndex = window.__calls.length;
     window.__messageOpenStartedAt = performance.now();
     document.getElementById("messagesSection").hidden = false;
     window.dispatchEvent(new CustomEvent("storenest:owner-messages-open"));
-    return window.__calls.length;
+    return startIndex;
   });
   try {
     await page.waitForFunction(startIndex => {
