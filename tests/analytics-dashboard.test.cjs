@@ -177,13 +177,14 @@ test("analytics schema restricts event reads and insight state to the owning bus
 });
 
 test("service worker activates a compact essential app shell", () => {
-  assert.match(serviceWorker, /storenest-shell-v73/);
+  assert.match(serviceWorker, /storenest-shell-v74/);
   for (const asset of ["theme.css", "theme.js", "categories.js", "customer-auth.js", "marketplace-activity.js"]) {
     assert.match(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
   }
   for (const asset of ["analytics-dashboard.css", "analytics-engine.js", "analytics-dashboard.js", "customer-dashboard.css", "customer-intelligence-engine.js", "customer-dashboard.js", "storefront-analytics.js"]) {
     assert.doesNotMatch(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
   }
-  assert.match(serviceWorker, /\.then\(\(\)=>self\.skipWaiting\(\)\)/);
+  assert.match(serviceWorker, /self\.clients\.claim\(\)/);
+  assert.doesNotMatch(serviceWorker, /skipWaiting/);
 });
 }

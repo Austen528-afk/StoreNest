@@ -9,14 +9,20 @@ const playwrightModule = process.env.STORENEST_PLAYWRIGHT_MODULE || "playwright"
 const { chromium } = require(playwrightModule);
 
 const BASELINE_DIR = path.resolve(process.argv[2] || "");
-const OPTIMIZED_DIR = path.resolve(process.argv[3] || "");
+const PREVIOUS_DIR = process.argv[4] ? path.resolve(process.argv[3]) : null;
+const OPTIMIZED_DIR = path.resolve(process.argv[4] || process.argv[3] || "");
+const VERSIONS = [
+  { name: "baseline", root: BASELINE_DIR },
+  ...(PREVIOUS_DIR ? [{ name: "previous", root: PREVIOUS_DIR }] : []),
+  { name: "phase2", root: OPTIMIZED_DIR }
+];
 const requestedRuns = Number(process.env.STORENEST_PERF_RUNS || 5);
 const RUNS = Number.isFinite(requestedRuns) ? Math.max(1, requestedRuns) : 5;
 const OUTPUT = path.resolve(process.env.STORENEST_PERF_OUTPUT || "performance-results.json");
 const REPORT = path.resolve(process.env.STORENEST_PERF_REPORT || "performance-report.md");
 
-if (!fs.existsSync(path.join(BASELINE_DIR, "index.html")) || !fs.existsSync(path.join(OPTIMIZED_DIR, "index.html"))) {
-  throw new Error("Pass the baseline and optimized StoreNest source directories.");
+if (VERSIONS.some(version => !fs.existsSync(path.join(version.root, "index.html")))) {
+  throw new Error("Pass the original baseline, optional previous optimization, and Phase 2 source directories.");
 }
 
 const PROFILES = [
@@ -32,11 +38,26 @@ const MIME_TYPES = {
   ".gif": "image/gif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf"
 };
 const COMPRESSIBLE = /^(text\/|application\/(?:javascript|json|manifest\+json))/i;
+const PUBLIC_READ_ONLY_RPCS = new Set([
+  "search_storenest_businesses",
+  "browse_storenest_category",
+  "latest_storenest_category_items"
+]);
+
+function isApprovedPublicReadRpc(request) {
+  if (request.method().toUpperCase() !== "POST") return false;
+  let url;
+  try { url = new URL(request.url()); } catch { return false; }
+  if (!/(?:^|\.)supabase\.(?:co|in)$/i.test(url.hostname)) return false;
+  const match = url.pathname.match(/^\/rest\/v1\/rpc\/([a-z0-9_]+)$/i);
+  return Boolean(match && PUBLIC_READ_ONLY_RPCS.has(match[1]));
+}
 
 function createStaticServer(initialRoot) {
   let root = path.resolve(initialRoot);
   const served = [];
   const probes = { api: 0, private: 0, noStore: 0, authorized: 0, publicCache: 0 };
+  const overrides = new Map();
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     const pathname = decodeURIComponent(url.pathname);
@@ -56,6 +77,17 @@ function createStaticServer(initialRoot) {
       probes[probe[0]]++;
       const body = Buffer.from("window.__storeNestPerfCacheProbe = true;");
       res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "content-length": body.length, "cache-control": probe[1] });
+      res.end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
+    if (overrides.has(pathname)) {
+      const override = overrides.get(pathname);
+      const body = Buffer.from(override.body || "fixture response");
+      res.writeHead(override.status || 200, {
+        "content-type": override.contentType || "text/javascript; charset=utf-8",
+        "content-length": body.length,
+        "cache-control": override.cacheControl || "no-store"
+      });
       res.end(req.method === "HEAD" ? undefined : body);
       return;
     }
@@ -100,6 +132,8 @@ function createStaticServer(initialRoot) {
       resolve({
         baseUrl: `http://127.0.0.1:${address.port}`,
         setRoot(nextRoot) { root = path.resolve(nextRoot); },
+        setResponseOverride(pathname, override) { overrides.set(pathname, override); },
+        clearResponseOverride(pathname) { overrides.delete(pathname); },
         served,
         probes,
         async close() { await new Promise(done => server.close(done)); }
@@ -156,7 +190,7 @@ function attachNetworkMonitor(page, origin, blocked) {
   page.on("requestfailed", request => failures.push({ method: request.method(), resourceType: request.resourceType() }));
   return {
     requests, responses, failures, blocked,
-    snapshot(fromRequest, fromResponse, fromFailure, fromBlocked) {
+    snapshot(fromRequest, fromResponse, fromFailure, fromBlocked, fromAllowedReadRpc = 0) {
       const rs = requests.slice(fromRequest);
       const ps = responses.slice(fromResponse);
       const success = ps.filter(r => r.status >= 200 && r.status < 400);
@@ -167,6 +201,7 @@ function attachNetworkMonitor(page, origin, blocked) {
         responses: ps.length,
         failedRequests: failures.length - fromFailure,
         blockedNonReadRequests: blocked.count - fromBlocked,
+        allowedPublicReadOnlyRpcRequests: (blocked.allowedPublicReadOnlyRpcRequests || 0) - (fromAllowedReadRpc || 0),
         supabaseRequests: rs.filter(r => r.host === "supabase").length,
         supabaseRestRequests: rs.filter(r => r.host === "supabase" && /\/rest\/v1\//.test(r.path)).length,
         r2ImageRequests: rs.filter(r => r.host === "r2" && r.resourceType === "image").length,
@@ -179,7 +214,7 @@ function attachNetworkMonitor(page, origin, blocked) {
         imageContentLengthBytes: byType("image")
       };
     },
-    positions() { return [requests.length, responses.length, failures.length, blocked.count]; }
+    positions() { return [requests.length, responses.length, failures.length, blocked.count, blocked.allowedPublicReadOnlyRpcRequests || 0]; }
   };
 }
 
@@ -213,8 +248,8 @@ async function pageMetrics(page, cdp, readyMs, netSnapshot) {
       tcpMs: nav ? Math.round(nav.connectEnd - nav.connectStart) : null,
       tlsMs: nav && nav.secureConnectionStart ? Math.round(nav.connectEnd - nav.secureConnectionStart) : 0,
       redirectMs: nav ? Math.round(nav.redirectEnd - nav.redirectStart) : null,
-      domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
-      loadMs: nav ? Math.round(nav.loadEventEnd) : null,
+      domContentLoadedMs: nav?.domContentLoadedEventEnd ? Math.round(nav.domContentLoadedEventEnd) : null,
+      loadMs: nav?.loadEventEnd ? Math.round(nav.loadEventEnd) : null,
       fcpMs: fcp == null ? null : Math.round(fcp),
       lcpMs: window.__storeNestPerf?.lcp == null ? null : Math.round(window.__storeNestPerf.lcp),
       cls: Number((window.__storeNestPerf?.cls || 0).toFixed(4)),
@@ -265,10 +300,15 @@ function makeContextOptions(profile) {
 }
 
 async function makePage(browser, profile, origin, blocked) {
+  blocked.allowedPublicReadOnlyRpcRequests ||= 0;
   const context = await browser.newContext(makeContextOptions(profile));
   await context.route("**/*", async route => {
     const method = route.request().method().toUpperCase();
     if (method === "OPTIONS") return route.continue();
+    if (isApprovedPublicReadRpc(route.request())) {
+      blocked.allowedPublicReadOnlyRpcRequests++;
+      return route.continue();
+    }
     if (method !== "GET" && method !== "HEAD") {
       blocked.count++;
       return route.abort("blockedbyclient");
@@ -277,6 +317,14 @@ async function makePage(browser, profile, origin, blocked) {
   });
   const page = await context.newPage();
   await page.addInitScript(VITALS_INIT);
+  await page.addInitScript(({ effectiveType }) => {
+    try {
+      Object.defineProperty(navigator, "connection", {
+        configurable: true,
+        value: { effectiveType, saveData: false, rtt: effectiveType === "3g" ? 400 : 70, downlink: effectiveType === "3g" ? 0.4 : 10 }
+      });
+    } catch {}
+  }, { effectiveType: profile.name === "mobile-slow-3g" ? "3g" : "4g" });
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -297,7 +345,7 @@ async function waitForHomeReady(page) {
       const menu = document.querySelector("#menuToggle");
       const category = document.querySelector("#marketplaceCategoryGrid [data-market-category]");
       return Boolean(search && menu && category && !search.disabled && !menu.disabled && search.getClientRects().length && category.getClientRects().length);
-    }, null, { timeout: 60000 });
+    }, null, { timeout: 30000 });
     return await page.evaluate(() => performance.now());
   } catch { return null; }
 }
@@ -309,10 +357,10 @@ async function waitForDocumentReady(page, selector) {
       await page.waitForFunction(() => {
         const main = document.querySelector("#main");
         return Boolean(main && main.textContent.trim().length > 10 && !/loading storefront/i.test(main.textContent));
-      }, null, { timeout: 60000 });
+      }, null, { timeout: 25000 });
       return await page.evaluate(() => performance.now());
     }
-    await page.locator(selector).waitFor({ state: "visible", timeout: 45000 });
+    await page.locator(selector).waitFor({ state: "visible", timeout: 15000 });
     return await page.evaluate(() => performance.now());
   } catch { return null; }
 }
@@ -321,15 +369,52 @@ async function measureNavigation(page, cdp, monitor, origin, server, url, readyS
   const positions = monitor.positions();
   const serverStart = server.served.length;
   const cdpBefore = await cdpMetrics(cdp);
-  try { await page.goto(url, { waitUntil: "domcontentloaded", timeout: 120000 }); } catch {}
-  try { await page.waitForLoadState({ state: "load", timeout: 90000 }); } catch {}
-  const readyMs = readySelector === "__home__" ? await waitForHomeReady(page) : await waitForDocumentReady(page, readySelector);
-  await page.waitForTimeout(150);
+  let committed = false;
+  let navigationError = null;
+  try {
+    await page.goto(url, { waitUntil: "commit", timeout: 15000 });
+    committed = true;
+  } catch (error) { navigationError = String(error.message || error).slice(0, 240); }
+  const readyMs = committed
+    ? readySelector === "__home__" ? await waitForHomeReady(page) : await waitForDocumentReady(page, readySelector)
+    : null;
+  await Promise.race([page.waitForLoadState("load").catch(() => {}), page.waitForTimeout(400)]);
   const network = monitor.snapshot(...positions);
   const metrics = await pageMetrics(page, cdp, readyMs, { network, cdpBefore });
+  metrics.navigationCommitted = committed;
+  metrics.navigationError = navigationError;
   metrics.sameOriginServerRequests = server.served.length - serverStart;
   metrics.sameOriginServerBodyBytes = server.served.slice(serverStart).reduce((sum, item) => sum + item.bytes, 0);
   return metrics;
+}
+
+async function measureChatOpen(page, launcher, monitor, fieldPrefix) {
+  const positions = monitor.positions();
+  const start = await page.evaluate(() => performance.now());
+  await launcher.click({ timeout: 10000 });
+  await page.waitForFunction(() => {
+    const overlay = document.getElementById("storenestChatCentre");
+    return Boolean(overlay && !overlay.hidden && overlay.querySelector(".sn-message-list"));
+  }, null, { timeout: 25000 });
+  const ack = await page.evaluate(startAt => performance.now() - startAt, start);
+  let usable = null;
+  let error = null;
+  try {
+    await page.waitForFunction(() => {
+      const list = document.querySelector("#storenestChatCentre .sn-message-list");
+      return Boolean(list && !/Loading your conversations/i.test(list.textContent || ""));
+    }, null, { timeout: 20000 });
+    usable = await page.evaluate(startAt => performance.now() - startAt, start);
+    error = await page.evaluate(() => /Could not load your inbox/i.test(document.querySelector("#storenestChatCentre .sn-message-list")?.textContent || ""));
+  } catch {}
+  const network = monitor.snapshot(...positions);
+  return {
+    [`${fieldPrefix}UiAckMs`]: Math.round(ack),
+    [`${fieldPrefix}UsableMs`]: usable == null ? null : Math.round(usable),
+    [`${fieldPrefix}LoadError`]: error,
+    [`${fieldPrefix}Requests`]: network.requests,
+    [`${fieldPrefix}TransferredBytes`]: network.contentLengthBytes
+  };
 }
 
 async function measureSample(browser, variant, root, profile, run) {
@@ -355,22 +440,28 @@ async function measureSample(browser, variant, root, profile, run) {
       } catch { result.menuOpenMs = null; }
     }
 
-    if (run === 1) {
-      const chat = page.locator("#storenestChatLauncher");
-      try {
-        await chat.waitFor({ state: "visible", timeout: 15000 });
-        result.chatLoadedBeforeIntent = await page.evaluate(() => performance.getEntriesByType("resource").some(entry => {
-          try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
-        }));
-        const start = await page.evaluate(() => performance.now());
-        await chat.click({ timeout: 10000 });
-        await page.getByRole("heading", { name: /messages/i }).first().waitFor({ state: "visible", timeout: 12000 });
-        result.chatOpenMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, start));
-      } catch {
-        result.chatOpenMs = null;
-        result.chatLoadedBeforeIntent = null;
-      }
+    const chat = page.locator("#storenestChatLauncher");
+    try {
+      await chat.waitFor({ state: "visible", timeout: 15000 });
+      result.chatLoadedBeforeIntent = await page.evaluate(() => performance.getEntriesByType("resource").some(entry => {
+        try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
+      }));
+      const firstOpen = await measureChatOpen(page, chat, monitor, "chatFirstOpen");
+      Object.assign(result, firstOpen);
+      result.chatOpenMs = firstOpen.chatFirstOpenUiAckMs;
+      await page.locator("#storenestChatCentre .sn-message-close").click({ timeout: 5000 });
+      await page.locator("#storenestChatCentre").waitFor({ state: "hidden", timeout: 5000 });
+      Object.assign(result, await measureChatOpen(page, chat, monitor, "chatSecondOpen"));
+    } catch {
+      result.chatOpenMs = null;
+      result.chatLoadedBeforeIntent = null;
+      result.chatFirstOpenUiAckMs ??= null;
+      result.chatFirstOpenUsableMs ??= null;
+      result.chatSecondOpenUiAckMs ??= null;
+      result.chatSecondOpenUsableMs ??= null;
+    }
 
+    if (run === 1) {
       try {
         await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 30000 });
         result.serviceWorkerInstallMs = Math.round(await page.evaluate(() => performance.now()));
@@ -395,8 +486,28 @@ async function measureSample(browser, variant, root, profile, run) {
       result.routes[route.name] = await measureNavigation(page, cdp, monitor, origin, server, `${origin}${route.path}`, route.selector);
     }
 
-    await page.goto(home, { waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {});
-    await waitForHomeReady(page);
+    await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
+    try {
+      const searchPositions = monitor.positions();
+      const searchStarted = await page.evaluate(() => performance.now());
+      await page.locator("#storeSearchInput").fill("storenest-performance-no-match");
+      await page.locator("#storeSearchForm").evaluate(form => form.requestSubmit());
+      await page.waitForFunction(() => {
+        const text = document.querySelector("#searchResults")?.textContent || "";
+        return /business(?:es)? found for|Search could not load/i.test(text);
+      }, null, { timeout: 20000 });
+      result.searchResponseMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, searchStarted));
+      result.searchFunctional = await page.evaluate(() => /business(?:es)? found for/i.test(document.querySelector("#searchResults")?.textContent || ""));
+      result.searchResultState = await page.evaluate(() => {
+        const text = document.querySelector("#searchResults")?.textContent || "";
+        return /No published businesses match/i.test(text) ? "no-match" : /Search could not load/i.test(text) ? "error" : "results";
+      });
+      result.searchRequests = monitor.snapshot(...searchPositions);
+      await page.locator("#storeSearchInput").fill("");
+    } catch (error) {
+      result.searchFunctional = false;
+      result.searchError = String(error.message || error).slice(0, 240);
+    }
     const category = page.locator("#marketplaceCategoryGrid [data-market-category]").first();
     try {
       const categoryPositions = monitor.positions();
@@ -411,13 +522,44 @@ async function measureSample(browser, variant, root, profile, run) {
         result.categoryDataReadyMs = Math.round(await page.evaluate(startAt => performance.now() - startAt, startedAt));
       } catch { result.categoryDataReadyMs = null; }
       result.publicStorefrontAvailable = (await businessLink.count()) > 0;
+      result.categoryFirstProductImageReadyMs = null;
+      try {
+        const categoryImage = page.locator("#searchResults .market-item-image img").first();
+        await categoryImage.waitFor({ state: "visible", timeout: 7000 });
+        await page.waitForFunction(() => {
+          const image = document.querySelector("#searchResults .market-item-image img");
+          return Boolean(image && image.complete && image.naturalWidth > 0);
+        }, null, { timeout: 12000 });
+        result.categoryFirstProductImageReadyMs = Math.round(await page.evaluate(() => performance.now()));
+      } catch {}
       await page.waitForTimeout(300);
       result.categoryBrowse = monitor.snapshot(...categoryPositions);
       result.categoryBrowse.sameOriginServerRequests = server.served.length - categoryServerStart;
       result.categoryBrowse.sameOriginServerBodyBytes = server.served.slice(categoryServerStart).reduce((sum, item) => sum + item.bytes, 0);
       if (result.publicStorefrontAvailable) {
         const href = await businessLink.getAttribute("href");
-        if (href) result.storefront = await measureNavigation(page, cdp, monitor, origin, server, new URL(href, origin).href, "__storefront__");
+        if (href) {
+          const storefrontUrl = new URL(href, origin).href;
+          const storefrontPositions = monitor.positions();
+          result.storefront = await measureNavigation(page, cdp, monitor, origin, server, storefrontUrl, "__storefront__");
+          result.storefrontFirstListingReadyMs = null;
+          result.storefrontFirstProductImageReadyMs = null;
+          try {
+            await page.waitForFunction(() => Boolean(document.querySelector("#main .catalog-area .card")), null, { timeout: 15000 });
+            result.storefrontFirstListingReadyMs = Math.round(await page.evaluate(() => performance.now()));
+          } catch {}
+          try {
+            await page.waitForFunction(() => {
+              const image = document.querySelector("#main .catalog-area .card .art img");
+              return Boolean(image && image.complete && image.naturalWidth > 0);
+            }, null, { timeout: 15000 });
+            result.storefrontFirstProductImageReadyMs = Math.round(await page.evaluate(() => performance.now()));
+          } catch {}
+          result.storefrontNetwork = monitor.snapshot(...storefrontPositions);
+          const repeatPositions = monitor.positions();
+          result.storefrontRepeat = await measureNavigation(page, cdp, monitor, origin, server, storefrontUrl, "__storefront__");
+          result.storefrontRepeatNetwork = monitor.snapshot(...repeatPositions);
+        }
       }
     } catch {
       result.categoryPanelOpenMs = null;
@@ -430,7 +572,7 @@ async function measureSample(browser, variant, root, profile, run) {
       uploadThroughput: profile.uploadBps, connectionType: profile.connectionType
     });
     try {
-      await page.goto(home, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.goto(home, { waitUntil: "commit", timeout: 15000 });
       result.offlineShellAvailable = Boolean(await page.locator("#storeSearchInput").isVisible({ timeout: 10000 }));
     } catch { result.offlineShellAvailable = false; }
   } finally {
@@ -447,17 +589,22 @@ async function runSaveDataCheck(browser, root) {
   const blocked = { count: 0 };
   const profile = PROFILES.find(item => item.name === "mobile-4g");
   const context = await browser.newContext({ ...makeContextOptions(profile), serviceWorkers: "block" });
+  blocked.allowedPublicReadOnlyRpcRequests = 0;
   await context.addInitScript(() => {
     try { Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true, effectiveType: "4g", rtt: 50, downlink: 5 } }); } catch {}
   });
   await context.route("**/*", async route => {
     const method = route.request().method().toUpperCase();
     if (method === "OPTIONS") return route.continue();
+    if (isApprovedPublicReadRpc(route.request())) {
+      blocked.allowedPublicReadOnlyRpcRequests++;
+      return route.continue();
+    }
     if (method !== "GET" && method !== "HEAD") { blocked.count++; return route.abort("blockedbyclient"); }
     return route.continue();
   });
   const page = await context.newPage();
-  await page.goto(origin, { waitUntil: "load", timeout: 60000 }).catch(() => {});
+  await page.goto(origin, { waitUntil: "commit", timeout: 15000 }).catch(() => {});
   await waitForHomeReady(page);
   const before = await page.evaluate(() => performance.getEntriesByType("resource").filter(entry => {
     try { return new URL(entry.name).hostname.includes("supabase") && entry.name.includes("performance-probe"); } catch { return false; }
@@ -473,95 +620,188 @@ async function runSaveDataCheck(browser, root) {
     link.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
     return { inserted: true, saveData: Boolean(navigator.connection?.saveData) };
   });
+  await page.locator("#storenestChatLauncher").focus().catch(() => {});
   await page.waitForTimeout(700);
   const after = await page.evaluate(() => performance.getEntriesByType("resource").filter(entry => {
     try { const url = new URL(entry.name); return url.hostname.includes("supabase") && url.href.includes("performance-probe"); } catch { return false; }
   }).length);
+  const chatPreloadSuppressed = await page.evaluate(() => !performance.getEntriesByType("resource").some(entry => {
+    try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
+  }));
+  let chatIntentLoads = false;
+  try {
+    await page.locator("#storenestChatLauncher").click({ timeout: 5000 });
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => {
+      try { return new URL(entry.name).pathname === "/messaging-centre.js"; } catch { return false; }
+    }), null, { timeout: 10000 });
+    chatIntentLoads = true;
+  } catch {}
   await context.close();
   await server.close();
-  return { saveDataEnabled: probeSetup.saveData, probeInserted: probeSetup.inserted, existingProbeRequests: before, prefetchProbeRequests: after, prefetchSuppressed: probeSetup.saveData && probeSetup.inserted && after === 0, blockedNonReadRequests: blocked.count };
+  return {
+    saveDataEnabled: probeSetup.saveData,
+    probeInserted: probeSetup.inserted,
+    existingProbeRequests: before,
+    prefetchProbeRequests: after,
+    prefetchSuppressed: probeSetup.saveData && probeSetup.inserted && after === 0,
+    chatPreloadSuppressed: probeSetup.saveData && chatPreloadSuppressed,
+    chatIntentLoads,
+    blockedNonReadRequests: blocked.count
+  };
 }
 
-async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
-  const server = await createStaticServer(baselineRoot);
+function workerCacheName(root) {
+  const source = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+  return source.match(/const\s+CACHE_NAME\s*=\s*["']([^"']+)["']/)?.[1] || null;
+}
+
+async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
+  const initialCacheName = workerCacheName(initialRoot);
+  const targetCacheName = workerCacheName(updatedRoot);
+  const server = await createStaticServer(initialRoot);
   const origin = server.baseUrl;
   const blocked = { count: 0 };
   const profile = PROFILES.find(item => item.name === "desktop-broadband");
-  const { context, page, cdp } = await makePage(browser, profile, origin, blocked);
-  const result = { started: true };
+  const context = await browser.newContext(makeContextOptions(profile));
+  await context.route("**/*", async route => {
+    const method = route.request().method().toUpperCase();
+    if (method === "OPTIONS") return route.continue();
+    if (method !== "GET" && method !== "HEAD") { blocked.count++; return route.abort("blockedbyclient"); }
+    return route.continue();
+  });
+  let page = await context.newPage();
+  const secondTab = await context.newPage();
+  const result = { initialCacheName, targetCacheName, started: true };
   try {
-    await page.goto(origin, { waitUntil: "load", timeout: 90000 });
-    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 120000 });
-    result.oldCachePresent = await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71"));
+    await page.goto(origin, { waitUntil: "commit", timeout: 15000 });
+    await waitForHomeReady(page);
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+    await page.waitForFunction(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration && !registration.installing && !registration.waiting);
+    }, null, { timeout: 15000 });
+    await secondTab.goto(origin, { waitUntil: "commit", timeout: 15000 });
+    await secondTab.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 15000 });
+    result.initialMultipleTabsControlled = await page.evaluate(() => Boolean(navigator.serviceWorker.controller)) &&
+      await secondTab.evaluate(() => Boolean(navigator.serviceWorker.controller));
+    result.initialCachePresent = initialCacheName && await page.evaluate(async name => (await caches.keys()).includes(name), initialCacheName);
     await page.evaluate(() => caches.open("perf-test-preserve-cache"));
-    server.setRoot(optimizedRoot);
+    server.setRoot(updatedRoot);
+
+    server.setResponseOverride("/chat-launcher.js", { body: "window.__swInstallFixture = true;", cacheControl: "private" });
+    result.failedInstall = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) return { observed: false, updateCompleted: false };
+      const failedWorker = new Promise(resolve => {
+        const timer = setTimeout(() => resolve(false), 12000);
+        registration.addEventListener("updatefound", () => {
+          const worker = registration.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "redundant") { clearTimeout(timer); resolve(true); }
+          });
+        }, { once: true });
+      });
+      const update = registration.update().then(() => true, () => false);
+      const [observed, updateCompleted] = await Promise.all([failedWorker, update]);
+      return { observed, updateCompleted };
+    });
+    result.failedInstallPreservedOldCache = await page.evaluate(async name => (await caches.keys()).includes(name), initialCacheName);
+    result.failedInstallRemovedPartialCache = !(await page.evaluate(async name => (await caches.keys()).includes(name), targetCacheName));
+    result.failedInstallKeptOldController = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
+    });
+    result.failedInstallHomeStillUsable = await page.locator("#storeSearchInput").isVisible({ timeout: 5000 }).catch(() => false);
+    await context.setOffline(true);
+    try {
+      await page.goto(origin, { waitUntil: "commit", timeout: 10000 });
+      result.failedInstallOldShellOfflineAvailable = await page.locator("#storeSearchInput").isVisible({ timeout: 5000 });
+    } catch { result.failedInstallOldShellOfflineAvailable = false; }
+    await context.setOffline(false);
+
+    server.clearResponseOverride("/chat-launcher.js");
     result.registrationUpdateCompleted = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       if (!registration) return false;
-      let timer;
-      const completed = await Promise.race([
+      return Promise.race([
         registration.update().then(() => true, () => false),
-        new Promise(resolve => { timer = setTimeout(() => resolve(false), 10000); })
+        new Promise(resolve => setTimeout(() => resolve(false), 12000))
       ]);
-      clearTimeout(timer);
-      return completed;
     });
-    try {
-      await page.waitForFunction(async () => {
-        const registration = await navigator.serviceWorker.getRegistration();
-        return Boolean(registration && !registration.installing && !registration.waiting);
-      }, null, { timeout: 20000 });
-      result.registrationSettled = true;
-    } catch { result.registrationSettled = false; }
-    result.workerTransition = await page.evaluate(async () => {
+    result.updatedWorkerWaitedForActiveClients = await page.waitForFunction(async target => {
       const registration = await navigator.serviceWorker.getRegistration();
-      return {
-        activeState: registration?.active?.state || null,
-        controllerMatchesActive: Boolean(registration?.active && navigator.serviceWorker.controller === registration.active),
-        waitingState: registration?.waiting?.state || null,
-        installingState: registration?.installing?.state || null
-      };
+      return Boolean(registration?.waiting && registration.waiting.state === "installed" &&
+        registration.active && registration.active.state === "activated" &&
+        (await caches.keys()).includes(target));
+    }, targetCacheName, { timeout: 25000 }).then(() => true, () => false);
+    result.oldShellRetainedWhileActiveTabsOpen = await page.evaluate(async name => (await caches.keys()).includes(name), initialCacheName);
+    result.newCachePresentWhileWaiting = await page.evaluate(async name => (await caches.keys()).includes(name), targetCacheName);
+    result.bothOldTabsStayedControlled = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
+    }) && await secondTab.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
     });
-    result.publicCacheProbe = await page.evaluate(async () => {
-      const url = new URL("/public-cache-probe.js", location.origin).href;
-      const controller = new AbortController();
-      let timer;
-      const requestCompleted = await Promise.race([
-        fetch(url, { cache: "reload", signal: controller.signal }).then(() => true, () => false),
-        new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve(false); }, 3000); })
-      ]);
-      clearTimeout(timer);
-      const cache = await caches.open("storenest-shell-v73");
-      return { requestCompleted, cachedByNewWorker: Boolean(await cache.match(url)) };
+    result.waitingWorkerDidNotReplaceActiveWorker = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.waiting && registration?.active && registration.waiting !== registration.active);
     });
-    result.newWorkerHandlesPublicCacheProbe = result.publicCacheProbe.cachedByNewWorker;
+
+    // The update is deliberately allowed to wait until old tabs close. This
+    // avoids forcing a controller change or reload during an active session.
+    await page.close();
+    await secondTab.close();
+    page = await context.newPage();
+    await page.goto(origin, { waitUntil: "commit", timeout: 15000 });
+    result.oldClientsClosedForActivation = true;
+    await page.waitForFunction(async target => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const keys = await caches.keys();
+      return Boolean(registration?.active && registration.active.state === "activated" &&
+        navigator.serviceWorker.controller === registration.active && keys.includes(target));
+    }, targetCacheName, { timeout: 25000 });
+    result.updatedWorkerActivatedAfterOldClientsClosed = true;
     result.cacheKeysAfterUpdate = await page.evaluate(async () => caches.keys());
-    result.newCachePresent = result.cacheKeysAfterUpdate.includes("storenest-shell-v73");
-    result.oldShellRemoved = !result.cacheKeysAfterUpdate.includes("storenest-shell-v71");
-    result.unrelatedCachePreserved = await page.evaluate(async () => (await caches.keys()).includes("perf-test-preserve-cache"));
+    result.newCachePresent = result.cacheKeysAfterUpdate.includes(targetCacheName);
+    result.oldShellRemovedAfterClientsClosed = !result.cacheKeysAfterUpdate.includes(initialCacheName);
+    result.unrelatedCachePreserved = result.cacheKeysAfterUpdate.includes("perf-test-preserve-cache");
+
+    result.publicCacheProbe = await page.evaluate(async target => {
+      const url = new URL("/public-cache-probe.js", location.origin).href;
+      const requestCompleted = await fetch(url, { cache: "reload" }).then(() => true, () => false);
+      const cache = await caches.open(target);
+      return { requestCompleted, cachedByNewWorker: Boolean(await cache.match(url)) };
+    }, targetCacheName);
+    result.newWorkerHandlesPublicCacheProbe = result.publicCacheProbe.cachedByNewWorker;
 
     const probeCountsBefore = Object.fromEntries(["api", "private", "noStore", "authorized"].map(key => [key, server.probes[key]]));
-    result.cacheSafetyResponses = await page.evaluate(async () => {
+    result.cacheSafetyResponses = await page.evaluate(async target => {
       const urls = ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js"];
       for (const url of urls) {
         await (await fetch(url, { cache: "reload" })).text();
         await (await fetch(url, { cache: "reload" })).text();
       }
       for (let i = 0; i < 2; i++) await (await fetch("/authorized-probe.js", { cache: "reload", headers: { Authorization: "Bearer perf-test-only" } })).text();
-      const cache = await caches.open("storenest-shell-v73");
+      const cache = await caches.open(target);
       const paths = ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js", "/authorized-probe.js", "/public-cache-probe.js"];
       const cached = {};
       for (const item of paths) cached[item] = Boolean(await cache.match(new URL(item, location.origin).href));
       return cached;
-    });
+    }, targetCacheName);
     result.probeRequests = Object.fromEntries(Object.keys(probeCountsBefore).map(key => [key, server.probes[key] - probeCountsBefore[key]]));
     result.cacheSafetyPassed = Object.values(result.probeRequests).every(count => count === 2) &&
       ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js", "/authorized-probe.js"].every(path => !result.cacheSafetyResponses[path]) &&
       result.cacheSafetyResponses["/public-cache-probe.js"] === true;
 
-    await cdp.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-    await page.goto(origin, { waitUntil: "domcontentloaded", timeout: 30000 });
-    result.offlineHomeAvailable = await page.locator("#storeSearchInput").isVisible({ timeout: 10000 });
+    await context.setOffline(true);
+    await page.goto(origin, { waitUntil: "commit", timeout: 10000 });
+    result.offlineHomeAvailable = await page.locator("#storeSearchInput").isVisible({ timeout: 5000 });
+    await context.setOffline(false);
+    await page.goto(origin, { waitUntil: "commit", timeout: 10000 });
+    result.reconnectionAvailable = await page.locator("#storeSearchInput").isVisible({ timeout: 10000 });
+    result.blockedNonReadRequests = blocked.count;
   } catch (error) {
     result.error = String(error.message || error).slice(0, 300);
     result.cacheKeysOnFailure = await page.evaluate(async () => caches.keys()).catch(() => []);
@@ -591,70 +831,157 @@ function summarizeRuns(runs, field) {
   return Object.fromEntries(["ttfbMs", "serverWaitMs", "dnsMs", "tcpMs", "tlsMs", "redirectMs", "domContentLoadedMs", "loadMs", "fcpMs", "lcpMs", "cls", "tbtMs", "longTaskCount", "longestTaskMs", "readyMs", "scriptDurationMs", "taskDurationMs", "timingTransferBytes", "timingCacheHits", "requests", "contentLengthBytes", "scriptContentLengthBytes", "stylesheetContentLengthBytes", "imageContentLengthBytes", "supabaseRequests", "supabaseRestRequests", "supabaseContentLengthBytes", "r2ImageRequests", "r2ImageContentLengthBytes", "failedRequests"].map(key => [key, summarize(runs, run => run[field]?.[key])]));
 }
 
+function formatSummary(value) {
+  if (!value || value.median == null) return "n/a";
+  return `${value.median} (${value.p25}–${value.p75}; n=${value.n})`;
+}
+
+function percentChange(before, after) {
+  if (!Number.isFinite(before) || before === 0 || !Number.isFinite(after)) return "n/a";
+  const value = (1 - after / before) * 100;
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
 function markdownReport(data) {
   const lines = [
     "# StoreNest performance comparison",
     "",
-    `- Baseline: \`${data.metadata.baselineCommit}\` (original implementation).`,
-    `- Optimized: \`${data.metadata.optimizedCommit}\` (current feature branch source).`,
-    `- Runs: ${data.metadata.runsPerProfile} per build and condition; anonymous, clean contexts.`,
-    `- Lab: Chromium on a GitHub-hosted Linux runner; both versions served from identical local Brotli-capable static servers. External public GETs are measured; every non-GET/HEAD request is aborted. This is not a Vercel edge or South African handset test.`,
-    "- `menuOpenMs` and `chatOpenMs` are single scripted interaction latencies, not INP. CLS/LCP are lab observations. Network transfer combines same-origin Resource Timing with visible response Content-Length values for other origins.",
+    `- Status: **${data.status}**. ${data.completedSamples}/${data.metadata.plannedSamples} startup samples completed.`,
+    ...data.metadata.versions.map(version => `- ${version.name}: \`${version.commit}\`.`),
+    `- Samples: up to ${data.metadata.runsPerProfile} per version and network condition; clean anonymous browser contexts.`,
+    `- Lab: ${data.metadata.runner || "Local Chromium runner"}; source trees use equivalent Brotli-capable static servers. Every non-GET/HEAD request is aborted. These results are not Vercel edge or South African handset measurements.`,
+    "- Ready time is captured as soon as the essential controls become visible and enabled; the full page `load` event is not a readiness gate. Reported ranges are p25–p75 and include successful-run counts. `menuOpenMs` and Chat Centre times are scripted action durations, not INP.",
+    "- Resource bytes combine visible response `Content-Length` values and same-origin Resource Timing where available. Cross-origin timing restrictions can hide byte counts.",
     "",
-    "## Cold and returning startup medians",
+    "## Cold and returning startup",
     "",
     "| Condition | Version | Cold ready ms | Cold LCP ms | Cold CLS | Cold TBT ms | Cold requests | Cold bytes | Returning ready ms | Returning LCP ms | Returning requests | Returning bytes |",
     "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
   ];
   for (const profile of PROFILES) {
-    for (const variant of ["baseline", "optimized"]) {
+    for (const version of VERSIONS) {
+      const variant = version.name;
       const group = data.summary[profile.name]?.[variant];
       if (!group) continue;
-      const fmt = value => value?.median == null ? "n/a" : String(value.median);
-      lines.push(`| ${profile.name} | ${variant} | ${fmt(group.cold.readyMs)} | ${fmt(group.cold.lcpMs)} | ${fmt(group.cold.cls)} | ${fmt(group.cold.tbtMs)} | ${fmt(group.cold.requests)} | ${fmt(group.cold.contentLengthBytes)} | ${fmt(group.returning.readyMs)} | ${fmt(group.returning.lcpMs)} | ${fmt(group.returning.requests)} | ${fmt(group.returning.contentLengthBytes)} |`);
+      lines.push(`| ${profile.name} | ${variant} | ${formatSummary(group.cold.readyMs)} | ${formatSummary(group.cold.lcpMs)} | ${formatSummary(group.cold.cls)} | ${formatSummary(group.cold.tbtMs)} | ${formatSummary(group.cold.requests)} | ${formatSummary(group.cold.contentLengthBytes)} | ${formatSummary(group.returning.readyMs)} | ${formatSummary(group.returning.lcpMs)} | ${formatSummary(group.returning.requests)} | ${formatSummary(group.returning.contentLengthBytes)} |`);
     }
   }
-  lines.push("", "## Cross-version comparison", "", "| Condition | Scenario | Ready time saved | Transfer bytes reduced |", "|---|---|---:|---:|");
+  lines.push("", "## Chat Centre first and repeat opening", "", "The first and second opening are measured for every startup sample. UI acknowledgement is separate from the message list leaving its loading state.", "", "| Condition | Version | First UI ack ms | First usable list ms | Second UI ack ms | Second usable list ms | First-open requests | First-open bytes |", "|---|---|---:|---:|---:|---:|---:|---:|");
+  for (const profile of PROFILES) {
+    for (const version of VERSIONS) {
+      const group = data.summary[profile.name]?.[version.name];
+      if (!group) continue;
+      lines.push(`| ${profile.name} | ${version.name} | ${formatSummary(group.chatFirstOpenUiAckMs)} | ${formatSummary(group.chatFirstOpenUsableMs)} | ${formatSummary(group.chatSecondOpenUiAckMs)} | ${formatSummary(group.chatSecondOpenUsableMs)} | ${formatSummary(group.chatFirstOpenRequests)} | ${formatSummary(group.chatFirstOpenTransferredBytes)} |`);
+    }
+  }
+  lines.push("", "## Startup deltas", "", "Positive percentages indicate less time/transfer than the compared version; negative values indicate an increase.", "", "| Condition | Compared versions | Cold readiness | Returning readiness | Cold bytes |", "|---|---|---:|---:|---:|");
   for (const profile of PROFILES) {
     const base = data.summary[profile.name]?.baseline;
-    const opt = data.summary[profile.name]?.optimized;
-    if (!base || !opt) continue;
-    for (const field of ["cold", "returning"]) {
-      const improvement = (a, b) => a?.median > 0 && b?.median != null ? `${((1 - b.median / a.median) * 100).toFixed(1)}%` : "n/a";
-      lines.push(`| ${profile.name} | ${field} | ${improvement(base[field].readyMs, opt[field].readyMs)} | ${improvement(base[field].contentLengthBytes, opt[field].contentLengthBytes)} |`);
+    if (!base) continue;
+    for (const version of VERSIONS.filter(item => item.name !== "baseline")) {
+      const next = data.summary[profile.name]?.[version.name];
+      if (!next) continue;
+      lines.push(`| ${profile.name} | baseline → ${version.name} | ${percentChange(base.cold.readyMs.median, next.cold.readyMs.median)} | ${percentChange(base.returning.readyMs.median, next.returning.readyMs.median)} | ${percentChange(base.cold.contentLengthBytes.median, next.cold.contentLengthBytes.median)} |`);
     }
   }
-  lines.push("", "## Navigation and feature checks", "", "Route and interaction medians are in the JSON artifact. Authenticated orders/bookings are not exercised because no isolated test account was provided. No checkout, order, booking, or payment submission is performed.", "", "## Service worker verification", "", `\`${JSON.stringify(data.serviceWorkerUpdate)}\``, "", "## Save Data check", "", `\`${JSON.stringify(data.saveDataCheck)}\``, "");
+  lines.push("", "## Network and CPU profiles", "", "| Condition | Viewport | Latency | Down / up | CPU throttle |", "|---|---:|---:|---:|---:|");
+  for (const profile of data.metadata.conditions) lines.push(`| ${profile.name} | ${profile.viewport.width}×${profile.viewport.height} | ${profile.latencyMs} ms | ${Math.round(profile.downloadBps / 1000)} / ${Math.round(profile.uploadBps / 1000)} kbit/s | ${profile.cpuRate}× |`);
+  lines.push("", "## Navigation and feature checks", "", "Route, category, storefront and repeat-navigation measurements are in the JSON artifact. These browser runs are anonymous. No authorized customer or business account was available for an end-to-end session test; no order, booking, payment or other write request is performed.", "", "## Service worker verification", "");
+  for (const [name, result] of Object.entries(data.serviceWorkerUpdates || {})) lines.push(`### ${name}`, "", `\`${JSON.stringify(result)}\``, "");
+  lines.push("## Save Data check", "", `\`${JSON.stringify(data.saveDataCheck)}\``, "", "## Limits", "", "These are controlled browser laboratory measurements. The workflow does not test real login/logout or account switching, and does not claim field LCP/INP or deployed South African network performance. Public storefront and R2 checks depend on an available public listing in the live catalogue; local anonymous routes may have no listing data.", "");
   return lines.join("\n");
 }
 
+function writeProgress(data, final = false) {
+  fs.mkdirSync(path.dirname(OUTPUT), { recursive: true });
+  fs.mkdirSync(path.dirname(REPORT), { recursive: true });
+  fs.writeFileSync(OUTPUT, JSON.stringify(data, null, 2));
+  if (final) fs.writeFileSync(REPORT, markdownReport(data));
+  else fs.writeFileSync(REPORT, `# StoreNest performance comparison\n\n- Status: running\n- Completed startup samples: ${data.completedSamples}/${data.metadata.plannedSamples}\n- Most recent check: ${data.lastProgress || "initializing"}\n- Partial observations are preserved in the JSON file.\n`);
+  if (final && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdownReport(data) + "\n");
+}
+
 async function main() {
-  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  const versions = VERSIONS.map(version => ({
+    name: version.name,
+    commit: version.name === "baseline" ? (process.env.STORENEST_BASELINE_SHA || "a869ba25e5e61d8b325894f8f1977b0d567cd59c")
+      : version.name === "previous" ? (process.env.STORENEST_PREVIOUS_SHA || "60e8c842747864991f6666961db28f7c66ecfd92")
+        : (process.env.GITHUB_SHA || "local-phase2-source")
+  }));
+  const metadata = {
+    generatedAt: new Date().toISOString(),
+    runsPerProfile: RUNS,
+    plannedSamples: VERSIONS.length * PROFILES.length * RUNS,
+    versions,
+    runner: process.env.GITHUB_ACTIONS ? "GitHub-hosted Linux runner" : `Local Chromium ${process.version}`,
+    conditions: PROFILES.map(({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }) => ({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }))
+  };
   const samples = [];
+  const data = { metadata, status: "running", completedSamples: 0, lastProgress: "initializing", samples, summary: {}, serviceWorkerUpdates: {}, saveDataCheck: null };
+  writeProgress(data);
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   try {
     for (const profile of PROFILES) {
-      for (const [variant, root] of [["baseline", BASELINE_DIR], ["optimized", OPTIMIZED_DIR]]) {
-        for (let run = 1; run <= RUNS; run++) samples.push(await measureSample(browser, variant, root, profile, run));
+      for (const version of VERSIONS) {
+        for (let run = 1; run <= RUNS; run++) {
+          let sample;
+          try { sample = await measureSample(browser, version.name, version.root, profile, run); }
+          catch (error) { sample = { variant: version.name, profile: profile.name, run, error: String(error.stack || error).slice(0, 1200) }; }
+          samples.push(sample);
+          data.completedSamples = samples.length;
+          data.lastProgress = `${version.name} / ${profile.name} / run ${run}: ${sample.cold?.readyMs == null ? "readiness incomplete" : `${sample.cold.readyMs} ms ready`}`;
+          writeProgress(data);
+          console.log(data.lastProgress);
+        }
       }
     }
-    const optimizedSaveData = await runSaveDataCheck(browser, OPTIMIZED_DIR);
-    const serviceWorkerUpdate = await verifyServiceWorkerUpdate(browser, BASELINE_DIR, OPTIMIZED_DIR);
+    try { data.saveDataCheck = await runSaveDataCheck(browser, OPTIMIZED_DIR); }
+    catch (error) { data.saveDataCheck = { error: String(error.message || error).slice(0, 300) }; }
+    writeProgress(data);
+    const updatePairs = [
+      ["baselineToPhase2", BASELINE_DIR],
+      ...(PREVIOUS_DIR ? [["previousToPhase2", PREVIOUS_DIR]] : [])
+    ];
+    for (const [name, initialRoot] of updatePairs) {
+      try { data.serviceWorkerUpdates[name] = await verifyServiceWorkerUpdate(browser, initialRoot, OPTIMIZED_DIR); }
+      catch (error) { data.serviceWorkerUpdates[name] = { error: String(error.message || error).slice(0, 300) }; }
+      data.lastProgress = `service worker ${name} check recorded`;
+      writeProgress(data);
+    }
     const summary = {};
     for (const profile of PROFILES) {
       summary[profile.name] = {};
-      for (const variant of ["baseline", "optimized"]) {
-        const group = samples.filter(sample => sample.profile === profile.name && sample.variant === variant);
-        summary[profile.name][variant] = {
+      for (const version of VERSIONS) {
+        const group = samples.filter(sample => sample.profile === profile.name && sample.variant === version.name);
+        const coldSuccesses = group.filter(sample => Number.isFinite(sample.cold?.readyMs)).length;
+        summary[profile.name][version.name] = {
+          samplesPlanned: RUNS,
+          samplesCompleted: group.length,
+          coldReadinessSuccesses: coldSuccesses,
+          coldReadinessIncomplete: Math.max(0, RUNS - coldSuccesses),
           cold: summarizeRuns(group, "cold"),
           returning: summarizeRuns(group, "returning"),
           menuOpenMs: summarize(group, sample => sample.menuOpenMs),
           chatOpenMs: summarize(group, sample => sample.chatOpenMs),
+          chatFirstOpenUiAckMs: summarize(group, sample => sample.chatFirstOpenUiAckMs),
+          chatFirstOpenUsableMs: summarize(group, sample => sample.chatFirstOpenUsableMs),
+          chatSecondOpenUiAckMs: summarize(group, sample => sample.chatSecondOpenUiAckMs),
+          chatSecondOpenUsableMs: summarize(group, sample => sample.chatSecondOpenUsableMs),
+          chatFirstOpenRequests: summarize(group, sample => sample.chatFirstOpenRequests),
+          chatFirstOpenTransferredBytes: summarize(group, sample => sample.chatFirstOpenTransferredBytes),
           chatLoadedBeforeIntentRuns: group.filter(sample => sample.chatLoadedBeforeIntent).length,
           serviceWorkerInstallMs: summarize(group, sample => sample.serviceWorkerInstallMs),
-          basket: summarize(group, sample => sample.routes?.basket?.loadMs),
-          customerAccount: summarize(group, sample => sample.routes?.customerAccount?.loadMs),
-          ownerAccountStart: summarize(group, sample => sample.routes?.ownerAccountStart?.loadMs),
-          storefront: summarize(group, sample => sample.storefront?.loadMs),
+          basket: summarize(group, sample => sample.routes?.basket?.readyMs),
+          customerAccount: summarize(group, sample => sample.routes?.customerAccount?.readyMs),
+          ownerAccountStart: summarize(group, sample => sample.routes?.ownerAccountStart?.readyMs),
+          storefront: summarize(group, sample => sample.storefront?.readyMs),
+          storefrontRepeat: summarize(group, sample => sample.storefrontRepeat?.readyMs),
+          categoryFirstProductImageReadyMs: summarize(group, sample => sample.categoryFirstProductImageReadyMs),
+          storefrontFirstListingReadyMs: summarize(group, sample => sample.storefrontFirstListingReadyMs),
+          storefrontFirstProductImageReadyMs: summarize(group, sample => sample.storefrontFirstProductImageReadyMs),
+          storefrontImageRequests: summarize(group, sample => sample.storefrontNetwork?.imageRequests),
+          storefrontR2ImageRequests: summarize(group, sample => sample.storefrontNetwork?.r2ImageRequests),
+          storefrontImageBytes: summarize(group, sample => sample.storefrontNetwork?.imageContentLengthBytes),
           categoryPanelOpenMs: summarize(group, sample => sample.categoryPanelOpenMs),
           categoryDataReadyMs: summarize(group, sample => sample.categoryDataReadyMs),
           categorySupabaseRequests: summarize(group, sample => sample.categoryBrowse?.supabaseRestRequests),
@@ -664,22 +991,18 @@ async function main() {
         };
       }
     }
-    const data = {
-      metadata: {
-        generatedAt: new Date().toISOString(), baselineCommit: process.env.STORENEST_BASELINE_SHA || "a869ba25e5e61d8b325894f8f1977b0d567cd59c",
-        optimizedCommit: process.env.GITHUB_SHA || "local-optimized-tree", runsPerProfile: RUNS,
-        conditions: PROFILES.map(({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }) => ({ name, latencyMs, downloadBps, uploadBps, cpuRate, viewport }))
-      },
-      summary, samples, serviceWorkerUpdate, saveDataCheck: optimizedSaveData
-    };
-    fs.mkdirSync(path.dirname(OUTPUT), { recursive: true });
-    fs.writeFileSync(OUTPUT, JSON.stringify(data, null, 2));
-    fs.writeFileSync(REPORT, markdownReport(data));
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdownReport(data) + "\n");
-    console.log(JSON.stringify({ output: OUTPUT, report: REPORT, samples: samples.length, serviceWorkerUpdate, saveDataCheck: optimizedSaveData }, null, 2));
-    if (!serviceWorkerUpdate.registrationUpdateCompleted || !serviceWorkerUpdate.registrationSettled || !serviceWorkerUpdate.newWorkerHandlesPublicCacheProbe ||
-      !serviceWorkerUpdate.oldShellRemoved || !serviceWorkerUpdate.newCachePresent || !serviceWorkerUpdate.cacheSafetyPassed ||
-      !serviceWorkerUpdate.offlineHomeAvailable || !optimizedSaveData.prefetchSuppressed) process.exitCode = 1;
+    data.summary = summary;
+    data.status = "complete";
+    data.lastProgress = "all requested comparisons and checks recorded";
+    writeProgress(data, true);
+    console.log(JSON.stringify({ output: OUTPUT, report: REPORT, completedSamples: samples.length, serviceWorkerUpdates: data.serviceWorkerUpdates, saveDataCheck: data.saveDataCheck }, null, 2));
+    const requiredSwChecks = ["initialMultipleTabsControlled", "failedInstallPreservedOldCache", "failedInstallRemovedPartialCache", "failedInstallKeptOldController", "failedInstallHomeStillUsable", "failedInstallOldShellOfflineAvailable", "registrationUpdateCompleted", "updatedWorkerWaitedForActiveClients", "oldShellRetainedWhileActiveTabsOpen", "newCachePresentWhileWaiting", "bothOldTabsStayedControlled", "waitingWorkerDidNotReplaceActiveWorker", "oldClientsClosedForActivation", "updatedWorkerActivatedAfterOldClientsClosed", "newCachePresent", "oldShellRemovedAfterClientsClosed", "unrelatedCachePreserved", "newWorkerHandlesPublicCacheProbe", "cacheSafetyPassed", "offlineHomeAvailable", "reconnectionAvailable"];
+    const swFailures = Object.entries(data.serviceWorkerUpdates).flatMap(([name, result]) => requiredSwChecks.filter(key => result[key] !== true).map(key => `${name}.${key}`));
+    const saveDataPassed = data.saveDataCheck?.prefetchSuppressed === true && data.saveDataCheck?.chatPreloadSuppressed === true && data.saveDataCheck?.chatIntentLoads === true;
+    if (swFailures.length || !saveDataPassed || samples.length !== metadata.plannedSamples) {
+      process.exitCode = 1;
+      console.error(JSON.stringify({ swFailures, saveDataPassed, completed: samples.length, planned: metadata.plannedSamples }));
+    }
   } finally {
     await browser.close();
   }

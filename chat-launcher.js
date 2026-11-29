@@ -108,6 +108,20 @@
         outline: 3px solid #52cdb0;
         outline-offset: 3px;
       }
+      .storenest-chat-launcher[data-loading="true"]::after {
+        content: "Opening messages…";
+        position: absolute;
+        right: calc(100% + 10px);
+        top: 50%;
+        transform: translateY(-50%);
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: #172027;
+        color: #fff;
+        font: 600 12px/1.2 system-ui, sans-serif;
+        white-space: nowrap;
+        pointer-events: none;
+      }
       @media (max-width: 600px) {
         .storenest-chat-launcher {
           right: calc(16px + env(safe-area-inset-right, 0px));
@@ -134,16 +148,34 @@
     updateUnreadCount(window.StoreNestCustomerUnreadCount || 0);
     launcher.addEventListener("click", () => {
       launcher.setAttribute("aria-busy", "true");
+      launcher.dataset.loading = "true";
       ensureMessagingCentre().then(() => {
         window.dispatchEvent(new CustomEvent("storenest:open-chat-centre"));
-      }).catch((error) => console.warn(error.message)).finally(() => launcher.removeAttribute("aria-busy"));
+      }).catch((error) => console.warn(error.message)).finally(() => {
+        launcher.removeAttribute("aria-busy");
+        delete launcher.dataset.loading;
+      });
     });
     document.body.append(launcher);
 
     dispatchAfterMessagingLoad("storenest:message-business");
     dispatchAfterMessagingLoad("storenest:owner-messages-open");
+    const networkAllowsPreload = () => {
+      const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      return !(connection && connection.saveData);
+    };
+    const idlePreloadAllowed = () => {
+      if (!networkAllowsPreload()) return false;
+      const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      return !connection || !/^(?:slow-2g|2g|3g)$/i.test(connection.effectiveType || "");
+    };
+    const loadOnIntent = () => {
+      if (networkAllowsPreload()) ensureMessagingCentre().catch((error) => console.warn(error.message));
+    };
+    launcher.addEventListener("pointerenter", loadOnIntent, { once: true });
+    launcher.addEventListener("focus", loadOnIntent, { once: true });
     const loadWhenIdle = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden" || !idlePreloadAllowed()) return;
       ensureMessagingCentre().catch((error) => console.warn(error.message));
     };
     if ("requestIdleCallback" in window) window.requestIdleCallback(loadWhenIdle, { timeout: 2500 });

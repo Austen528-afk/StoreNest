@@ -111,9 +111,10 @@ test("dashboard keeps business scoping and provides the requested operational co
  assert.match(script,/function isPendingCollectionPayment/);
  assert.match(script,/paymentsPendingPayments",formatCurrency\(data.pendingPayments\)/);
  assert.match(html,/storenest:owner-open-order/);
- assert.match(serviceWorker,/storenest-shell-v73/);
+ assert.match(serviceWorker,/storenest-shell-v74/);
  assert.doesNotMatch(serviceWorker,/payments-dashboard\.js|owner-order-viewer\.js/);
- assert.match(serviceWorker,/\.then\(\(\)=>self\.skipWaiting\(\)\)/);
+ assert.match(serviceWorker,/self\.clients\.claim\(\)/);
+ assert.doesNotMatch(serviceWorker,/skipWaiting/);
  assert.match(viewer,/Payment status is taken from the saved order record/);
  assert.doesNotMatch(script,/demo|sample|R\s?50,?000|\[\s*\d+\s*,\s*\d+/i);
 });

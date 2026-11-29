@@ -1,34 +1,39 @@
 # StoreNest performance comparison
 
-The feature branch workflow compares two checked-out source trees on the same GitHub-hosted Linux runner:
+The feature branch workflow compares three application trees on the same runner:
 
-- Original: `a869ba25e5e61d8b325894f8f1977b0d567cd59c`.
-- Optimized: the workflow commit on `feat/app-preload-optimization`.
+- Original implementation: `a869ba25e5e61d8b325894f8f1977b0d567cd59c`.
+- Previous optimization: `60e8c842747864991f6666961db28f7c66ecfd92`.
+- Phase 2: the commit that triggered the workflow.
 
-Each tree is served from an ephemeral local HTTP server using the same Brotli-capable static-server code. This isolates application changes from Vercel edge location, deployment protection, and production traffic. It does not measure Vercel response latency or represent a handset physically located in South Africa.
+It runs five independent clean anonymous browser samples per version and network profile. Each source tree is served by the same temporary local Brotli-capable server. The primary readiness time is captured when the marketplace search, menu and first category control are visible and enabled. The benchmark navigates to the document commit and measures readiness without waiting for the full `load` event.
 
-## Conditions and outputs
+Profiles model desktop broadband, mobile 4G and mobile slow 3G with defined latency, bandwidth, CPU throttling and `navigator.connection` values. Each sample records cold and returning startup, navigation timing, FCP, LCP, CLS, long tasks/TBT, requests and response sizes. Chat Centre first and second opening are measured on every sample; interface acknowledgement is separated from the message list completing its loading state. The first sample per version/profile also checks menu operation, public search and category browsing, available storefront navigation, and offline shell access.
 
-The workflow runs three independent clean-browser samples per build under desktop broadband, mobile 4G, and throttled mobile 3G profiles. Each sample records cold and returning startup, homepage interaction readiness, navigation timing, FCP, LCP, CLS, long tasks and TBT, script/task duration where Chromium exposes it, request counts, response sizes, and Supabase and R2 request counts. The first sample per build/profile also measures menu and Chat Centre opening, basket/customer-account/owner-login-shell navigation, category browsing, available public storefront navigation, and offline shell access. The separate cache-upgrade and Save Data checks run once per build.
+The browser harness blocks every non-read request except these three explicitly reviewed public, read-only SQL RPCs, which use stable `SECURITY INVOKER` functions and existing RLS:
 
-`performance-report.md` contains medians and run ranges. `performance-results.json` contains per-run observations, conditions, and cache checks. The artifact is uploaded by the workflow.
+- `search_storenest_businesses`
+- `browse_storenest_category`
+- `latest_storenest_category_items`
 
-`menuOpenMs` and `chatOpenMs` are individual scripted interaction timings, not INP. Event Timing observations from those actions are not reported as a page-session INP score. `timingTransferBytes` is same-origin Resource Timing; `contentLengthBytes` is the response body size known from response headers. Cross-origin browser timing may be hidden by the provider, so the two fields are kept separate.
+They allow anonymous public listings and their public image URLs to load so storefront and Cloudflare R2 behavior can be measured. The test does not call customer order, booking, payment, inbox, mutation or authorization endpoints. No request or response body is saved in the report.
 
-## Safety and coverage boundaries
+The service-worker browser checks start with both the original and previous optimized workers, open multiple tabs, force an update with one deliberately unsafe shell response, verify the old shell remains usable, then retry with the valid Phase 2 shell. The new worker must wait while old tabs remain open; after they close, the browser verifies activation, obsolete-cache deletion, unrelated-cache preservation, cache exclusions, offline reopening and reconnection. This avoids forcing a controller change or page reload during an active session. The separate Save Data check verifies that idle and focus preloads are suppressed while an explicit Chat Centre click still loads the feature.
 
-Each sample starts with a clean anonymous browser context. The test runner aborts all `POST`, `PUT`, `PATCH`, and `DELETE` requests and performs no checkout, order, booking, or payment actions. The application may make read-only public catalogue requests to the existing Supabase project and load publicly published R2 images. The output contains counts and sizes only; it does not store request URLs, business data, or response bodies.
+The workflow writes JSON and a progress report after every startup sample. If later scenarios fail or the job is interrupted, the upload step still preserves the partial observations and identifies which checks completed.
 
-The workflow also checks service-worker installation and update from shell v71 to v73, removal of the old StoreNest shell cache, preservation of unrelated caches, an offline homepage reload, and that API, `private`, `no-store`, and authorized probe responses are not placed in the app-shell cache. A separate Save Data check verifies that a synthetic storefront-intent probe does not start preloading.
+## Output notes
 
-No isolated authenticated test account was supplied. Session restoration, private orders and bookings, logout/account switching with real sessions, and account-specific dashboards therefore remain outside this anonymous lab run. No production deployment, database schema, or payment operation is changed by the workflow.
+`report.md` contains medians, p25–p75 ranges and successful sample counts. `results.json` contains raw per-run timings, route and network summaries, and each service-worker check. `menuOpenMs` and Chat Centre action times are scripted durations, not INP. Cross-origin byte counts may be unavailable when the provider does not expose `Content-Length` or Resource Timing data.
+
+These are laboratory measurements, not real South African handset data or Vercel edge timings. Authenticated operations, logout and account switching are not exercised without an authorized isolated test account. No checkout, order, booking or payment submission is run.
 
 ## Local invocation
 
-Install the same pinned Playwright version and Chromium, then run the script with the two source directories:
+Install the pinned Playwright/Chromium runner, then provide the three source trees:
 
 ```sh
 STORENEST_PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright \
-STORENEST_PERF_RUNS=3 \
-node tests/performance/compare.cjs /path/to/baseline /path/to/optimized
+STORENEST_PERF_RUNS=5 \
+node tests/performance/compare.cjs /path/to/original /path/to/previous-optimization /path/to/phase2
 ```

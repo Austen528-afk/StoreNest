@@ -6,7 +6,7 @@
   const isOwnerPage = Boolean(document.querySelector('[data-section-view="messages"]'));
   const isPublisherPage = Boolean(document.getElementById("publisherMessageCentre"));
   const isHqPage = Boolean(document.getElementById("hqMessageCentre"));
-  const customer = { root: null, client: null, user: null, profileName: "Customer", active: null, rows: [], businessById: new Map(), channel: null, authSubscription: null, timer: null, unreadPollTimer: null, searchTimer: null, searchToken: 0, previousOverflow: "", pendingConversationId: null, currentRole: "customer", contacts: [] };
+  const customer = { root: null, client: null, user: null, profileName: "Customer", active: null, rows: [], businessById: new Map(), channel: null, authSubscription: null, timer: null, unreadPollTimer: null, searchTimer: null, searchToken: 0, previousOverflow: "", pendingConversationId: null, currentRole: "customer", contacts: [], openPromise: null };
   const owner = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, loading: false, search: "", pendingConversationId: null, currentRole: "business_owner", contacts: [] };
   const publisher = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, search: "", currentRole: "publisher", contacts: [] };
   const hq = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, search: "", currentRole: "hq", contacts: [] };
@@ -760,7 +760,9 @@
   function ensureNotificationServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve(null);
     if (!notificationRegistrationPromise) {
-      notificationRegistrationPromise = navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then(function (registration) {
+      notificationRegistrationPromise = navigator.serviceWorker.getRegistration().then(function (existing) {
+        return existing || navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+      }).then(function (registration) {
         return registration.active ? registration : navigator.serviceWorker.ready;
       }).catch(function () { return null; });
     }
@@ -1277,6 +1279,7 @@
   }
   async function openCustomerCentre() {
     makeCustomerShell();
+    if (customer.openPromise) return customer.openPromise;
     customer.previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     customer.root.hidden = false;
@@ -1288,26 +1291,24 @@
     textError(customer, "");
     messageStatus(customer, "", false);
     customer.refs.list.replaceChildren(make("div", "sn-message-empty-list", "Loading your conversations…"));
-    try {
-      customer.client = await window.StoreNestCustomerAuth.getClient();
-      const auth = await customer.client.auth.getUser();
-      customer.user = auth.data && auth.data.user || null;
-      customer.profileName = customer.user ? String(customer.user.user_metadata && (customer.user.user_metadata.full_name || customer.user.user_metadata.name) || "Customer").trim().slice(0, 100) : "Customer";
-      if (customer.user) {
-        try {
-          const profile = await window.StoreNestCustomerAuth.getProfile(customer.user.id);
-          if (profile && profile.profile_name) customer.profileName = profile.profile_name;
-        } catch (_) {}
+    customer.openPromise = (async function () {
+      try {
+        customer.client = await window.StoreNestCustomerAuth.getClient();
+        const auth = await customer.client.auth.getUser();
+        customer.user = auth.data && auth.data.user || null;
+        customer.profileName = customer.user ? String(customer.user.user_metadata && (customer.user.user_metadata.profile_name || customer.user.user_metadata.full_name || customer.user.user_metadata.name) || "Customer").trim().slice(0, 100) : "Customer";
+        await loadCustomerInbox();
+        renderMessageContacts(customer, "customer", []);
+        ensureCustomerRealtime();
+        openPendingConversation(customer, "customer");
+        customer.refs.search.focus({ preventScroll: true });
+      } catch (error) {
+        textError(customer, error.message || "Messages are unavailable right now.");
+        customer.refs.list.replaceChildren(make("div", "sn-message-empty-list", "Could not load your inbox. Check your connection and try again."));
       }
-      await loadCustomerInbox();
-      renderMessageContacts(customer, "customer", []);
-      ensureCustomerRealtime();
-      openPendingConversation(customer, "customer");
-      customer.refs.search.focus({ preventScroll: true });
-    } catch (error) {
-      textError(customer, error.message || "Messages are unavailable right now.");
-      customer.refs.list.replaceChildren(make("div", "sn-message-empty-list", "Could not load your inbox. Check your connection and try again."));
-    }
+    })();
+    try { await customer.openPromise; }
+    finally { customer.openPromise = null; }
   }
   function closeCustomerCentre() {
     if (!customer.root) return;
@@ -1333,10 +1334,11 @@
   function queueCustomerRefresh(payload) {
     clearTimeout(customer.timer);
     customer.timer = setTimeout(function () {
-      loadCustomerInbox().catch(function (error) { textError(customer, error.message); });
       const active = customer.active && customer.active.conversation;
       const changed = payload && payload.new && (payload.new.conversation_id || payload.new.id);
       const chatCentreVisible = customer.root && !customer.root.hidden;
+      const refresh = chatCentreVisible ? loadCustomerInbox() : refreshCustomerUnreadCount();
+      refresh.catch(function (error) { if (chatCentreVisible) textError(customer, error.message); });
       if (chatCentreVisible && active && active.id && (!changed || changed === active.id || (payload.new && payload.new.conversation_id === active.id))) {
         loadThreadMessages(customer, "customer").catch(function () {});
       }
@@ -1493,6 +1495,11 @@
       }
       return;
     }
+    if (previousId !== nextId) {
+      customer.rows = [];
+      customer.active = null;
+      if (customer.refs) renderList(customer, "customer");
+    }
     const userId = customer.user.id;
     ensureCustomerRealtime();
     if (!customer.unreadPollTimer) {
@@ -1504,17 +1511,12 @@
     }
     setTimeout(async function () {
       if (!customer.user || customer.user.id !== userId) return;
-      try {
-        const profile = await window.StoreNestCustomerAuth.getProfile(userId);
-        if (profile && profile.profile_name && customer.user && customer.user.id === userId) customer.profileName = profile.profile_name;
-      } catch (_) {}
-      loadCustomerInbox().catch(function () {});
+      refreshCustomerUnreadCount().catch(function () {});
       startPublisherContactFromLink().catch(function () {});
     }, 0);
   }
   async function startCustomerWatch() {
     if (isOwnerPage || isPublisherPage || isHqPage || !window.StoreNestCustomerAuth) return;
-    makeCustomerShell();
     try {
       customer.client = await window.StoreNestCustomerAuth.getClient();
       if (!customer.authSubscription) {

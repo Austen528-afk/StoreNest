@@ -11,7 +11,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - name: Check out the original implementation
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -20,7 +20,14 @@ jobs:
           path: baseline
           persist-credentials: false
 
-      - name: Check out the optimized implementation
+      - name: Check out the previous optimized implementation
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 60e8c842747864991f6666961db28f7c66ecfd92
+          path: previous
+          persist-credentials: false
+
+      - name: Check out the Phase 2 implementation
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
@@ -45,13 +52,14 @@ jobs:
 
       - name: Compare cold, returning, navigation, and cache behavior
         env:
-          STORENEST_PERF_RUNS: 3
+          STORENEST_PERF_RUNS: 5
           STORENEST_BASELINE_SHA: a869ba25e5e61d8b325894f8f1977b0d567cd59c
+          STORENEST_PREVIOUS_SHA: 60e8c842747864991f6666961db28f7c66ecfd92
           STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
           STORENEST_PERF_OUTPUT: ${{ runner.temp }}/storenest-perf/results.json
           STORENEST_PERF_REPORT: ${{ runner.temp }}/storenest-perf/report.md
         run: |
-          node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/optimized"
+          node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/previous" "$GITHUB_WORKSPACE/optimized"
 
       - name: Upload comparison results
         if: always()
