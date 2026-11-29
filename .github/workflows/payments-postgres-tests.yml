@@ -7,8 +7,10 @@ on:
       - 'tests/postgres/**'
       - 'tests/paystack-*.test.cjs'
       - 'server/paystack/**'
+      - 'api/paystack.js'
       - 'api/paystack/**'
       - 'payments/paystack-*.cjs'
+      - 'vercel.json'
       - '.github/workflows/payments-postgres-tests.yml'
   workflow_dispatch:
 
