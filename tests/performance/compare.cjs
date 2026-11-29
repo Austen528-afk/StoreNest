@@ -495,9 +495,16 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
     result.oldCachePresent = await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71"));
     await page.evaluate(() => caches.open("perf-test-preserve-cache"));
     server.setRoot(optimizedRoot);
-    await page.evaluate(async () => {
+    result.registrationUpdateCompleted = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
-      await registration?.update();
+      if (!registration) return false;
+      let timer;
+      const completed = await Promise.race([
+        registration.update().then(() => true, () => false),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), 10000); })
+      ]);
+      clearTimeout(timer);
+      return completed;
     });
     try {
       await page.waitForFunction(async () => {
@@ -670,7 +677,7 @@ async function main() {
     fs.writeFileSync(REPORT, markdownReport(data));
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdownReport(data) + "\n");
     console.log(JSON.stringify({ output: OUTPUT, report: REPORT, samples: samples.length, serviceWorkerUpdate, saveDataCheck: optimizedSaveData }, null, 2));
-    if (!serviceWorkerUpdate.registrationSettled || !serviceWorkerUpdate.newWorkerHandlesPublicCacheProbe ||
+    if (!serviceWorkerUpdate.registrationUpdateCompleted || !serviceWorkerUpdate.registrationSettled || !serviceWorkerUpdate.newWorkerHandlesPublicCacheProbe ||
       !serviceWorkerUpdate.oldShellRemoved || !serviceWorkerUpdate.newCachePresent || !serviceWorkerUpdate.cacheSafetyPassed ||
       !serviceWorkerUpdate.offlineHomeAvailable || !optimizedSaveData.prefetchSuppressed) process.exitCode = 1;
   } finally {
