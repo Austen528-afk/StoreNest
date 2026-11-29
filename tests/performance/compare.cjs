@@ -499,14 +499,24 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
       const registration = await navigator.serviceWorker.getRegistration();
       await registration?.update();
     });
-    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller && navigator.serviceWorker.controller !== window.__storeNestPreviousController), null, { timeout: 120000 });
     await page.waitForFunction(async () => {
-      const keys = await caches.keys();
-      return keys.includes("storenest-shell-v73") && !keys.includes("storenest-shell-v71");
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.active && registration.active.state === "activated" &&
+        registration.active !== window.__storeNestPreviousController && navigator.serviceWorker.controller === registration.active);
     }, null, { timeout: 120000 });
-    result.newCachePresent = true;
-    result.oldShellRemoved = !(await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71")));
+    result.workerTransition = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return {
+        activeState: registration?.active?.state || null,
+        activeChanged: Boolean(registration?.active && registration.active !== window.__storeNestPreviousController),
+        controllerMatchesActive: Boolean(registration?.active && navigator.serviceWorker.controller === registration.active),
+        waitingState: registration?.waiting?.state || null,
+        installingState: registration?.installing?.state || null
+      };
+    });
     result.cacheKeysAfterUpdate = await page.evaluate(async () => caches.keys());
+    result.newCachePresent = result.cacheKeysAfterUpdate.includes("storenest-shell-v73");
+    result.oldShellRemoved = !result.cacheKeysAfterUpdate.includes("storenest-shell-v71");
     result.unrelatedCachePreserved = await page.evaluate(async () => (await caches.keys()).includes("perf-test-preserve-cache"));
 
     const probeCountsBefore = { ...server.probes };
