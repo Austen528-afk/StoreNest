@@ -1,11 +1,42 @@
-const CACHE_NAME="storenest-shell-v71";
-const SHELL=["/","/index.html","/business-owner.html","/storefront.html","/basket.html","/customer-account.html","/messaging-centre.js","/messaging-centre.css","/chat-launcher.js","/customer-auth.js","/platform-admin.html","/platform-admin.js","/publisher-referral.js","/categories.js","/marketplace-activity.js","/payments-dashboard.js","/payments-dashboard.css","/analytics-dashboard.css","/analytics-engine.js","/analytics-dashboard.js","/customer-dashboard.css","/customer-intelligence-engine.js","/customer-dashboard.js","/storefront-analytics.js","/product-customization.js","/owner-order-viewer.js","/owner-order-viewer.css","/owner-bookings.js","/owner-bookings.css","/service-bookings.js","/service-bookings.css","/theme.css","/console.css","/theme.js","/manifest.webmanifest","/icons/icon-192.png","/icons/icon-512.png","/assets/install-iphone-share.svg","/assets/install-iphone-home-screen.svg","/assets/install-iphone-confirm.svg"];
+// Increment this cache version whenever an app shell resource changes.
+const CACHE_NAME="storenest-shell-v72";
+const SHELL=["/","/theme.css","/theme.js","/categories.js","/customer-auth.js","/marketplace-activity.js","/r2-media-display.js","/publisher-referral.js","/chat-launcher.js","/manifest.webmanifest","/icons/icon-192.png","/icons/icon-512.png"];
+
+// These routes serve static app documents. Query parameters configure the page in
+// the browser and are deliberately omitted from the cache key. Keep API routes,
+// server-rendered pages, and pages containing private response data out of this set.
+const CACHEABLE_DOCUMENTS=new Set(["/","/index.html","/storefront.html","/basket.html","/customer-account.html","/business-owner.html","/publisher.html"]);
+const STATIC_ASSET=/\.(?:css|js|mjs|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|otf|webmanifest)$/i;
+
+function isApiPath(pathname){
+ return pathname==="/api"||pathname.startsWith("/api/");
+}
+
+function cacheableResponse(response){
+ if(!response||!response.ok)return false;
+ const cacheControl=response.headers?.get("cache-control")||"";
+ return !/(?:^|,)\s*(?:private|no-store)\b/i.test(cacheControl);
+}
+
+function cacheFirst(event,request,cacheKey){
+ event.respondWith((async()=>{
+  const cache=await caches.open(CACHE_NAME);
+  const cached=await cache.match(cacheKey);
+  if(cached)return cached;
+  const response=await fetch(request);
+  if(cacheableResponse(response))await cache.put(cacheKey,response.clone());
+  return response;
+ })());
+}
+
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
+
 self.addEventListener("activate",event=>{
- event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
+ event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith("storenest-shell-")&&key!==CACHE_NAME).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
 });
+
 self.addEventListener("notificationclick",event=>{
  const notification=event.notification,data=notification.data||{};
  if(data.type!=="storenest-message"||!data.conversationId)return;
@@ -29,16 +60,21 @@ self.addEventListener("notificationclick",event=>{
   await self.clients.openWindow(destination.href);
  })());
 });
+
 self.addEventListener("fetch",event=>{
- const req=event.request;
- if(req.method!=="GET"||new URL(req.url).origin!==self.location.origin)return;
- const url=new URL(req.url);
- if(req.mode==="navigate"||url.pathname.endsWith(".css")||url.pathname==="/categories.js"||url.pathname==="/marketplace-activity.js"||url.pathname==="/payments-dashboard.js"||url.pathname==="/product-customization.js"||url.pathname==="/owner-order-viewer.js"||url.pathname==="/owner-bookings.js"||url.pathname==="/service-bookings.js"||url.pathname==="/messaging-centre.js"||url.pathname==="/chat-launcher.js"||url.pathname==="/customer-auth.js"||url.pathname==="/theme.js"||url.pathname==="/theme.css"||url.pathname==="/manifest.webmanifest"){
-   event.respondWith(fetch(req).then(response=>{
-     if(response.ok){const clone=response.clone();caches.open(CACHE_NAME).then(cache=>cache.put(req,clone)).catch(()=>{});}
-     return response;
-   }).catch(()=>caches.match(req).then(cached=>cached||caches.match("/index.html"))));
-   return;
+ const request=event.request;
+ if(request.method!=="GET")return;
+ const url=new URL(request.url);
+ if(url.origin!==self.location.origin||isApiPath(url.pathname)||request.headers?.has("authorization"))return;
+
+ if(request.mode==="navigate"){
+  if(!CACHEABLE_DOCUMENTS.has(url.pathname))return;
+  // Every listed document is a static HTML shell; query values are page state,
+  // never cached data. Requests with the same pathname reuse the same shell.
+  const cacheKey=new URL(url.pathname,self.location.origin).href;
+  cacheFirst(event,request,cacheKey);
+  return;
  }
- event.respondWith(caches.match(req).then(cached=>cached||fetch(req)));
+
+ if(STATIC_ASSET.test(url.pathname))cacheFirst(event,request,request);
 });

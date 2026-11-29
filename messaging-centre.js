@@ -760,7 +760,7 @@
   function ensureNotificationServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve(null);
     if (!notificationRegistrationPromise) {
-      notificationRegistrationPromise = navigator.serviceWorker.register("/sw.js").then(function (registration) {
+      notificationRegistrationPromise = navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then(function (registration) {
         return registration.active ? registration : navigator.serviceWorker.ready;
       }).catch(function () { return null; });
     }

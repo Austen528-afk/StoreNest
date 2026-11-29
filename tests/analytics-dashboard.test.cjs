@@ -176,10 +176,13 @@ test("analytics schema restricts event reads and insight state to the owning bus
   assert.match(styles, /\.analytics-related-link\{[^}]*border:0/);
 });
 
-test("service worker activates the new dashboard assets in a fresh cache", () => {
-  assert.match(serviceWorker, /storenest-shell-v63/);
-  for (const asset of ["analytics-dashboard.css", "analytics-engine.js", "analytics-dashboard.js", "customer-dashboard.css", "customer-intelligence-engine.js", "customer-dashboard.js", "storefront-analytics.js"]) {
+test("service worker activates a compact essential app shell", () => {
+  assert.match(serviceWorker, /storenest-shell-v72/);
+  for (const asset of ["theme.css", "theme.js", "categories.js", "customer-auth.js", "marketplace-activity.js"]) {
     assert.match(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
+  }
+  for (const asset of ["analytics-dashboard.css", "analytics-engine.js", "analytics-dashboard.js", "customer-dashboard.css", "customer-intelligence-engine.js", "customer-dashboard.js", "storefront-analytics.js"]) {
+    assert.doesNotMatch(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
   }
   assert.match(serviceWorker, /\.then\(\(\)=>self\.skipWaiting\(\)\)/);
 });
