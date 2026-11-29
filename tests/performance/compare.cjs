@@ -393,9 +393,12 @@ async function measureChatOpen(page, launcher, monitor, fieldPrefix) {
   const start = await page.evaluate(() => performance.now());
   await launcher.click({ timeout: 10000 });
   await page.waitForFunction(() => {
+    const button = document.getElementById("storenestChatLauncher");
     const overlay = document.getElementById("storenestChatCentre");
-    return Boolean(overlay && !overlay.hidden && overlay.querySelector(".sn-message-list"));
-  }, null, { timeout: 25000 });
+    const buttonAcknowledged = button && button.getAttribute("aria-busy") === "true" && button.dataset.loading === "true";
+    const centreVisible = overlay && !overlay.hidden && overlay.querySelector(".sn-message-list");
+    return Boolean(buttonAcknowledged || centreVisible);
+  }, null, { timeout: 10000 });
   const ack = await page.evaluate(startAt => performance.now() - startAt, start);
   let usable = null;
   let error = null;
@@ -849,7 +852,7 @@ function markdownReport(data) {
     `- Status: **${data.status}**. ${data.completedSamples}/${data.metadata.plannedSamples} startup samples completed.`,
     ...data.metadata.versions.map(version => `- ${version.name}: \`${version.commit}\`.`),
     `- Samples: up to ${data.metadata.runsPerProfile} per version and network condition; clean anonymous browser contexts.`,
-    `- Lab: ${data.metadata.runner || "Local Chromium runner"}; source trees use equivalent Brotli-capable static servers. Every non-GET/HEAD request is aborted. These results are not Vercel edge or South African handset measurements.`,
+    `- Lab: ${data.metadata.runner || "Local Chromium runner"}; source trees use equivalent Brotli-capable static servers. Writes and unapproved non-read requests are blocked; only the three reviewed public read-only catalogue RPCs may use POST. These results are not Vercel edge or South African handset measurements.`,
     "- Ready time is captured as soon as the essential controls become visible and enabled; the full page `load` event is not a readiness gate. Reported ranges are p25–p75 and include successful-run counts. `menuOpenMs` and Chat Centre times are scripted action durations, not INP.",
     "- Resource bytes combine visible response `Content-Length` values and same-origin Resource Timing where available. Cross-origin timing restrictions can hide byte counts.",
     "",

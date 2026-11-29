@@ -138,9 +138,10 @@
       const count = Math.max(0, Math.floor(Number(value) || 0));
       unreadBadge.textContent = count > 99 ? "99+" : String(count);
       unreadBadge.hidden = count === 0;
-      const label = count ? `Open Chat Centre, ${count} unread message${count === 1 ? "" : "s"}` : "Open Chat Centre";
+      const loading = launcher.dataset.loading === "true";
+      const label = loading ? "Opening messages" : count ? `Open Chat Centre, ${count} unread message${count === 1 ? "" : "s"}` : "Open Chat Centre";
       launcher.setAttribute("aria-label", label);
-      launcher.title = count ? `Chat Centre (${count} unread message${count === 1 ? "" : "s"})` : "Chat Centre";
+      launcher.title = loading ? "Opening messages…" : count ? `Chat Centre (${count} unread message${count === 1 ? "" : "s"})` : "Chat Centre";
     };
     window.addEventListener("storenest:customer-unread-count", (event) => {
       updateUnreadCount(event.detail && event.detail.count);
@@ -149,11 +150,13 @@
     launcher.addEventListener("click", () => {
       launcher.setAttribute("aria-busy", "true");
       launcher.dataset.loading = "true";
+      updateUnreadCount(window.StoreNestCustomerUnreadCount || 0);
       ensureMessagingCentre().then(() => {
         window.dispatchEvent(new CustomEvent("storenest:open-chat-centre"));
       }).catch((error) => console.warn(error.message)).finally(() => {
         launcher.removeAttribute("aria-busy");
         delete launcher.dataset.loading;
+        updateUnreadCount(window.StoreNestCustomerUnreadCount || 0);
       });
     });
     document.body.append(launcher);

@@ -707,8 +707,11 @@
       renderList(customer, "customer");
       return;
     }
-    const result = await customer.client.rpc("get_my_message_inbox");
+    const client = customer.client;
+    const userId = customer.user.id;
+    const result = await client.rpc("get_my_message_inbox");
     if (result.error) throw result.error;
+    if (customer.client !== client || !customer.user || customer.user.id !== userId) return;
     customer.rows = mapInboxRows(result.data);
     if (customer.active && customer.active.conversation) {
       const refreshed = customer.rows.find(function (row) { return row.id === customer.active.conversation.id; });
@@ -971,7 +974,9 @@
       renderThreadMessages(state, [], mode);
       return;
     }
-    const result = await state.client.from(MESSAGE_TABLE)
+    const client = state.client;
+    const userId = state.user && state.user.id || null;
+    const result = await client.from(MESSAGE_TABLE)
       .select("id,conversation_id,sender_id,sender_role,sender_display_name,body,created_at,read_at")
       .eq("conversation_id", active.conversation.id)
       .order("created_at", { ascending: true })
@@ -980,6 +985,7 @@
       messageStatus(state, result.error.message || "Could not load this conversation.", true);
       return;
     }
+    if (state.client !== client || state.active !== active || (userId && (!state.user || state.user.id !== userId))) return;
     renderThreadMessages(state, result.data || [], mode);
     await markIncomingRead(state, active.conversation, mode);
   }

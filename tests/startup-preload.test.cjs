@@ -53,8 +53,23 @@ test("customer inbox content is fetched on open and account changes clear prior 
   assert.doesNotMatch(applySession, /loadCustomerInbox\(|getProfile\(/);
   assert.match(applySession, /customer\.rows = \[\]/);
   assert.match(applySession, /refreshCustomerUnreadCount\(\)/);
+  const inboxLoader = messagingCentre.match(/async function loadCustomerInbox\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.match(inboxLoader, /const userId = customer\.user\.id/);
+  assert.match(inboxLoader, /customer\.user\.id !== userId\) return/);
+  const threadLoader = messagingCentre.match(/async function loadThreadMessages\(state, mode\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.match(threadLoader, /state\.active !== active/);
+  assert.match(threadLoader, /state\.user\.id !== userId/);
   assert.match(messagingCentre, /async function openCustomerCentre\(\) \{[\s\S]*?loadCustomerInbox\(\)/);
   assert.match(messagingCentre, /const refresh = chatCentreVisible \? loadCustomerInbox\(\) : refreshCustomerUnreadCount\(\)/);
+});
+
+test("saved order and booking tracking remains scoped to the current customer", () => {
+  assert.match(index, /function readAllCustomerOrders\(\)\{[\s\S]*?if\(marketplaceCurrentUserId\)return owner===marketplaceCurrentUserId;\s*return owner===null&&order\.sharedTracking===true;/);
+  assert.match(index, /function savedBookingsFor\(userId\)\{[\s\S]*?BOOKING_STORAGE_PREFIX\+\(userId\|\|"guest"\)[\s\S]*?\(x\.customerUserId\|\|null\)===\(userId\|\|null\)/);
+});
+
+test("chat acknowledgement is measured before the conversation list becomes usable", () => {
+  assert.match(performanceHarness, /buttonAcknowledged\s*\|\|\s*centreVisible/);
 });
 
 test("service worker waits for existing tabs before activating an updated cache", () => {
