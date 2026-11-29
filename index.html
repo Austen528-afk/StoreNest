@@ -1025,11 +1025,11 @@ async function initializeMarketplaceAuth(){
      updateMarketplaceMenuAuth(Boolean(session?.user));
      window.dispatchEvent(new Event("storenest:customer-identity-change"));
     });
-    const {data,error}=await marketplaceAuthClient.auth.getUser();
+    const {data,error}=await marketplaceAuthClient.auth.getSession();
     if(error)throw error;
-    marketplaceCurrentUserId=data?.user?.id||null;
+    marketplaceCurrentUserId=data?.session?.user?.id||null;
     marketplaceIdentityReady=true;
-    updateMarketplaceMenuAuth(Boolean(data?.user));
+    updateMarketplaceMenuAuth(Boolean(data?.session?.user));
     window.dispatchEvent(new Event("storenest:customer-identity-change"));
     marketplaceAuthReady=true;
     return marketplaceAuthClient;
@@ -1291,12 +1291,9 @@ function renderAllCustomerOrders(orders,note=""){
 window.addEventListener("storenest:customer-identity-change",()=>{
  customerOrdersServerActiveCount=null;
  closeCustomerOrderModal();
- displayedCustomerOrders=displayedCustomerOrders.filter(order=>{
-  const owner=order.customerUserId||null;
-  return marketplaceCurrentUserId?owner===marketplaceCurrentUserId:owner===null&&order.sharedTracking===true;
- });
+ displayedCustomerOrders=readAllCustomerOrders();
  renderAllCustomerOrders(displayedCustomerOrders);
- refreshAllCustomerOrders({showBusy:false});
+ if(!overallOrdersOverlay.hidden)refreshAllCustomerOrders({showBusy:false});
 });
 syncOverallOrdersBadge();
 let customerOrdersRefreshActive=false,customerOrdersRefreshQueued=false,customerOrdersRealtimeChannel=null,customerOrdersRealtimeClient=null,customerOrdersRealtimeUserId="",customerOrdersLiveRefreshTimer=null,customerOrdersGuestPollingTimer=null,customerOrdersGuestRefreshActive=false,displayedCustomerOrders=[];
@@ -1485,7 +1482,6 @@ overallOrdersOverlay.addEventListener("click",event=>{if(event.target===overallO
 window.addEventListener("storage",event=>{if(!event.key||event.key.startsWith(CUSTOMER_ORDER_STORAGE_PREFIX))syncOverallOrdersBadge()});
 window.addEventListener("storenest:customer-orders-changed",()=>refreshAllCustomerOrders({showBusy:false}));
 syncOverallOrdersBadge();
-refreshAllCustomerOrders({showBusy:false});
 document.addEventListener("keydown",event=>{
  if(event.key==="Escape"&&!overallOrdersOverlay.hidden)closeAllCustomerOrders();
 });
@@ -1696,18 +1692,31 @@ overallBookingsOverlay.addEventListener("click",event=>{if(event.target===overal
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!overallBookingsOverlay.hidden)closeBookings()});
 window.addEventListener("storenest:customer-identity-change",()=>{
  bookingLoadVersion++;customerBookingsServerActiveCount=null;closeCustomerBookingModal();
- stopCustomerBookingsRealtime();renderBookings([]);refreshCustomerBookings();
+ stopCustomerBookingsRealtime();
+ renderBookings(marketplaceIdentityReady?savedBookingsFor(marketplaceCurrentUserId):[]);
+ if(!overallBookingsOverlay.hidden)refreshCustomerBookings();
 });
-window.addEventListener("storage",event=>{if(event.key?.startsWith(BOOKING_STORAGE_PREFIX))refreshCustomerBookings()});
-window.addEventListener("storenest:booking-created",()=>refreshCustomerBookings());
+window.addEventListener("storage",event=>{
+ if(!marketplaceIdentityReady||!event.key?.startsWith(BOOKING_STORAGE_PREFIX))return;
+ renderBookings(savedBookingsFor(marketplaceCurrentUserId));
+ if(!overallBookingsOverlay.hidden)refreshCustomerBookings();
+});
+window.addEventListener("storenest:booking-created",()=>{
+ if(!marketplaceIdentityReady)return;
+ renderBookings(savedBookingsFor(marketplaceCurrentUserId));
+ if(!overallBookingsOverlay.hidden)refreshCustomerBookings();
+});
 document.addEventListener("visibilitychange",()=>{
- if(document.visibilityState==="visible"){refreshCustomerBookings();refreshAllCustomerOrders({showBusy:false})}
+ if(document.visibilityState!=="visible")return;
+ if(!overallBookingsOverlay.hidden)refreshCustomerBookings();
+ if(!overallOrdersOverlay.hidden)refreshAllCustomerOrders({showBusy:false});
 });
 setInterval(()=>{
- if(document.visibilityState==="visible"){refreshCustomerBookings();refreshAllCustomerOrders({showBusy:false})}
+ if(document.visibilityState!=="visible")return;
+ if(!overallBookingsOverlay.hidden)refreshCustomerBookings();
+ if(!overallOrdersOverlay.hidden)refreshAllCustomerOrders({showBusy:false});
 },30000);
 updateBookingsBadge();
-refreshCustomerBookings();
 
 document.getElementById("pageRefreshButton")?.addEventListener("click",()=>window.location.reload());
 
