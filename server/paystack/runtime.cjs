@@ -14,7 +14,6 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
   } catch (error) {
     providerSetupError = error;
   }
-  const callbackUrl = previewCallbackUrl(env);
   return Object.freeze({
     repository,
     provider,
@@ -25,7 +24,8 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
       webhookSecret: env.PAYSTACK_TEST_WEBHOOK_SECRET,
       apiSecret: typeof env.PAYSTACK_SECRET_KEY === "string" && env.PAYSTACK_SECRET_KEY.startsWith("sk_test_")
         ? env.PAYSTACK_SECRET_KEY : undefined,
-      callbackUrl,
+      callbackUrl: order => previewCallbackUrl(env, order?.businessSlug),
+      storefrontReturnUrl: slug => previewStorefrontReturnUrl(env, slug),
       resolutionOperationsEnabled: env.PAYSTACK_RESOLUTION_OPERATIONS_ENABLED === "true",
       reconciliationOperationsEnabled: env.PAYSTACK_RECONCILIATION_ENABLED === "true",
       reconciliationToken: env.PAYSTACK_RECONCILIATION_TOKEN,
@@ -33,7 +33,7 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
   });
 }
 
-function previewCallbackUrl(env) {
+function previewCallbackUrl(env, businessSlug) {
   const hostname = env.VERCEL_BRANCH_URL || env.VERCEL_URL;
   if (typeof hostname !== "string" || !/^[a-z0-9.-]+\.vercel\.app$/i.test(hostname)) {
     return undefined;
@@ -41,8 +41,22 @@ function previewCallbackUrl(env) {
   try {
     const url = new URL(`https://${hostname}/api/paystack/callback`);
     if (url.protocol !== "https:") return undefined;
+    if (typeof businessSlug === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(businessSlug)) {
+      url.searchParams.set("returnSlug", businessSlug);
+    }
     return url.toString();
   } catch { return undefined; }
+}
+
+function previewStorefrontReturnUrl(env, businessSlug) {
+  const callback = previewCallbackUrl(env);
+  if (!callback || typeof businessSlug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(businessSlug)) return undefined;
+  const url = new URL(callback);
+  url.pathname = "/storefront.html";
+  url.search = "";
+  url.searchParams.set("slug", businessSlug);
+  url.searchParams.set("paystackReturn", "1");
+  return url.toString();
 }
 
 function serverlessHandler(name) {
@@ -59,4 +73,4 @@ function serverlessHandler(name) {
   };
 }
 
-module.exports = { createPaymentRuntime, previewCallbackUrl, serverlessHandler };
+module.exports = { createPaymentRuntime, previewCallbackUrl, previewStorefrontReturnUrl, serverlessHandler };

@@ -19,7 +19,7 @@ function env(overrides = {}) {
   return {
     VERCEL_ENV: "preview",
     VERCEL_GIT_COMMIT_REF: "feat/paystack-card-payments",
-    STORENEST_PAYMENT_SUPABASE_URL: "https://preview-project.supabase.co",
+    STORENEST_PAYMENT_SUPABASE_URL: "https://dkslrhxristaoenngegx.supabase.co",
     STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_preview_only",
     STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_preview_only",
     ...overrides,
@@ -31,10 +31,10 @@ function response(body, status = 200) {
 }
 
 test("isolated database configuration requires the payment Preview and rejects production", () => {
-  assert.equal(assertIsolatedSupabaseEnvironment(env()).url, "https://preview-project.supabase.co");
+  assert.equal(assertIsolatedSupabaseEnvironment(env()).url, "https://dkslrhxristaoenngegx.supabase.co");
   assert.throws(() => assertIsolatedSupabaseEnvironment(env({
     STORENEST_PAYMENT_SUPABASE_URL: "https://cypbjzbagezdelmemuhb.supabase.co",
-  })), /cannot connect to the production/);
+  })), /only to the isolated payment test project/);
   assert.throws(() => assertIsolatedSupabaseEnvironment(env({ VERCEL_ENV: "production" })), /feature branch Preview/);
   assert.throws(() => assertIsolatedSupabaseEnvironment(env({ VERCEL_GIT_COMMIT_REF: "main" })), /feature branch Preview/);
   assert.throws(() => assertIsolatedSupabaseEnvironment(env({ STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY: "" })), /isolated Supabase/);

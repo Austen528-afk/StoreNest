@@ -16,6 +16,7 @@ const sha=x=>createHash('sha256').update(x).digest('hex');
 const hmac=(k,x,encoding)=>createHmac('sha256',k).update(x).digest(encoding);
 function config(env){
   const {R2_ACCOUNT_ID:account,R2_BUCKET_NAME:bucket,R2_ACCESS_KEY_ID:access,R2_SECRET_ACCESS_KEY:secret}=env;
+  if(env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF==='feat/paystack-card-payments')throw new ApiError(503,'R2 operations are disabled on the isolated payment Preview.');
   const isolatedPreview=env.VERCEL_ENV==='preview'
     &&env.VERCEL_GIT_COMMIT_REF==='feat/listing-approval-operations'
     &&env.STORENEST_APPROVAL_PREVIEW_WRITES_ENABLED==='true'

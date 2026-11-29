@@ -1,6 +1,7 @@
 "use strict";
 
 const { serverlessHandler } = require("./runtime.cjs");
+const { storefrontConfigHandler } = require("./storefront-config.cjs");
 
 const METHODS = Object.freeze({
   initialize: "POST",
@@ -10,12 +11,16 @@ const METHODS = Object.freeze({
   release: "POST",
   status: "GET",
   reconcile: "POST",
+  "storefront-config": "GET",
 });
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
-function createPaystackRouter({ handlers } = {}) {
+function createPaystackRouter({ handlers, env = process.env } = {}) {
   const routeHandlers = handlers || Object.fromEntries(
-    Object.keys(METHODS).map(operation => [operation, serverlessHandler(operation)]),
+    Object.keys(METHODS).map(operation => [
+      operation,
+      operation === "storefront-config" ? storefrontConfigHandler({ env }) : serverlessHandler(operation),
+    ]),
   );
 
   return async function paystackRouter(req, res) {

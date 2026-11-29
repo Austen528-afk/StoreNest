@@ -51,6 +51,13 @@ jobs:
         with:
           node-version: '24'
       - name: Run card allocation, provider client, and endpoint tests
-        run: node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-repository.test.cjs tests/paystack-server-handlers.test.cjs tests/paystack-reconciliation.test.cjs
+        run: node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-*.test.cjs tests/r2-smoke.test.cjs
       - name: Run synthetic PostgreSQL ledger and concurrency tests
         run: tests/postgres/run-financial-postgres-tests.sh
+      - name: Run storefront checkout price validation against a separate synthetic database
+        run: |
+          createdb storenest_checkout_test
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-baseline.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261108160500_checkout_fashion_color_size_prices.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-price-validation.sql

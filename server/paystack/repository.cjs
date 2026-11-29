@@ -1,6 +1,7 @@
 "use strict";
 
 const PRODUCTION_SUPABASE_PROJECT = "cypbjzbagezdelmemuhb";
+const PAYMENT_PREVIEW_SUPABASE_PROJECT = "dkslrhxristaoenngegx";
 
 class PaymentRepositoryError extends Error {
   constructor(status, message) {
@@ -27,8 +28,9 @@ function assertIsolatedSupabaseEnvironment(env = process.env) {
   let url;
   try { url = new URL(urlValue); } catch { throw new Error("Payment Supabase URL is invalid"); }
   const projectRef = url.hostname.split(".")[0];
-  if (url.protocol !== "https:" || !url.hostname.endsWith(".supabase.co") || projectRef === PRODUCTION_SUPABASE_PROJECT) {
-    throw new Error("Payment endpoints cannot connect to the production Supabase project");
+  if (url.protocol !== "https:" || url.hostname !== `${PAYMENT_PREVIEW_SUPABASE_PROJECT}.supabase.co`
+      || projectRef === PRODUCTION_SUPABASE_PROJECT) {
+    throw new Error("Payment endpoints can connect only to the isolated payment test project");
   }
   if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== "feat/paystack-card-payments") {
     throw new Error("Payment database access is restricted to the payment feature branch Preview");
@@ -122,7 +124,7 @@ function createPaymentRepository({ env = process.env, fetchImpl = globalThis.fet
       const customersOrder = order.customer_user_id === userId;
       const businesses = await readRows("businesses", {
         id: `eq.${order.business_id}`,
-      }, "id,owner_id");
+      }, "id,owner_id,slug");
       const business = businesses[0];
       const businessOwner = business?.owner_id === userId;
       if (!customersOrder && !businessOwner) return null;
@@ -130,6 +132,7 @@ function createPaymentRepository({ env = process.env, fetchImpl = globalThis.fet
         ...order,
         actorRole: customersOrder ? "customer" : "business_owner",
         businessOwnerUserId: business?.owner_id ?? null,
+        businessSlug: business?.slug ?? null,
       });
     },
 

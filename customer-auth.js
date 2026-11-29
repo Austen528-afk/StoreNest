@@ -1,10 +1,26 @@
 (() => {
   "use strict";
-  const CONFIG = {
-    url: "https://cypbjzbagezdelmemuhb.supabase.co",
-    key: "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"
-  };
+  let configPromise = null;
   let clientPromise = null;
+
+  async function getSupabaseConfig() {
+    if (window.StoreNestSupabaseRuntime?.get) return window.StoreNestSupabaseRuntime.get();
+    if (!configPromise) {
+      configPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/supabase-runtime-config.js";
+        script.onload = () => window.StoreNestSupabaseRuntime?.get
+          ? window.StoreNestSupabaseRuntime.get().then(resolve, reject)
+          : reject(new Error("StoreNest database configuration is unavailable."));
+        script.onerror = () => reject(new Error("StoreNest database configuration is unavailable."));
+        document.head.appendChild(script);
+      }).catch(error => {
+        configPromise = null;
+        throw error;
+      });
+    }
+    return configPromise;
+  }
 
   async function ensureClientLibrary() {
     if (!window.supabase) {
@@ -21,16 +37,17 @@
 
   async function getBusinessClient() {
     if (window.StoreNestBusinessClient) return window.StoreNestBusinessClient;
+    const config = await getSupabaseConfig();
     await ensureClientLibrary();
-    window.StoreNestBusinessClient = window.supabase.createClient(CONFIG.url, CONFIG.key, {
+    window.StoreNestBusinessClient = window.supabase.createClient(config.url, config.publishableKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
     return window.StoreNestBusinessClient;
   }
 
-  function hasBusinessSessionStorage() {
+  function hasBusinessSessionStorage(config) {
     try {
-      const projectRef = new URL(CONFIG.url).hostname.split(".")[0];
+      const projectRef = new URL(config.url).hostname.split(".")[0];
       return Boolean(window.localStorage.getItem("sb-" + projectRef + "-auth-token"));
     } catch (_) {
       return false;
@@ -44,19 +61,23 @@
     }
     if (!clientPromise) {
       clientPromise = (async () => {
+        const config = await getSupabaseConfig();
         await ensureClientLibrary();
-        const customerClient = window.supabase.createClient(CONFIG.url, CONFIG.key, {
+        const customerStorageKey = config.environment === "payment-preview"
+          ? "storenest-customer-auth-payment-preview-v1"
+          : "storenest-customer-auth-v1";
+        const customerClient = window.supabase.createClient(config.url, config.publishableKey, {
           auth: {
             persistSession: true,
             autoRefreshToken: true,
             detectSessionInUrl: true,
-            storageKey: "storenest-customer-auth-v1"
+            storageKey: customerStorageKey
           }
         });
 
         let selectedClient = customerClient;
         let businessClient = window.StoreNestBusinessClient || null;
-        if (!businessClient && hasBusinessSessionStorage()) businessClient = await getBusinessClient();
+        if (!businessClient && hasBusinessSessionStorage(config)) businessClient = await getBusinessClient();
         if (businessClient) {
           const [customerResult, businessResult] = await Promise.all([
             customerClient.auth.getUser(),
@@ -253,5 +274,5 @@
     return data;
   }
 
-  window.StoreNestCustomerAuth = { getClient, getBusinessClient, normalizePhone, normalizeEmail, sendCode, verifyCode, createAccount, resendConfirmation, sendExistingAccountCode, signInWithPassword, updatePassword, getProfile, saveProfile };
+  window.StoreNestCustomerAuth = { getClient, getBusinessClient, getSupabaseConfig, normalizePhone, normalizeEmail, sendCode, verifyCode, createAccount, resendConfirmation, sendExistingAccountCode, signInWithPassword, updatePassword, getProfile, saveProfile };
 })();

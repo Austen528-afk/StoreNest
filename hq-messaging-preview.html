@@ -589,14 +589,13 @@ initTheme();setPage(location.hash.slice(1)||'overview',false);
 })();
 </script>
 <div id="hqMessageStash" hidden aria-hidden="true"><div id="hqMessageCentre"></div></div>
-<script src="/customer-auth.js" defer></script>
+<script src="/supabase-runtime-config.js"></script>
+<script src="/customer-auth.js"></script>
 <script src="/messaging-centre.js" defer></script>
 <script>
 (function(){
  'use strict';
  var client=null,authorized=false,currentUser=null,validating=null,authSubscription=null;
- var SUPABASE_URL='https://cypbjzbagezdelmemuhb.supabase.co';
- var SUPABASE_PUBLISHABLE_KEY='sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va';
  function byId(id){return document.getElementById(id)}
  function setStatus(message,isError){
   var status=byId('hqAuthStatus');
@@ -671,14 +670,16 @@ initTheme();setPage(location.hash.slice(1)||'overview',false);
  }
  async function getHQClient(){
   await loadSupabaseSdk();
+  var runtime=window.StoreNestSupabaseRuntime;
+  if(!runtime||typeof runtime.get!=='function')throw new Error('StoreNest database configuration is unavailable.');
+  var config=await runtime.get();
   if(window.StoreNestCustomerAuth&&typeof window.StoreNestCustomerAuth.getBusinessClient==='function'){
    try{
     var existing=await window.StoreNestCustomerAuth.getBusinessClient();
-    if(existing&&existing.auth)return existing;
-   }catch(error){console.warn('StoreNest auth helper unavailable; using the same project configuration directly.',error)}
+    if(existing&&existing.auth&&existing.supabaseUrl===config.url)return existing;
+   }catch(error){console.warn('StoreNest auth helper unavailable; using the validated deployment configuration.',error)}
   }
-  if(window.StoreNestBusinessClient&&window.StoreNestBusinessClient.auth)return window.StoreNestBusinessClient;
-  var fallback=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
+  var fallback=window.supabase.createClient(config.url,config.publishableKey,{
    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
   });
   window.StoreNestBusinessClient=fallback;

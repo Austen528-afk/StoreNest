@@ -181,6 +181,7 @@ function makeHarness(overrides = {}) {
     webhookSecret: WEBHOOK_SECRET,
     apiSecret: "sk_test_synthetic_only",
     callbackUrl: "https://storenest-git-feat-paystack-card-payments.vercel.app/api/paystack/callback",
+    storefrontReturnUrl: overrides.storefrontReturnUrl,
     now: () => NOW,
     resolutionOperationsEnabled: overrides.resolutionOperationsEnabled ?? false,
   });
@@ -208,6 +209,7 @@ async function invoke(handler, req) {
     setHeader(name, value) { this.headers[name] = value; },
     status(code) { this.code = code; return this; },
     json(value) { this.body = value; return this; },
+    end() { return this; },
   };
   await handler(req, res);
   return res;
@@ -303,6 +305,26 @@ test("callback verifies with Paystack and never uses browser query data as payme
   assert.equal(response.code, 200);
   assert.equal(response.body.paymentState, "authorization_verified_waiting_for_webhook");
   assert.deepEqual(calls.filter(call => call[0] === "verify-provider").length, 1);
+  assert.equal(calls.some(call => call[0] === "reserved"), false);
+});
+
+test("browser callback redirects only to a same-origin storefront after provider verification", async () => {
+  const { handlers, calls } = makeHarness({
+    storefrontReturnUrl(slug) {
+      return slug === "one-store"
+        ? "https://storenest-git-feat-paystack-card-payments.vercel.app/storefront.html?slug=one-store&paystackReturn=1"
+        : undefined;
+    },
+  });
+  const response = await invoke(handlers.callback, {
+    method: "GET",
+    headers: { accept: "text/html" },
+    query: { reference: REFERENCE, returnSlug: "one-store", status: "success" },
+  });
+  assert.equal(response.code, 303);
+  assert.equal(response.headers.Location, "https://storenest-git-feat-paystack-card-payments.vercel.app/storefront.html?slug=one-store&paystackReturn=1");
+  assert.equal(response.headers["Cache-Control"], "no-store");
+  assert.equal(calls.filter(call => call[0] === "verify-provider").length, 1);
   assert.equal(calls.some(call => call[0] === "reserved"), false);
 });
 

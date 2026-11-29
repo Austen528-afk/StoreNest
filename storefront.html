@@ -7,7 +7,6 @@
 <meta name="theme-color" content="#10171d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="preconnect" href="https://cypbjzbagezdelmemuhb.supabase.co" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0" as="script">
 <meta name="description" content="Discover products and services from a StoreNest business.">
@@ -1212,10 +1211,10 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
         </label>
         <label class="checkout-payment-option">
           <input type="radio" name="payment_method" value="card">
-          <span><strong>Pay with card</strong><small>Secure card checkout is awaiting gateway setup.</small></span>
+          <span><strong>Pay with card</strong><small>Card authorization will remain pending until the exchange is confirmed.</small></span>
         </label>
       </fieldset>
-      <p id="cardPreviewNotice" class="checkout-preview-notice" hidden>Card processing is not connected yet. This preview order will appear as Awaiting payment. No card will be charged.</p>
+      <p id="cardPreviewNotice" class="checkout-preview-notice" hidden>Card payments remain disabled until provider approval, pricing approval and test credentials are configured.</p>
       <p id="checkoutError" class="checkout-error" role="alert" hidden></p>
       <div class="checkout-submit-row">
         <span>Total <strong id="checkoutSubmitTotal">R0.00</strong></span>
@@ -1314,17 +1313,17 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
 </div>
 <script src="/service-bookings.js"></script>
 <script src="/customer-auth.js"></script>
+<script src="/payments/paystack-checkout-flow.js"></script>
 <script src="/marketplace-activity.js"></script>
 <script>
 "use strict";
-const CONFIG={url:"https://cypbjzbagezdelmemuhb.supabase.co",key:"sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"};
 const FASHION_COLOR_GROUP_ID="fashion-color",FASHION_SIZE_GROUP_ID="fashion-size";
 const GLOBAL_BASKET_STORAGE_KEY="storenest:global-basket:v1",GLOBAL_CHECKOUT_STORAGE_KEY="storenest:global-checkout:v1",GLOBAL_BASKET_SELECTION_STORAGE_KEY="storenest:global-basket-selection:v1";
 const ownerCataloguePreview=new URLSearchParams(location.search).get("ownerCataloguePreview")==="1";
 const privatePreviewUrls=new Set();
 const cart=new Map();
 let storefrontClient=null,availableItems=[],toastTimer=null,activeGalleryItem=null,galleryIndex=0,galleryPhotoOnlyReturn=false,galleryReturnFocus=null,activePublicBusiness=null,galleryEditCartKey=null,activeGalleryDecorSetId=null,activeGalleryFashionColorId=null,activeGalleryFashionSizeId=null,activePublicSections=[],basketEditAutostarted=false;
-let checkoutPendingCode=null,checkoutVerifiedUser=null,checkoutVerifiedProfile=null,checkoutPendingPassword="",checkoutAuthMode="signup";
+let checkoutPendingCode=null,checkoutVerifiedUser=null,checkoutVerifiedProfile=null,checkoutPendingPassword="",checkoutAuthMode="signup",cardCheckoutPollCount=0;
 const $=id=>document.getElementById(id);
 function readPendingGlobalCheckout(){
  if(new URLSearchParams(location.search).get("globalCheckout")!=="1")return null;
@@ -1917,10 +1916,82 @@ function validateCheckoutContact(profile){
  if(emailValue&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)){$("checkoutError").textContent="Enter a valid email address or leave it blank.";$("checkoutError").hidden=false;email.focus();return false}
  return true;
 }
+function createCardCheckoutFlow(){
+ return window.StoreNestCardCheckout.createCardCheckoutFlow({
+  client:storefrontClient,
+  fetchImpl:window.fetch.bind(window),
+  storage:window.sessionStorage,
+  redirect:url=>window.location.assign(url)
+ });
+}
+function clearCompletedCardBasket(context){
+ if(context?.multiStore){
+  const selected=new Set(Array.isArray(context.selectedBasketIdentities)?context.selectedBasketIdentities:[]);
+  writeGlobalBasket(readGlobalBasket().filter(row=>!selected.has(globalBasketIdentity(row))));
+  try{sessionStorage.removeItem(GLOBAL_CHECKOUT_STORAGE_KEY)}catch(_){ }
+  globalCheckoutRows=null;
+ }else{
+  cart.clear();persistCurrentStoreBasket();
+ }
+ renderCart();
+}
+async function resumeCardCheckout(){
+ const notice=$("cardPreviewNotice");
+ try{
+  if(!storefrontClient)storefrontClient=await window.StoreNestCustomerAuth.getClient();
+  const result=await createCardCheckoutFlow().resume();
+  if(!result)return;
+  if(result.state==="waiting"){
+   notice.textContent="Paystack has not yet confirmed that funds are reserved. No collection PIN has been issued. Keep this order and do not submit it again.";
+   notice.hidden=false;
+   if(cardCheckoutPollCount<30){
+    cardCheckoutPollCount++;
+    window.setTimeout(()=>void resumeCardCheckout(),2000);
+   }
+   return;
+  }
+  if(result.state!=="complete")return;
+  cardCheckoutPollCount=0;
+  clearCompletedCardBasket(result.context);
+  const {data:{user}}=await storefrontClient.auth.getUser();
+  for(const order of result.orders){
+   rememberTrackedOrder({
+    id:order.id,token:order.token,customerUserId:user?.id||null,businessId:order.businessId,
+    businessName:order.businessName,status:"new",createdAt:new Date().toISOString(),collectionPin:order.collectionPin
+   });
+  }
+  const lines=result.orders.map(order=>{
+   const reference=order.id.replace(/-/g,"").slice(0,8).toUpperCase();
+   if(order.paymentState==="funds_reserved"){
+    const pin=order.collectionPin?" — collection PIN "+order.collectionPin:" — funds reserved; refresh My Orders to retrieve the PIN";
+    return order.businessName+" — #"+reference+pin;
+   }
+   return order.businessName+" — #"+reference+" — payment not secured; no collection PIN issued";
+  });
+  $("checkoutForm").hidden=true;$("cartReviewView").hidden=true;$("checkoutSuccessView").hidden=false;
+  $("cartTitle").textContent="Card payment status";
+  $("checkoutSuccessView").querySelector("h3").textContent="Card authorization results";
+  $("checkoutReference").textContent=result.orders.length+" separate store order"+(result.orders.length===1?"":"s");
+  $("checkoutSuccessMessage").textContent=lines.join(" · ")+". Only orders with confirmed reserved funds can be prepared by the business.";
+  $("checkoutDone").textContent=result.context?.multiStore?"Return to basket":"Back to store";
+  $("checkoutDone").dataset.returnToBasket=String(Boolean(result.context?.multiStore));
+  const params=new URLSearchParams(location.search);params.delete("paystackReturn");
+  history.replaceState(history.state,"",location.pathname+(params.toString()?"?"+params.toString():"")+location.hash);
+  notice.hidden=true;
+ }catch(error){
+  console.warn("StoreNest card checkout remains pending:",error);
+  notice.textContent="Card authorization is not confirmed. No collection PIN has been issued. Do not submit the same order again; check My Orders or try again after payment setup is ready.";
+  notice.hidden=false;
+ }
+}
 async function submitCheckout(event){
  event.preventDefault();
  const form=$("checkoutForm");
  const multiStoreCheckout=Boolean(globalCheckoutRows?.length);
+ if(window.StoreNestCardCheckout?.hasPending()){
+  await resumeCardCheckout();
+  return;
+ }
  if(!storefrontClient||!activePublicBusiness?.id){
   $("checkoutError").textContent="The store could not be reached. Refresh and try again.";
   $("checkoutError").hidden=false;return;
@@ -1993,6 +2064,27 @@ async function submitCheckout(event){
   // every row in the same transaction, so stores never receive another store's items.
   const {error}=await storefrontClient.from("storefront_orders").insert(multiStoreCheckout?payloads:payloads[0]);
   if(error)throw error;
+  if(paymentMethod==="card"){
+   const orders=payloads.map(payload=>{
+    const group=orderGroups.find(entry=>entry.businessId===payload.business_id);
+    return {
+     id:payload.id,trackingToken:payload.tracking_token,businessId:payload.business_id,
+     businessName:group?.businessName||"Store",
+     businessSlug:multiStoreCheckout?String(group?.rows?.[0]?.businessSlug||""):String(activePublicBusiness.slug||"")
+    };
+   });
+   const selectedBasketIdentities=multiStoreCheckout?globalCheckoutRows.map(globalBasketIdentity):[];
+   try{
+    const flow=createCardCheckoutFlow();
+    await flow.start({orders,context:{multiStore:multiStoreCheckout,selectedBasketIdentities}});
+    return;
+   }catch(error){
+    console.error("StoreNest card authorization could not start:",error);
+    $("checkoutError").textContent="The card order was saved, but authorization could not start. No card payment is confirmed and no collection PIN has been issued. Do not submit the same order again; retry after payment setup is ready or check My Orders.";
+    $("checkoutError").hidden=false;
+    return;
+   }
+  }
   const orderResults=await Promise.all(payloads.map(async payload=>{
    let collectionPin="";
    try{
@@ -2029,7 +2121,7 @@ async function submitCheckout(event){
     const reference=order.id.replace(/-/g,"").slice(0,8).toUpperCase();
     return order.businessName+" — #"+reference+(order.collectionPin?" — collection PIN "+order.collectionPin:"");
    }).join(" · ");
-   const paymentMessage=paymentMethod==="card"?"Card payment is not connected yet, so no card was charged.":"Pay each store when you collect its items.";
+   const paymentMessage="Pay each store when you collect its items.";
    $("checkoutSuccessMessage").textContent="Your selected items were submitted in one checkout. Each store received only its own order. "+details+". "+paymentMessage+" View your orders in My Orders.";
   }else{
    const order=orderResults[0],reference=order.id.replace(/-/g,"").slice(0,8).toUpperCase();
@@ -2037,7 +2129,7 @@ async function submitCheckout(event){
    const pinMessage=order.collectionPin
     ?" Your collection PIN is "+order.collectionPin+". Keep it private and show it to the business when you collect the order."
     :" Your order is in My Orders. Refresh there if your collection PIN is not shown yet.";
-   const paymentMessage=paymentMethod==="card"?"Card payment is not connected yet, so no card was charged.":"Pay when you collect it.";
+   const paymentMessage="Pay when you collect it.";
    $("checkoutSuccessMessage").textContent="Your request was sent to "+(activePublicBusiness.name||"the business")+". It is waiting for the business to accept it."+pinMessage+" "+paymentMessage+" Order progress is available from My Orders on the StoreNest home page.";
   }
   form.reset();
@@ -2048,8 +2140,11 @@ async function submitCheckout(event){
   console.error("StoreNest checkout failed:",error);
   // Distinguish a confirmed validation rejection from an unknown network outcome.
   const checkoutReason=String(error?.message||"").trim();
+  const cardPending=paymentMethod==="card"&&window.StoreNestCardCheckout?.hasPending();
   const knownValidationIssue=/^(?:This store is unavailable|An item|A selected|Each item|Your basket|Item choices|Choose |The selected clothing|That size|Clothing variant price|Too many options)/i.test(checkoutReason);
-  $("checkoutError").textContent=knownValidationIssue
+  $("checkoutError").textContent=cardPending
+   ?"The card order was saved, but authorization has not been confirmed. No collection PIN was issued. Do not submit the same order again; check My Orders or resume the pending checkout."
+   :knownValidationIssue
    ?checkoutReason+" No orders were submitted. Review the affected item in your basket and try again."
    :multiStoreCheckout
     ?"We couldn't confirm whether checkout succeeded. Check My Orders before retrying to avoid duplicate orders."
@@ -3323,7 +3418,9 @@ async function load(){
  }
 }
 if(!ownerCataloguePreview)syncCartBadge();
-load();
+load().then(()=>{
+ if(window.StoreNestCardCheckout?.hasPending())void resumeCardCheckout();
+}).catch(()=>{});
 </script>
 <script src="/storefront-analytics.js"></script>
 <script src="/messaging-centre.js" defer></script>

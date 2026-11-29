@@ -4,6 +4,7 @@ const {testKey,sign,roundTrip,config}=require('../server/r2/storage.cjs');
 const {verifyOwner,sessionAuthorization}=require('../server/r2/auth.cjs');
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',c='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const env={R2_ACCOUNT_ID:'a'.repeat(32),R2_BUCKET_NAME:'storenest-media',R2_ACCESS_KEY_ID:'fake',R2_SECRET_ACCESS_KEY:'fake-secret'};
+const authEnv={STORENEST_SUPABASE_URL:'https://sandbox-project.supabase.co',STORENEST_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_synthetic_test_key_123456'};
 test('test keys are tenant scoped and reject path traversal',()=>{
  assert.equal(testKey(a,b,c),'r2-integration-test/'+a+'/'+b+'/'+c+'.png');
  assert.throws(()=>testKey(a,'../other',c));assert.throws(()=>testKey(a,b,'../other'));
@@ -34,8 +35,19 @@ test('collision does not delete existing object',async()=>{
 test('authentication and owner check fail closed',async()=>{
  await assert.rejects(verifyOwner('',b),e=>e.status===401);
  let n=0;const token='Bearer '+ 'x'.repeat(30);
- await assert.rejects(verifyOwner(token,b,async()=>++n===1?Response.json({id:a}):Response.json([])),e=>e.status===403);
- n=0;assert.equal(await verifyOwner(token,b,async()=>++n===1?Response.json({id:a}):Response.json([{id:b,owner_id:a}])),a);
+ await assert.rejects(verifyOwner(token,b,async()=>++n===1?Response.json({id:a}):Response.json([]),authEnv),e=>e.status===403);
+ n=0;assert.equal(await verifyOwner(token,b,async()=>++n===1?Response.json({id:a}):Response.json([{id:b,owner_id:a}]),authEnv),a);
+});
+
+test('R2 auth requires explicit non-production Supabase configuration and pins payment Preview to test project',async()=>{
+ const {resolveSupabaseConfig}=require('../server/r2/auth.cjs');
+ assert.throws(()=>resolveSupabaseConfig({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/paystack-card-payments'}),e=>e.status===503);
+ assert.throws(()=>resolveSupabaseConfig({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/paystack-card-payments',STORENEST_SUPABASE_URL:'https://cypbjzbagezdelmemuhb.supabase.co',STORENEST_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_wrong_preview_key_123456'}),e=>e.status===503);
+ assert.deepEqual(resolveSupabaseConfig({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/paystack-card-payments',STORENEST_PAYMENT_SUPABASE_URL:'https://dkslrhxristaoenngegx.supabase.co',STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_isolated_test_key_123456'}),{base:'https://dkslrhxristaoenngegx.supabase.co',publicKey:'sb_publishable_isolated_test_key_123456'});
+});
+
+test('payment Preview cannot access R2 even when production bucket credentials exist',()=>{
+ assert.throws(()=>config({...env,VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/paystack-card-payments'}),e=>e.status===503);
 });
 
 test('diagnostic body session must be a valid bearer-token string',()=>{
@@ -47,12 +59,12 @@ test('diagnostic body session must be a valid bearer-token string',()=>{
 });
 test('invalid Supabase token is rejected and never reaches ownership lookup',async()=>{
  let calls=0;
- await assert.rejects(verifyOwner('Bearer '+'x'.repeat(30),b,async()=>{calls++;return new Response(null,{status:401});}),e=>e.status===401);
+ await assert.rejects(verifyOwner('Bearer '+'x'.repeat(30),b,async()=>{calls++;return new Response(null,{status:401});},authEnv),e=>e.status===401);
  assert.equal(calls,1);
 });
 
 test('network failures identify the failing service without exposing credentials',async()=>{
- await assert.rejects(verifyOwner('Bearer '+'x'.repeat(30),b,async()=>{throw Error('secret internal details');}),/Supabase session verification network request failed/);
+ await assert.rejects(verifyOwner('Bearer '+'x'.repeat(30),b,async()=>{throw Error('secret internal details');},authEnv),/Supabase session verification network request failed/);
  await assert.rejects(roundTrip({env,owner:a,business:b,id:c,fetcher:async()=>{throw Error('secret internal details');}}),/R2 PUT network request failed/);
 });
 

@@ -22,6 +22,7 @@ function createPaymentHandlers({
   webhookSecret,
   apiSecret,
   callbackUrl,
+  storefrontReturnUrl,
   resolutionOperationsEnabled = false,
   reconciliationOperationsEnabled = false,
   reconciliationToken,
@@ -47,7 +48,7 @@ function createPaymentHandlers({
     if (!provider || typeof provider.initializePreauthorization !== "function") {
       return send(res, 503, { error: "payment_provider_unavailable" });
     }
-    if (typeof callbackUrl !== "string" || !isHttpsUrl(callbackUrl)) {
+    if (typeof callbackUrl !== "string" && typeof callbackUrl !== "function") {
       return send(res, 503, { error: "preview_callback_url_unavailable" });
     }
     const user = await authenticate(req, repository);
@@ -64,6 +65,8 @@ function createPaymentHandlers({
       if (order.status !== "new" || !["unpaid", "pending", "failed"].includes(order.payment_status)) {
         return send(res, 409, { error: "order_not_eligible" });
       }
+      const resolvedCallbackUrl = typeof callbackUrl === "function" ? callbackUrl(order) : callbackUrl;
+      if (!isHttpsUrl(resolvedCallbackUrl)) return send(res, 503, { error: "preview_callback_url_unavailable" });
       const existingAttempt = await repository.getCardAttemptByOrderId(orderId);
       if (existingAttempt && [
         "awaiting_authorization", "authorized", "funds_reserved", "exchange_confirmed",
@@ -111,7 +114,7 @@ function createPaymentHandlers({
           providerFeeBearer: pricing.providerFeeBearer,
         },
         reference,
-        callbackUrl: callbackUrl || null,
+        callbackUrl: resolvedCallbackUrl,
       });
       const result = await provider.initializePreauthorization(request);
       const authorizationUrl = result?.data?.authorization_url;
@@ -148,13 +151,16 @@ function createPaymentHandlers({
         return send(res, 409, { error: "authorization_not_verified" });
       }
       if (!["reserved", "authorized", "success"].includes(data.status)) {
-        return send(res, 200, { orderId: attempt.orderId, paymentState: safeProviderState(data.status) });
+        return callbackResponse(req, res, {
+          orderId: attempt.orderId,
+          paymentState: safeProviderState(data.status),
+        }, storefrontReturnUrl);
       }
-      return send(res, 200, {
+      return callbackResponse(req, res, {
         orderId: attempt.orderId,
         reference,
         paymentState: "authorization_verified_waiting_for_webhook",
-      });
+      }, storefrontReturnUrl);
     } catch (error) {
       return handleError(res, error, "payment_verification_unavailable");
     }
@@ -578,6 +584,19 @@ function sha256(value) {
 
 function send(res, statusCode, payload) {
   return res.status(statusCode).json(payload);
+}
+
+function callbackResponse(req, res, payload, storefrontReturnUrl) {
+  const slug = singleQuery(req.query?.returnSlug);
+  const returnUrl = typeof storefrontReturnUrl === "function" ? storefrontReturnUrl(slug) : undefined;
+  const accept = String(header(req, "accept") || "");
+  if (returnUrl && /text\/html/i.test(accept)) {
+    setSecurityHeaders(res);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Location", returnUrl);
+    return res.status(303).end();
+  }
+  return send(res, 200, payload);
 }
 
 function handleError(res, error, fallback) {

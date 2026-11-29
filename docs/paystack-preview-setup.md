@@ -4,9 +4,11 @@ This checklist applies only to the `feat/paystack-card-payments` Vercel Preview 
 
 ## Current setup gate
 
-The endpoints are staged in the feature branch, but the Preview cannot safely connect yet: the connected Supabase project has only its production branch, and no persistent isolated payment database has been configured. The database connection variables below must point to a separate disposable or non-production Supabase project. GitHub Actions' ephemeral PostgreSQL service is for CI only and is not reachable by Vercel Preview functions.
+The separate Free Plan Supabase project `storenest-payment-test` (`dkslrhxristaoenngegx`) is the only database allowed for this feature Preview. Its branch-scoped Vercel Preview variables currently include the project URL and publishable key. The authorized ledger and payment API wrapper migrations are applied there; the project contains no seeded test users, products, orders, or financial records yet.
 
-Paystack preauthorization enablement and the customer pricing arrangement are also unresolved. Keep the integration disabled until those decisions and the isolated database are in place.
+The server-only database service key is not configured, so payment API calls fail closed. The existing checkout price function is present in the hosted test schema, but no insert trigger invokes it; the new additive trigger migration must pass synthetic PostgreSQL tests and receive explicit approval before it is applied to the hosted test project. The existing Pay on Collection confirmation correction is also required for hosted cash-confirmation testing and remains unapplied pending authorization.
+
+Paystack preauthorization eligibility and customer pricing remain unresolved. The Preview is protected by Vercel deployment protection; do not register external callback or webhook URLs until its isolation, endpoint security, and external-access method are confirmed. GitHub Actions' ephemeral PostgreSQL service is CI-only and is not reachable by Vercel Preview functions.
 
 ## Vercel Preview variables
 
@@ -14,9 +16,9 @@ Set these under the StoreNest Vercel project's **Settings → Environment Variab
 
 | Variable | Value or source | Gate |
 | --- | --- | --- |
-| `STORENEST_PAYMENT_SUPABASE_URL` | HTTPS URL for the isolated payment test project, such as `https://<test-project-ref>.supabase.co` | Required before Preview endpoints can access a database. Must not use production project `cypbjzbagezdelmemuhb`. |
-| `STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY` | Publishable/anon key for that isolated project | Used only to validate a user's Supabase access token. |
-| `STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY` | Secret (`sb_secret_…`) or legacy service-role key for that isolated project | Server-only. Grants the narrow payment RPC boundary; never use it in browser code. The adapter sends new `sb_secret_` keys only in `apikey`; legacy JWT keys also use `Authorization`. |
+| `STORENEST_PAYMENT_SUPABASE_URL` | `https://dkslrhxristaoenngegx.supabase.co` | Already configured for Preview on `feat/paystack-card-payments`; the server rejects any other project. |
+| `STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY` | Publishable key for `storenest-payment-test` | Already configured for Preview on `feat/paystack-card-payments`; used to validate a user's Supabase access token. |
+| `STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY` | Secret (`sb_secret_…`) or legacy service-role key for that isolated project | Not configured. Add only as an encrypted, branch-filtered Preview variable after the hosted schema, RLS, and endpoint checks are ready. Server-only; never use it in browser code or chat. The adapter sends new `sb_secret_` keys only in `apikey`; legacy JWT keys also use `Authorization`. |
 | `PAYSTACK_TEST_MODE` | `true` | Required. |
 | `PAYSTACK_SECRET_KEY` | Paystack **Test Secret Key** beginning `sk_test_` | Encrypted server-side variable only. A live key is rejected. |
 | `PAYSTACK_TEST_WEBHOOK_SECRET` | Paystack test-mode webhook signing secret beginning `whsec_` | Configure after a test webhook signing secret exists in the Paystack dashboard. |
@@ -57,11 +59,11 @@ Each business order gets its own authorization and settlement reconciliation. A 
 
 ## Activation order
 
-1. Establish an isolated database and apply the staged migration there only after its PostgreSQL CI run passes.
-2. Push the reviewed feature commit and confirm that the Preview is built from that commit.
-3. Add only the isolated database variables and test-mode Paystack credentials in the branch-scoped Preview environment.
-4. Obtain Paystack's written preauthorization approval and confirm actual South African account costs and split/capture settlement behavior.
-5. Resolve customer pricing and reconcile the database pricing-policy record before enabling initialization.
-6. Register the exact Preview callback/webhook URLs, add the test webhook signing secret, then run test transactions only after those gates are cleared.
+1. Run the separate synthetic PostgreSQL checkout validation and existing payment/concurrency suites.
+2. Apply only explicitly approved migrations to `dkslrhxristaoenngegx`; do not use the production Supabase project.
+3. Seed synthetic users, businesses, products, orders, and fee records; test the browser against Preview only after its server-only database key is branch-scoped.
+4. Obtain Paystack's written preauthorization approval and confirm actual South African account costs and a permissible customer pricing arrangement.
+5. Resolve customer pricing and reconcile the database pricing-policy record before enabling payment initialization.
+6. Confirm a secure callback/webhook access method without changing project-wide Preview protection, then add the test webhook signing secret and perform test-mode transactions only after the activation gates are cleared.
 
 No production database, live credential, production endpoint, or automatic historical fee operation is part of this setup.

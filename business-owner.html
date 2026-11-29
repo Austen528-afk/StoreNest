@@ -1140,10 +1140,12 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 <footer class="footer"><span>StoreNest · Building the future of local commerce</span><span>Orders are recorded; payments and payouts are not enabled.</span></footer>
 </div>
 <script src="/owner-bookings.js"></script>
+<script src="/customer-auth.js"></script>
+<script src="/payments/paystack-owner-capture.js"></script>
 <script>
 "use strict";
 /* StoreNest dashboard: browser key is publishable; never place a service-role key here. */
-const STORE_AUTH={url:"https://cypbjzbagezdelmemuhb.supabase.co",publishableKey:"sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"};
+const STORE_AUTH={url:"",publishableKey:""};
 let authClient=null, signingIn=false, recovering=false, activeView="start", currentUser=null, currentBusiness=null, ownerBusinesses=[], switchingBusiness=false, businessItems=[], businessCategories=[], selectedFilter="all", itemQuery="", selectedLogoFile=null, storefrontDraft=null;
 const $=id=>document.getElementById(id);
 const DASHBOARD_HEAD_STORAGE_KEY="storenest:business-workspace-header-open";
@@ -1179,7 +1181,7 @@ function clearMessages(){document.querySelectorAll(".message").forEach(el=>{el.h
 function showMessage(view,message,type="error") {const el=document.querySelector('[data-view="'+view+'"] .message');if(!el)return;el.textContent=message;el.classList.remove("error","success");el.classList.add(type);el.hidden=false}
 function showView(view){if(!["start","register","login","forgot","verify-email","new-password","account"].includes(view))view="start";activeView=view;clearMessages();authViews.forEach(el=>{el.hidden=el.dataset.view!==view});const panel=$("accountPanel");panel.classList.toggle("dashboard-mode",view==="account");panel.scrollTop=0;setMenuOpen(false)}
 function isConfigured(){return /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(STORE_AUTH.url)&&/^(sb_publishable_|eyJ)/.test(STORE_AUTH.publishableKey)}
-async function loadAuth(){if(!isConfigured())throw new Error("StoreNest account registration is not connected yet.");if(authClient)return authClient;if(!window.supabase)await new Promise((resolve,reject)=>{const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0";script.onload=resolve;script.onerror=()=>reject(new Error("Unable to load the sign-in service. Check your internet connection."));document.head.appendChild(script)});if(!window.supabase)throw new Error("The sign-in service could not be loaded.");authClient=window.supabase.createClient(STORE_AUTH.url,STORE_AUTH.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});window.StoreNestBusinessClient=authClient;window.dispatchEvent(new CustomEvent("storenest:business-client-ready",{detail:{client:authClient}}));authClient.auth.onAuthStateChange((event,session)=>{if(event==="PASSWORD_RECOVERY"){recovering=true;showView("new-password");return}if(event==="SIGNED_OUT"){recovering=false;currentUser=null;currentBusiness=null;ownerBusinesses=[];showView("login");return}if(event==="SIGNED_IN"&&!recovering&&!signingIn&&session?.user)activateDashboard(session.user).catch(error=>showToast(friendlyError(error),true))});return authClient}
+async function loadAuth(){if(!authClient){const config=await window.StoreNestCustomerAuth.getSupabaseConfig();STORE_AUTH.url=config.url;STORE_AUTH.publishableKey=config.publishableKey}if(!isConfigured())throw new Error("StoreNest account registration is not connected yet.");if(authClient)return authClient;if(!window.supabase)await new Promise((resolve,reject)=>{const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0";script.onload=resolve;script.onerror=()=>reject(new Error("Unable to load the sign-in service. Check your internet connection."));document.head.appendChild(script)});if(!window.supabase)throw new Error("The sign-in service could not be loaded.");authClient=window.supabase.createClient(STORE_AUTH.url,STORE_AUTH.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});window.StoreNestBusinessClient=authClient;window.dispatchEvent(new CustomEvent("storenest:business-client-ready",{detail:{client:authClient}}));authClient.auth.onAuthStateChange((event,session)=>{if(event==="PASSWORD_RECOVERY"){recovering=true;showView("new-password");return}if(event==="SIGNED_OUT"){recovering=false;currentUser=null;currentBusiness=null;ownerBusinesses=[];showView("login");return}if(event==="SIGNED_IN"&&!recovering&&!signingIn&&session?.user)activateDashboard(session.user).catch(error=>showToast(friendlyError(error),true))});return authClient}
 const PUBLISHER_REFERRAL_STORAGE_KEY="storenest-publisher-referral";
 let publisherReferralFromLink="";
 function getPendingPublisherReferralCode(){
@@ -2166,10 +2168,13 @@ function renderBusinessOrders(rows){
   const collectionPinAction=order.status==="ready"
    ?'<div class="owner-order-pin-check"><label>Customer collection PIN<input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" data-collection-pin placeholder="6 digits"></label><button type="button" class="owner-order-action" data-verify-collection-pin data-order-id="'+escapeHtml(order.id)+'">Verify PIN &amp; mark collected</button><small>Ask the customer for the PIN when they arrive.</small></div>'
    :"";
+  const cardCaptureAction=order.payment_method==="card"&&order.status==="completed"&&order.payment_status!=="paid"
+   ?'<div class="owner-order-cash-confirm"><button type="button" class="owner-order-action owner-order-action-cash" data-request-card-capture data-order-id="'+escapeHtml(order.id)+'">Check or request card capture</button><small>Collection was confirmed by PIN. StoreNest will capture only if its verified payment record allows it.</small></div>'
+   :"";
   const cashPaymentAction=order.payment_method==="pay_on_collection"&&order.payment_status==="unpaid"&&order.status==="completed"
    ?'<div class="owner-order-cash-confirm"><button type="button" class="owner-order-action owner-order-action-cash" data-confirm-cash-payment data-order-id="'+escapeHtml(order.id)+'">Confirm cash received</button><small>Confirm '+formatOrderMoney(order.subtotal)+' received. This marks the order as paid.</small></div>'
    :"";
-  const actionMarkup=progressAction||collectionPinAction||cashPaymentAction?'<div class="owner-order-actions">'+progressAction+collectionPinAction+cashPaymentAction+'</div>':"";
+  const actionMarkup=progressAction||collectionPinAction||cardCaptureAction||cashPaymentAction?'<div class="owner-order-actions">'+progressAction+collectionPinAction+cardCaptureAction+cashPaymentAction+'</div>':"";
   const contacts=[];
   const phone=String(order.contact_phone||"");
   const tel=phone.replace(/[^0-9+]/g,"");
@@ -2186,7 +2191,7 @@ function renderBusinessOrders(rows){
     (details?'<small>'+escapeHtml(details)+'</small>':"")+'</div><strong>'+formatOrderMoney(line.line_total)+'</strong></li>';
   }).join("");
   const paymentNote=order.payment_method==="card"&&order.payment_status==="pending"
-   ?'<small class="owner-order-payment-note">Preview only: no card payment was processed.</small>'
+   ?'<small class="owner-order-payment-note">Card payment is pending. Verified reserved funds are required before preparation; capture follows the collection PIN.</small>'
    :order.payment_method==="pay_on_collection"
     ?(order.payment_status==="paid"?'<small>Cash receipt confirmed.</small>':'<small>Customer pays when collecting.</small>')
     :"";
@@ -2267,11 +2272,49 @@ async function verifyStorefrontOrderCollectionPin(orderId,button){
   ownerOrdersRows=ownerOrdersRows.map(row=>row.id===orderId?{...row,status:result.status||"completed",updated_at:result.updated_at||new Date().toISOString()}:row);
   renderBusinessOrders(ownerOrdersRows);
   void fetchOwnerOrdersBadgeCount(client,currentBusiness.id);
-  showToast("PIN verified. Order marked collected.");
+  if(current.payment_method==="card"){
+   showToast("PIN verified. Checking whether the card capture can proceed.");
+   await checkOrRequestStorefrontCardCapture(orderId);
+  }else showToast("PIN verified. Order marked collected.");
  }catch(error){
   console.error("StoreNest collection PIN verification failed:",error);
   showToast(friendlyError(error),true);
   if(button){button.disabled=false;button.textContent="Verify PIN & mark collected"}
+ }
+}
+async function checkOrRequestStorefrontCardCapture(orderId,button){
+ const current=ownerOrdersRows.find(row=>row.id===orderId);
+ if(!current||current.payment_method!=="card"||current.status!=="completed"||current.payment_status==="paid")return;
+ if(button){button.disabled=true;button.textContent="Checking capture…"}
+ try{
+  const client=await loadAuth();
+  const operations=window.StoreNestOwnerCardCapture.createOwnerCardCapture({client,fetchImpl:window.fetch.bind(window)});
+  let status=await operations.status(orderId);
+  let capture=null;
+  if(status.paymentState==="funds_reserved"){
+   capture=await operations.requestCapture(orderId);
+   status=await operations.status(orderId);
+  }
+  ownerOrdersRows=ownerOrdersRows.map(row=>row.id===orderId?{
+   ...row,card_payment_state:status.paymentState,card_settlement_state:status.settlementState
+  }:row);
+  renderBusinessOrders(ownerOrdersRows);
+  if(status.paymentState==="payment_captured"){
+   showToast(status.settlementState==="confirmed"?"Card capture and settlement are verified.":"Card capture is verified. Settlement is still being reconciled.");
+  }else if(capture?.requested){
+   showToast("Collection PIN verified. Card capture was requested; provider confirmation is pending.");
+  }else if(capture?.decision==="duplicate"||["capture_requested","capture_ongoing"].includes(status.paymentState)){
+   showToast("A card capture request already exists. Provider confirmation is pending.");
+  }else if(status.paymentState==="funds_reserved"){
+   showToast("Collection PIN verified. Capture has not been confirmed; check the order again shortly.",true);
+  }else{
+   showToast("Collection PIN verified. Card payment state: "+(status.paymentState||"unavailable")+". No additional capture was submitted.",true);
+  }
+ }catch(error){
+  console.warn("StoreNest card capture remains unconfirmed:",error);
+  showToast("The PIN is verified and the order is collected. Card capture is unconfirmed; use Check or request card capture again. The PIN will not be requested again.",true);
+ }finally{
+  if(button){button.disabled=false;button.textContent="Check or request card capture"}
  }
 }
 async function loadBusinessPayments(){
@@ -2364,6 +2407,8 @@ $("ownerOrdersHistory").addEventListener("click",()=>{ownerOrdersHistoryMode=!ow
 $("ownerOrdersList").addEventListener("click",event=>{
  const cashButton=event.target.closest("[data-confirm-cash-payment]");
  if(cashButton){event.preventDefault();event.stopPropagation();confirmStorefrontCashPayment(cashButton.dataset.orderId,cashButton);return}
+ const captureButton=event.target.closest("[data-request-card-capture]");
+ if(captureButton){event.preventDefault();event.stopPropagation();checkOrRequestStorefrontCardCapture(captureButton.dataset.orderId,captureButton);return}
  const verifyButton=event.target.closest("[data-verify-collection-pin]");
  if(verifyButton){event.preventDefault();event.stopPropagation();verifyStorefrontOrderCollectionPin(verifyButton.dataset.orderId,verifyButton);return}
  const button=event.target.closest("[data-order-id][data-order-next]");
@@ -3150,7 +3195,7 @@ $("copyStoreUrl").addEventListener("click",async()=>{try{await navigator.clipboa
 $("publishButton").addEventListener("click",async()=>{if(!currentBusiness?.is_published)return;try{const client=await loadAuth();const {data,error}=await client.from("businesses").update({is_published:false,updated_at:new Date().toISOString()}).eq("id",currentBusiness.id).eq("owner_id",currentUser.id).select("*").single();if(error)throw error;applyBusiness(data);showToast("Your storefront is unpublished.")}catch(error){showToast(friendlyError(error),true)}});
 $("previewStoreButton").addEventListener("click",()=>{if(r2CatalogueMode&&currentBusiness?.slug){window.open(location.origin+"/storefront.html?slug="+encodeURIComponent(currentBusiness.slug)+"&ownerCataloguePreview=1","_blank","noopener,noreferrer");return;}if(!currentBusiness?.is_published){showToast("Publish your storefront before previewing it.",true);return}window.open(location.origin+"/storefront.html?slug="+encodeURIComponent(currentBusiness.slug),"_blank","noopener,noreferrer")});$("notificationsButton").addEventListener("click",()=>showToast("No new business activity yet."));
 window.addEventListener("hashchange",()=>{const hash=location.hash.replace("#","");if(["start","register","login","forgot","verify-email"].includes(hash))showView(hash)});const pendingConfirmationEmail=getPendingOwnerConfirmationEmail();if(pendingConfirmationEmail){$("verificationEmail").value=pendingConfirmationEmail;$("verificationEmailSummary").textContent=pendingConfirmationEmail}const requestedAuthView=location.hash.slice(1);showView(pendingConfirmationEmail?"verify-email":(["start","register","login","forgot","verify-email"].includes(requestedAuthView)?requestedAuthView:"start"));
-if(isConfigured())loadAuth().then(async client=>{const {data,error}=await client.auth.getUser();if(error&&error.name!=="AuthSessionMissingError")return;if(data.user&&!recovering){await upsertOwnerProfile(client,data.user);await activateDashboard(data.user)}}).catch(()=>{});
+loadAuth().then(async client=>{const {data,error}=await client.auth.getUser();if(error&&error.name!=="AuthSessionMissingError")return;if(data.user&&!recovering){await upsertOwnerProfile(client,data.user);await activateDashboard(data.user)}}).catch(()=>{});
 if("serviceWorker" in navigator){let hadOwnerServiceWorker=Boolean(navigator.serviceWorker.controller),ownerPaymentsUpdateReload=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadOwnerServiceWorker){hadOwnerServiceWorker=true;return}if(ownerPaymentsUpdateReload)return;const paymentsOpen=!$("paymentsDashboard")?.hidden,modalOpen=Boolean(document.querySelector(".modal-backdrop:not([hidden])"));if(paymentsOpen&&!modalOpen){ownerPaymentsUpdateReload=true;window.location.reload()}else showToast("A StoreNest update is ready. Refresh when you finish your current work.")});window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(registration=>registration.update()).catch(()=>{}))}let installPrompt=null;const installBtn=$("installBtn");window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;installBtn.classList.add("visible")});installBtn.addEventListener("click",async()=>{if(!installPrompt){alert("Open your browser menu, then choose Install app or Add to Home screen.");return}const prompt=installPrompt;installPrompt=null;installBtn.classList.remove("visible");await prompt.prompt()});window.addEventListener("appinstalled",()=>installBtn.classList.remove("visible"));if(/Android/i.test(navigator.userAgent))installBtn.classList.add("visible");
 
 document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{

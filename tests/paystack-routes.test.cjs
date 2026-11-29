@@ -8,7 +8,8 @@ const test = require("node:test");
 const { createPaystackRouter, METHODS } = require("../server/paystack/router.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const EXPECTED_OPERATIONS = ["initialize", "callback", "webhook", "capture", "release", "status", "reconcile"];
+const PAYMENT_OPERATIONS = ["initialize", "callback", "webhook", "capture", "release", "status", "reconcile"];
+const EXPECTED_OPERATIONS = [...PAYMENT_OPERATIONS, "storefront-config"];
 
 function response() {
   const headers = {};
@@ -24,8 +25,10 @@ function response() {
 test("Vercel rewrites expose all seven payment paths through one serverless function", () => {
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
   const routes = config.rewrites.filter(route => route.source.startsWith("/api/paystack/"));
-  assert.deepEqual(routes.map(route => route.source.split("/").at(-1)), EXPECTED_OPERATIONS);
-  assert.deepEqual(routes.map(route => new URL(route.destination, "https://storenest.test").searchParams.get("operation")), EXPECTED_OPERATIONS);
+  assert.deepEqual(routes.map(route => route.source.split("/").at(-1)), PAYMENT_OPERATIONS);
+  assert.deepEqual(routes.map(route => new URL(route.destination, "https://storenest.test").searchParams.get("operation")), PAYMENT_OPERATIONS);
+  const configRoute = config.rewrites.find(route => route.source === "/api/storefront-config");
+  assert.equal(new URL(configRoute.destination, "https://storenest.test").searchParams.get("operation"), "storefront-config");
   assert.equal(fs.existsSync(path.join(ROOT, "api/paystack.js")), true);
   for (const operation of EXPECTED_OPERATIONS) {
     assert.equal(fs.existsSync(path.join(ROOT, "api/paystack", `${operation}.js`)), false);
@@ -89,4 +92,33 @@ test("router parses bounded JSON for payment operations but leaves webhook bytes
   webhook.headers = { "content-type": "application/json" };
   await router(webhook, response());
   assert.deepEqual(webhookBytes, rawWebhook);
+});
+
+test("public storefront config fails closed outside the isolated payment Preview branch", async () => {
+  const router = createPaystackRouter({ env: {
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "feat/paystack-card-payments",
+    STORENEST_PAYMENT_SUPABASE_URL: "https://dkslrhxristaoenngegx.supabase.co",
+    STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_isolated_test_key_123456",
+  } });
+  const ok = response();
+  await router({ method: "GET", query: { operation: "storefront-config" }, headers: {} }, ok);
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.body, {
+    url: "https://dkslrhxristaoenngegx.supabase.co",
+    publishableKey: "sb_publishable_isolated_test_key_123456",
+    environment: "payment-preview",
+  });
+  assert.equal(ok.headers["Cache-Control"], "no-store, max-age=0");
+
+  const blockedRouter = createPaystackRouter({ env: {
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "feat/paystack-card-payments",
+    STORENEST_PAYMENT_SUPABASE_URL: "https://cypbjzbagezdelmemuhb.supabase.co",
+    STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_wrong_project_123456",
+  } });
+  const blocked = response();
+  await blockedRouter({ method: "GET", query: { operation: "storefront-config" }, headers: {} }, blocked);
+  assert.equal(blocked.statusCode, 503);
+  assert.equal(blocked.body.error, "storefront_config_unavailable");
 });
