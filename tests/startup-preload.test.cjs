@@ -72,7 +72,8 @@ test("owner message contacts and business details load only when the Messages vi
   assert.match(attachOwner, /refreshOwnerBadge\(\)/);
   assert.doesNotMatch(businessReady, /loadBusiness\(|loadMessageContacts\(/);
   assert.match(businessReady, /openOwnerInbox\(\)/);
-  assert.match(openOwner, /loadBusiness\(owner\.businessId\)/);
+  assert.match(openOwner, /loadBusiness\(businessId, client\)/);
+  assert.match(openOwner, /owner\.user\.id !== userId \|\| owner\.businessId !== businessId/);
   assert.match(openOwner, /Promise\.all\([\s\S]*?refreshOwnerInbox\(\)[\s\S]*?loadMessageContacts\(owner, "owner", ""\)/);
 });
 
@@ -85,6 +86,19 @@ test("owner inbox rows supply the unread badge and each visible refresh uses one
   assert.doesNotMatch(refreshOwnerInbox, /refreshOwnerBadge\(|loadBusiness\(/);
   assert.match(refreshOwnerInbox, /loadOwnerConversations\(\)/);
   assert.match(ownerRealtimeRefresh, /if \(messagesSection && !messagesSection\.hidden\) \{[\s\S]*?refreshOwnerInbox\([\s\S]*?\} else refreshOwnerBadge\(\)/);
+});
+
+test("private message reads discard results after account changes", () => {
+  const ownerInbox = messagingCentre.match(/async function loadOwnerConversations\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  const ownerBadge = messagingCentre.match(/async function refreshOwnerBadge\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  const roleInbox = messagingCentre.match(/async function loadRoleInbox\(state, mode\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  const contactReads = messagingCentre.match(/async function loadMessageContacts\(state, mode, query\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.match(ownerInbox, /const userId = owner\.user\.id;[\s\S]*?const businessId = owner\.businessId;[\s\S]*?owner\.client !== client \|\| !owner\.user \|\| owner\.user\.id !== userId \|\| owner\.businessId !== businessId/);
+  assert.match(ownerBadge, /const userId = owner\.user\.id;[\s\S]*?owner\.client !== client \|\| !owner\.user \|\| owner\.user\.id !== userId \|\| owner\.businessId !== businessId/);
+  assert.match(roleInbox, /const userId = state\.user\.id;[\s\S]*?state\.client !== client \|\| !state\.user \|\| state\.user\.id !== userId/);
+  assert.match(contactReads, /const userId = state\.user\.id;[\s\S]*?state\.client !== client \|\| !state\.user \|\| state\.user\.id !== userId/);
+  assert.match(messagingCentre, /function clearMessageIdentityState\(state, mode, channelClient\)/);
+  assert.match(messagingCentre, /const identityChanged = !owner\.user \|\| owner\.user\.id !== session\.user\.id;[\s\S]*?if \(identityChanged\) clearMessageIdentityState\(owner, "owner", client\)/);
 });
 
 test("saved order and booking tracking remains scoped to the current customer", () => {

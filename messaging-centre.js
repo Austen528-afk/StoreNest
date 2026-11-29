@@ -637,10 +637,13 @@
       renderMessageContacts(state, mode, []);
       return;
     }
+    const client = state.client;
+    const userId = state.user.id;
     try {
       if (mode === "owner" || mode === "publisher") {
-        const result = await state.client.rpc("get_my_message_contacts");
+        const result = await client.rpc("get_my_message_contacts");
         if (result.error) throw result.error;
+        if (state.client !== client || !state.user || state.user.id !== userId) return;
         let contacts = Array.isArray(result.data) ? result.data : [];
         if (mode === "owner" && state.businessId) {
           contacts = contacts.filter(function (contact) {
@@ -655,13 +658,15 @@
           renderMessageContacts(state, mode, []);
           return;
         }
-        const result = await state.client.rpc("get_platform_admin_message_contacts", { p_search: term, p_role: null });
+        const result = await client.rpc("get_platform_admin_message_contacts", { p_search: term, p_role: null });
         if (result.error) throw result.error;
+        if (state.client !== client || !state.user || state.user.id !== userId) return;
         renderMessageContacts(state, mode, Array.isArray(result.data) ? result.data : []);
       } else {
         renderMessageContacts(state, mode, []);
       }
     } catch (error) {
+      if (state.client !== client || !state.user || state.user.id !== userId) return;
       renderMessageContacts(state, mode, []);
       textError(state, error.message || "Message contacts could not be loaded.");
     }
@@ -731,10 +736,14 @@
       setOwnerBadge(0);
       return;
     }
-    const result = await owner.client.rpc("get_my_message_inbox");
+    const client = owner.client;
+    const userId = owner.user.id;
+    const businessId = owner.businessId;
+    const result = await client.rpc("get_my_message_inbox");
     if (result.error) throw result.error;
+    if (owner.client !== client || !owner.user || owner.user.id !== userId || owner.businessId !== businessId) return;
     let rows = mapInboxRows(result.data);
-    if (owner.businessId) rows = rows.filter(function (row) { return row.business_id === owner.businessId; });
+    if (businessId) rows = rows.filter(function (row) { return row.business_id === businessId; });
     owner.rows = rows;
     setOwnerBadge(rows.reduce(function (sum, row) { return sum + row.unread_count; }, 0));
     if (owner.active && owner.active.conversation) {
@@ -751,9 +760,13 @@
       setOwnerBadge(0);
       return;
     }
-    const result = await owner.client.rpc("get_my_message_inbox");
+    const client = owner.client;
+    const userId = owner.user.id;
+    const businessId = owner.businessId;
+    const result = await client.rpc("get_my_message_inbox");
     if (result.error) throw result.error;
-    const rows = mapInboxRows(result.data).filter(function (row) { return !owner.businessId || row.business_id === owner.businessId; });
+    if (owner.client !== client || !owner.user || owner.user.id !== userId || owner.businessId !== businessId) return;
+    const rows = mapInboxRows(result.data).filter(function (row) { return !businessId || row.business_id === businessId; });
     setOwnerBadge(rows.reduce(function (sum, row) { return sum + row.unread_count; }, 0));
   }
   function setOwnerBadge(count) {
@@ -761,6 +774,27 @@
       badge.textContent = count > 99 ? "99+" : String(count);
       badge.hidden = count < 1;
     });
+  }
+  function clearMessageIdentityState(state, mode, channelClient) {
+    clearTimeout(state.timer);
+    state.timer = null;
+    if (state.channel && channelClient) Promise.resolve(channelClient.removeChannel(state.channel)).catch(function () {});
+    state.channel = null;
+    state.active = null;
+    state.rows = [];
+    state.contacts = [];
+    state.business = null;
+    if (state.refs) {
+      renderList(state, mode);
+      renderMessageContacts(state, mode, []);
+      if (state.refs.thread) state.refs.thread.hidden = true;
+      if (state.refs.empty) state.refs.empty.hidden = false;
+      if (state.refs.app) state.refs.app.classList.remove("is-thread-open");
+      renderThreadMessages(state, [], mode);
+      updateRequestControls(state, mode);
+    }
+    if (mode === "owner") setOwnerBadge(0);
+    else setRoleUnreadBadge(mode, 0);
   }
   function ensureNotificationServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve(null);
@@ -953,9 +987,9 @@
     });
     ensureNotificationServiceWorker().catch(function () {});
   }
-  async function loadBusiness(businessId) {
-    if (!owner.client || !businessId) return null;
-    const result = await owner.client.from("businesses").select("id,name,slug,logo_url").eq("id", businessId).maybeSingle();
+  async function loadBusiness(businessId, client) {
+    if (!client || !businessId) return null;
+    const result = await client.from("businesses").select("id,name,slug,logo_url").eq("id", businessId).maybeSingle();
     if (result.error) throw result.error;
     return result.data || null;
   }
@@ -1358,9 +1392,20 @@
   }
   async function attachOwnerClient(client, deferInboxLoad) {
     if (!client || !isOwnerPage) return;
+    const previousClient = owner.client;
+    const previousUserId = owner.user && owner.user.id || null;
+    if (previousClient !== client && owner.authSubscription) {
+      const subscription = owner.authSubscription.data && owner.authSubscription.data.subscription || owner.authSubscription;
+      subscription.unsubscribe && subscription.unsubscribe();
+      owner.authSubscription = null;
+    }
     owner.client = client;
     const auth = await client.auth.getUser();
+    if (owner.client !== client) return;
     owner.user = auth.data && auth.data.user || null;
+    if (previousClient !== client || previousUserId !== (owner.user && owner.user.id || null)) {
+      clearMessageIdentityState(owner, "owner", previousClient || client);
+    }
     if (owner.user) {
       owner.businessId = currentOwnerBusinessId();
       owner.business = null;
@@ -1374,17 +1419,15 @@
     }
     if (!owner.authSubscription) {
       owner.authSubscription = client.auth.onAuthStateChange(function (event, session) {
+        if (owner.client !== client) return;
         if (!session || !session.user) {
           owner.user = null;
-          owner.active = null;
-          owner.rows = [];
-          if (owner.channel) client.removeChannel(owner.channel);
-          owner.channel = null;
-          setOwnerBadge(0);
-          if (owner.refs) renderList(owner, "owner");
+          clearMessageIdentityState(owner, "owner", client);
           return;
         }
+        const identityChanged = !owner.user || owner.user.id !== session.user.id;
         owner.user = session.user;
+        if (identityChanged) clearMessageIdentityState(owner, "owner", client);
         ensureOwnerRealtime();
         const messagesSection = byId("messagesSection");
         if (messagesSection && !messagesSection.hidden) {
@@ -1402,7 +1445,12 @@
       renderList(owner, "owner");
       return;
     }
-    owner.business = await loadBusiness(owner.businessId).catch(function () { return null; });
+    const client = owner.client;
+    const userId = owner.user.id;
+    const businessId = owner.businessId;
+    const business = await loadBusiness(businessId, client).catch(function () { return null; });
+    if (owner.client !== client || !owner.user || owner.user.id !== userId || owner.businessId !== businessId) return;
+    owner.business = business;
     await Promise.all([
       refreshOwnerInbox(),
       loadMessageContacts(owner, "owner", "")
@@ -1588,8 +1636,11 @@
       setRoleUnreadBadge(mode, 0);
       return;
     }
-    const result = await state.client.rpc("get_my_message_inbox");
+    const client = state.client;
+    const userId = state.user.id;
+    const result = await client.rpc("get_my_message_inbox");
     if (result.error) throw result.error;
+    if (state.client !== client || !state.user || state.user.id !== userId) return;
     state.rows = mapInboxRows(result.data);
     if (state.active && state.active.conversation) {
       const refreshed = state.rows.find(function (row) { return row.id === state.active.conversation.id; });
@@ -1661,8 +1712,16 @@
       attachRefs(state);
       bindShell(state, mode);
     }
-    state.client = client || state.client;
-    state.user = user || null;
+    const previousClient = state.client;
+    const previousUserId = state.user && state.user.id || null;
+    const nextClient = client || state.client;
+    const nextUser = user || null;
+    const nextUserId = nextUser && nextUser.id || null;
+    state.client = nextClient;
+    state.user = nextUser;
+    if (previousClient && (previousClient !== nextClient || previousUserId !== nextUserId)) {
+      clearMessageIdentityState(state, mode, previousClient);
+    }
     if (!state.user) {
       state.rows = [];
       state.contacts = [];
@@ -1687,12 +1746,8 @@
       if (!publisher.authSubscription) {
         const listener = client.auth.onAuthStateChange(function (_event, session) {
           setTimeout(function () {
-            publisher.user = session && session.user || null;
-            if (!publisher.user && publisher.channel) {
-              client.removeChannel(publisher.channel);
-              publisher.channel = null;
-            }
-            prepareEmbeddedInbox(publisher, "publisher", "publisherMessageCentre", client, publisher.user).catch(function () {});
+            const user = session && session.user || null;
+            prepareEmbeddedInbox(publisher, "publisher", "publisherMessageCentre", client, user).catch(function () {});
           }, 0);
         });
         publisher.authSubscription = listener.data && listener.data.subscription || null;
@@ -1719,8 +1774,13 @@
     }
     window.addEventListener("storenest:hq-admin-ready", function (event) {
       const detail = event.detail || {};
+      const previousClient = hq.client;
+      const previousUserId = hq.user && hq.user.id || null;
       hq.client = detail.client || null;
       hq.user = detail.user || null;
+      if (previousClient && (previousClient !== hq.client || previousUserId !== (hq.user && hq.user.id || null))) {
+        clearMessageIdentityState(hq, "hq", previousClient);
+      }
       if (hq.user) {
         ensureRoleRealtime(hq, "hq");
         Promise.all([loadRoleInbox(hq, "hq"), loadMessageContacts(hq, "hq", hq.search || "")]).catch(function (error) {
@@ -1729,13 +1789,8 @@
       }
     });
     window.addEventListener("storenest:hq-admin-signed-out", function () {
-      if (hq.client && hq.channel) hq.client.removeChannel(hq.channel);
-      hq.channel = null;
       hq.user = null;
-      hq.rows = [];
-      renderList(hq, "hq");
-      renderMessageContacts(hq, "hq", []);
-      setRoleUnreadBadge("hq", 0);
+      clearMessageIdentityState(hq, "hq", hq.client);
     });
     window.addEventListener("focus", function () { if (hq.user) loadRoleInbox(hq, "hq").catch(function () {}); });
     document.addEventListener("visibilitychange", function () {

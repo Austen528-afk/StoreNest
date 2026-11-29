@@ -179,6 +179,111 @@ async function runVersion(browser, root) {
   };
 }
 
+async function runOwnerAccountSwitchIsolation(browser, root) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.setContent(`<!doctype html><html><body>
+    <select id="businessSelect"><option value="synthetic-business" selected>Test business</option></select>
+    <section id="messagesSection" data-section-view="messages" hidden>
+      <div id="ownerMessageCentre"></div>
+    </section>
+  </body></html>`);
+  await page.evaluate(() => {
+    window.__activeOwnerId = "owner-a";
+    window.__deferOwnerReads = false;
+    window.__ownerReadCalls = [];
+    window.StoreNestBusinessClient = {
+      auth: {
+        async getUser() { return { data: { user: { id: window.__activeOwnerId } }, error: null }; },
+        onAuthStateChange(callback) {
+          window.__ownerAuthChange = callback;
+          return { data: { subscription: { unsubscribe() {} } } };
+        }
+      },
+      async rpc(name) {
+        const userId = window.__activeOwnerId;
+        const defer = window.__deferOwnerReads && userId === "owner-a";
+        window.__ownerReadCalls.push({ name, userId, defer });
+        if (defer) await new Promise(resolve => setTimeout(resolve, 300));
+        if (name === "get_my_message_inbox") {
+          return { data: [{
+            conversation_id: "conversation-" + userId,
+            business_id: "synthetic-business",
+            partner_user_id: "customer-" + userId,
+            partner_role: "customer",
+            partner_display_name: "Private " + userId,
+            last_message_preview: "Message for " + userId,
+            unread_count: 1
+          }], error: null };
+        }
+        if (name === "get_my_message_contacts") {
+          return { data: [{
+            contact_user_id: "contact-" + userId,
+            contact_role: "customer",
+            contact_display_name: "Contact " + userId,
+            business_id: "synthetic-business",
+            business_name: "Test business"
+          }], error: null };
+        }
+        return { data: [], error: null };
+      },
+      from(table) {
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          async maybeSingle() {
+            return { data: table === "businesses" ? { id: "synthetic-business", name: "Test business", slug: "test-business", logo_url: "" } : null, error: null };
+          }
+        };
+        return query;
+      },
+      channel() {
+        const channel = { on() { return channel; }, subscribe() { return channel; } };
+        return channel;
+      },
+      removeChannel() { return Promise.resolve("ok"); }
+    };
+  });
+  try {
+    await page.addScriptTag({ path: path.join(root, "messaging-centre.js") });
+    await page.waitForFunction(() => typeof window.__ownerAuthChange === "function", null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.__deferOwnerReads = true;
+      document.getElementById("messagesSection").hidden = false;
+      window.dispatchEvent(new CustomEvent("storenest:owner-messages-open"));
+    });
+    await page.waitForFunction(() => {
+      const calls = window.__ownerReadCalls.filter(call => call.defer);
+      return calls.some(call => call.name === "get_my_message_inbox")
+        && calls.some(call => call.name === "get_my_message_contacts");
+    }, null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.__activeOwnerId = "owner-b";
+      window.__ownerAuthChange("SIGNED_OUT", null);
+      window.__ownerAuthChange("SIGNED_IN", { user: { id: "owner-b" } });
+    });
+    await page.waitForFunction(() => {
+      const inbox = document.querySelector("#ownerMessageCentre .sn-message-list")?.textContent || "";
+      const contacts = document.querySelector("#ownerMessageCentre .sn-message-contact-results")?.textContent || "";
+      return inbox.includes("Private owner-b") && contacts.includes("Contact owner-b");
+    }, null, { timeout: 5000 });
+    await page.waitForTimeout(350);
+    const visible = await page.evaluate(() => ({
+      inbox: document.querySelector("#ownerMessageCentre .sn-message-list")?.textContent || "",
+      contacts: document.querySelector("#ownerMessageCentre .sn-message-contact-results")?.textContent || ""
+    }));
+    assert.match(visible.inbox, /Private owner-b/);
+    assert.match(visible.contacts, /Contact owner-b/);
+    assert.doesNotMatch(visible.inbox, /owner-a/);
+    assert.doesNotMatch(visible.contacts, /owner-a/);
+    assert.deepEqual(errors, []);
+    return { passed: true, delayedPreviousOwnerDataDiscarded: true, testData: "synthetic only" };
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -187,11 +292,13 @@ async function runVersion(browser, root) {
   try {
     const phase2 = await runVersion(browser, phase2Root);
     const phase3 = await runVersion(browser, phase3Root);
+    const accountSwitchIsolation = await runOwnerAccountSwitchIsolation(browser, phase3Root);
     const report = {
       benchmark: "owner messaging data flow with synthetic read-only Supabase client",
       simulatedReadDelayMs: REQUEST_DELAY_MS,
       phase2,
       phase3,
+      accountSwitchIsolation,
       requestReductionPercent: Number(((1 - phase3.averageRequestsOnOpen / phase2.averageRequestsOnOpen) * 100).toFixed(1)),
       messageOpenImprovementPercent: Number(((1 - phase3.medianMessageOpenReadyMs / phase2.medianMessageOpenReadyMs) * 100).toFixed(1))
     };
@@ -211,6 +318,7 @@ async function runVersion(browser, root) {
         `- Phase 3 median message-open ready: ${phase3.medianMessageOpenReadyMs} ms`,
         `- Request reduction on open: ${report.requestReductionPercent}%`,
         `- Synthetic message-open time change: ${report.messageOpenImprovementPercent}%`,
+        `- Delayed previous-account messages discarded: ${accountSwitchIsolation.passed ? "yes" : "no"} (synthetic browser test)`,
         "",
         "The browser used a fake read-only client with synthetic owner and conversation data. This validates request flow and UI rendering without contacting Supabase or touching private accounts."
       ].join("\n") + "\n";
