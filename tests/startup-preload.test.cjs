@@ -78,6 +78,8 @@ test("public storefront image caching is measured with the browser HTTP cache en
   assert.match(check, /Network\.requestServedFromCache/);
   assert.match(check, /fromDiskCache/);
   assert.match(check, /imageHosts/);
+  assert.match(performanceHarness, /preserveHttpCache:\s*true/);
+  assert.match(performanceHarness, /Fetch\.enable/);
   assert.match(performanceHarness, /Public image browser-cache check/);
 });
 
@@ -85,6 +87,8 @@ test("service worker waits for existing tabs before activating an updated cache"
   assert.doesNotMatch(serviceWorker, /skipWaiting/);
   assert.match(serviceWorker, /self\.clients\.claim\(\)/);
   assert.match(index, /register\("\/sw\.js",\{updateViaCache:"none"\}\)/);
+  assert.match(performanceHarness, /controllerchange/);
+  assert.match(performanceHarness, /noControllerChangeWhileActiveClientsOpen/);
 });
 
 test("performance browser runs allow only the reviewed public read-only RPCs", () => {

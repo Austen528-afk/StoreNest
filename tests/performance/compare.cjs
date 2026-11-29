@@ -841,6 +841,14 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
     await context.setOffline(false);
 
     server.clearResponseOverride("/chat-launcher.js");
+    const watchControllerChanges = () => {
+      window.__storeNestControllerChangeCount = 0;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        window.__storeNestControllerChangeCount++;
+      });
+    };
+    await page.evaluate(watchControllerChanges);
+    await secondTab.evaluate(watchControllerChanges);
     result.registrationUpdateCompleted = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       if (!registration) return false;
@@ -864,6 +872,8 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
       const registration = await navigator.serviceWorker.getRegistration();
       return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
     });
+    result.noControllerChangeWhileActiveClientsOpen = await page.evaluate(() => window.__storeNestControllerChangeCount === 0) &&
+      await secondTab.evaluate(() => window.__storeNestControllerChangeCount === 0);
     result.workerStateWhileOldClientsOpen = await page.evaluate(async ({ oldCacheName, updatedCacheName }) => {
       const registration = await navigator.serviceWorker.getRegistration();
       const cacheNames = await caches.keys();
@@ -875,10 +885,9 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
         updatedCachePresent: cacheNames.includes(updatedCacheName)
       };
     }, { oldCacheName: initialCacheName, updatedCacheName: targetCacheName });
-    result.waitingWorkerDidNotReplaceActiveWorker = result.workerStateWhileOldClientsOpen.activeState === "activated" &&
-      result.workerStateWhileOldClientsOpen.controllerMatchesActive &&
-      result.workerStateWhileOldClientsOpen.oldCachePresent &&
-      result.workerStateWhileOldClientsOpen.updatedCachePresent;
+    result.waitingWorkerDidNotReplaceActiveWorker = result.noControllerChangeWhileActiveClientsOpen &&
+      result.bothOldTabsStayedControlled && result.oldShellRetainedWhileActiveTabsOpen &&
+      result.newCachePresentWhileWaiting;
 
     // The update is deliberately allowed to wait until old tabs close. This
     // avoids forcing a controller change or reload during an active session.
@@ -1132,7 +1141,7 @@ async function main() {
     data.lastProgress = "all requested comparisons and checks recorded";
     writeProgress(data, true);
     console.log(JSON.stringify({ output: OUTPUT, report: REPORT, completedSamples: samples.length, serviceWorkerUpdates: data.serviceWorkerUpdates, saveDataCheck: data.saveDataCheck }, null, 2));
-    const requiredSwChecks = ["initialMultipleTabsControlled", "failedInstallPreservedOldCache", "failedInstallRemovedPartialCache", "failedInstallKeptOldController", "failedInstallHomeStillUsable", "failedInstallOldShellOfflineAvailable", "registrationUpdateCompleted", "updatedWorkerWaitedForActiveClients", "oldShellRetainedWhileActiveTabsOpen", "newCachePresentWhileWaiting", "bothOldTabsStayedControlled", "waitingWorkerDidNotReplaceActiveWorker", "oldClientsClosedForActivation", "updatedWorkerActivatedAfterOldClientsClosed", "newCachePresent", "oldShellRemovedAfterClientsClosed", "unrelatedCachePreserved", "newWorkerHandlesPublicCacheProbe", "cacheSafetyPassed", "offlineHomeAvailable", "reconnectionAvailable"];
+    const requiredSwChecks = ["initialMultipleTabsControlled", "failedInstallPreservedOldCache", "failedInstallRemovedPartialCache", "failedInstallKeptOldController", "failedInstallHomeStillUsable", "failedInstallOldShellOfflineAvailable", "registrationUpdateCompleted", "updatedWorkerWaitedForActiveClients", "oldShellRetainedWhileActiveTabsOpen", "newCachePresentWhileWaiting", "bothOldTabsStayedControlled", "noControllerChangeWhileActiveClientsOpen", "waitingWorkerDidNotReplaceActiveWorker", "oldClientsClosedForActivation", "updatedWorkerActivatedAfterOldClientsClosed", "newCachePresent", "oldShellRemovedAfterClientsClosed", "unrelatedCachePreserved", "newWorkerHandlesPublicCacheProbe", "cacheSafetyPassed", "offlineHomeAvailable", "reconnectionAvailable"];
     const swFailures = Object.entries(data.serviceWorkerUpdates).flatMap(([name, result]) => requiredSwChecks.filter(key => result[key] !== true).map(key => `${name}.${key}`));
     const saveDataPassed = data.saveDataCheck?.prefetchSuppressed === true && data.saveDataCheck?.chatPreloadSuppressed === true && data.saveDataCheck?.chatIntentLoads === true;
     if (swFailures.length || !saveDataPassed || samples.length !== metadata.plannedSamples) {
