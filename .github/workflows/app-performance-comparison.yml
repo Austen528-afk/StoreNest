@@ -27,11 +27,18 @@ jobs:
           path: previous
           persist-credentials: false
 
-      - name: Check out the Phase 2 implementation
+      - name: Check out the candidate Phase 3 implementation
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           path: optimized
+          persist-credentials: false
+
+      - name: Check out the Phase 2 data-flow reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 75170ae1f07d994267a91f8f338d83e3e88d10aa
+          path: phase2
           persist-credentials: false
 
       - name: Set up Node.js
@@ -55,11 +62,22 @@ jobs:
           STORENEST_PERF_RUNS: 5
           STORENEST_BASELINE_SHA: a869ba25e5e61d8b325894f8f1977b0d567cd59c
           STORENEST_PREVIOUS_SHA: 60e8c842747864991f6666961db28f7c66ecfd92
+          STORENEST_PHASE2_SHA: 75170ae1f07d994267a91f8f338d83e3e88d10aa
           STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
           STORENEST_PERF_OUTPUT: ${{ runner.temp }}/storenest-perf/results.json
           STORENEST_PERF_REPORT: ${{ runner.temp }}/storenest-perf/report.md
         run: |
-          node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/previous" "$GITHUB_WORKSPACE/optimized"
+          node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/previous" "$GITHUB_WORKSPACE/phase2" "$GITHUB_WORKSPACE/optimized"
+
+      - name: Compare owner message data loading against Phase 2
+        env:
+          STORENEST_MESSAGE_FLOW_RUNS: 5
+          STORENEST_MESSAGE_FLOW_DELAY_MS: 225
+          STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
+          STORENEST_MESSAGE_FLOW_OUTPUT: ${{ runner.temp }}/storenest-perf/message-data-flow.json
+          STORENEST_MESSAGE_FLOW_REPORT: ${{ runner.temp }}/storenest-perf/message-data-flow.md
+        run: |
+          node optimized/tests/performance/message-data-flow.cjs "$GITHUB_WORKSPACE/phase2" "$GITHUB_WORKSPACE/optimized"
 
       - name: Upload comparison results
         if: always()
@@ -69,4 +87,6 @@ jobs:
           path: |
             ${{ runner.temp }}/storenest-perf/results.json
             ${{ runner.temp }}/storenest-perf/report.md
+            ${{ runner.temp }}/storenest-perf/message-data-flow.json
+            ${{ runner.temp }}/storenest-perf/message-data-flow.md
           if-no-files-found: warn

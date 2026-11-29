@@ -8,13 +8,16 @@ const zlib = require("node:zlib");
 const playwrightModule = process.env.STORENEST_PLAYWRIGHT_MODULE || "playwright";
 const { chromium } = require(playwrightModule);
 
-const BASELINE_DIR = path.resolve(process.argv[2] || "");
-const PREVIOUS_DIR = process.argv[4] ? path.resolve(process.argv[3]) : null;
-const OPTIMIZED_DIR = path.resolve(process.argv[4] || process.argv[3] || "");
+const sourceDirs = process.argv.slice(2).filter(Boolean).map(value => path.resolve(value));
+const BASELINE_DIR = sourceDirs[0] || path.resolve("");
+const PREVIOUS_DIR = sourceDirs.length === 2 ? null : (sourceDirs.length >= 3 ? sourceDirs[1] : null);
+const PHASE2_DIR = sourceDirs.length >= 4 ? sourceDirs[2] : null;
+const OPTIMIZED_DIR = sourceDirs.length >= 4 ? sourceDirs[3] : (sourceDirs[2] || sourceDirs[1] || path.resolve(""));
 const VERSIONS = [
   { name: "baseline", root: BASELINE_DIR },
   ...(PREVIOUS_DIR ? [{ name: "previous", root: PREVIOUS_DIR }] : []),
-  { name: "phase2", root: OPTIMIZED_DIR }
+  ...(PHASE2_DIR ? [{ name: "phase2", root: PHASE2_DIR }] : []),
+  { name: "phase3", root: OPTIMIZED_DIR }
 ];
 const requestedRuns = Number(process.env.STORENEST_PERF_RUNS || 5);
 const RUNS = Number.isFinite(requestedRuns) ? Math.max(1, requestedRuns) : 5;
@@ -22,7 +25,7 @@ const OUTPUT = path.resolve(process.env.STORENEST_PERF_OUTPUT || "performance-re
 const REPORT = path.resolve(process.env.STORENEST_PERF_REPORT || "performance-report.md");
 
 if (VERSIONS.some(version => !fs.existsSync(path.join(version.root, "index.html")))) {
-  throw new Error("Pass the original baseline, optional previous optimization, and Phase 2 source directories.");
+  throw new Error("Pass the original baseline, optional previous optimization, optional Phase 2 reference, and Phase 3 source directories.");
 }
 
 const PROFILES = [
@@ -1047,7 +1050,8 @@ async function main() {
     name: version.name,
     commit: version.name === "baseline" ? (process.env.STORENEST_BASELINE_SHA || "a869ba25e5e61d8b325894f8f1977b0d567cd59c")
       : version.name === "previous" ? (process.env.STORENEST_PREVIOUS_SHA || "60e8c842747864991f6666961db28f7c66ecfd92")
-        : (process.env.GITHUB_SHA || "local-phase2-source")
+        : version.name === "phase2" ? (process.env.STORENEST_PHASE2_SHA || "75170ae1f07d994267a91f8f338d83e3e88d10aa")
+          : (process.env.GITHUB_SHA || "local-phase3-source")
   }));
   const metadata = {
     generatedAt: new Date().toISOString(),
@@ -1084,8 +1088,8 @@ async function main() {
     data.lastProgress = "public image browser-cache check recorded";
     writeProgress(data);
     const updatePairs = [
-      ["baselineToPhase2", BASELINE_DIR],
-      ...(PREVIOUS_DIR ? [["previousToPhase2", PREVIOUS_DIR]] : [])
+      ["baselineToPhase3", BASELINE_DIR],
+      ...(PREVIOUS_DIR ? [["previousToPhase3", PREVIOUS_DIR]] : [])
     ];
     for (const [name, initialRoot] of updatePairs) {
       try { data.serviceWorkerUpdates[name] = await verifyServiceWorkerUpdate(browser, initialRoot, OPTIMIZED_DIR); }

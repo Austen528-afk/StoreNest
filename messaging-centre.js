@@ -728,6 +728,7 @@
     if (!owner.client || !owner.user) {
       owner.rows = [];
       renderList(owner, "owner");
+      setOwnerBadge(0);
       return;
     }
     const result = await owner.client.rpc("get_my_message_inbox");
@@ -735,6 +736,7 @@
     let rows = mapInboxRows(result.data);
     if (owner.businessId) rows = rows.filter(function (row) { return row.business_id === owner.businessId; });
     owner.rows = rows;
+    setOwnerBadge(rows.reduce(function (sum, row) { return sum + row.unread_count; }, 0));
     if (owner.active && owner.active.conversation) {
       const refreshed = owner.rows.find(function (row) { return row.id === owner.active.conversation.id; });
       if (refreshed) {
@@ -1354,18 +1356,21 @@
     const select = byId("businessSelect");
     return select && select.value || owner.businessId || null;
   }
-  async function attachOwnerClient(client) {
+  async function attachOwnerClient(client, deferInboxLoad) {
     if (!client || !isOwnerPage) return;
     owner.client = client;
     const auth = await client.auth.getUser();
     owner.user = auth.data && auth.data.user || null;
     if (owner.user) {
       owner.businessId = currentOwnerBusinessId();
-      owner.business = await loadBusiness(owner.businessId).catch(function () { return null; });
+      owner.business = null;
       ensureOwnerRealtime();
-      await refreshOwnerBadge();
-      await loadMessageContacts(owner, "owner", "");
-      if (owner.refs && !byId("messagesSection")?.hidden) refreshOwnerInbox().catch(function (error) { textError(owner, error.message); });
+      const messagesSection = byId("messagesSection");
+      if (messagesSection && !messagesSection.hidden) {
+        if (!deferInboxLoad) openOwnerInbox().catch(function (error) { textError(owner, error.message); });
+      } else {
+        await refreshOwnerBadge();
+      }
     }
     if (!owner.authSubscription) {
       owner.authSubscription = client.auth.onAuthStateChange(function (event, session) {
@@ -1381,31 +1386,33 @@
         }
         owner.user = session.user;
         ensureOwnerRealtime();
-        refreshOwnerBadge().catch(function () {});
-        if (owner.refs && byId("messagesSection") && !byId("messagesSection").hidden) refreshOwnerInbox().catch(function () {});
+        const messagesSection = byId("messagesSection");
+        if (messagesSection && !messagesSection.hidden) {
+          openOwnerInbox().catch(function (error) { textError(owner, error.message); });
+        } else refreshOwnerBadge().catch(function () {});
       });
     }
   }
   async function openOwnerInbox() {
     if (!owner.root) makeOwnerShell();
     owner.businessId = currentOwnerBusinessId();
-    if (!owner.client && window.StoreNestBusinessClient) await attachOwnerClient(window.StoreNestBusinessClient);
+    if (!owner.client && window.StoreNestBusinessClient) await attachOwnerClient(window.StoreNestBusinessClient, true);
     if (!owner.user) {
       owner.rows = [];
       renderList(owner, "owner");
       return;
     }
     owner.business = await loadBusiness(owner.businessId).catch(function () { return null; });
-    await refreshOwnerInbox();
-    await loadMessageContacts(owner, "owner", "");
+    await Promise.all([
+      refreshOwnerInbox(),
+      loadMessageContacts(owner, "owner", "")
+    ]);
   }
   async function refreshOwnerInbox() {
     if (!owner.client || !owner.user || !owner.root) return;
     owner.businessId = currentOwnerBusinessId();
-    owner.business = await loadBusiness(owner.businessId).catch(function () { return null; });
     try {
       await loadOwnerConversations();
-      await refreshOwnerBadge();
       if (owner.active && owner.active.conversation && !owner.rows.some(function (row) { return row.id === owner.active.conversation.id; })) {
         owner.active = null;
         owner.refs.thread.hidden = true;
@@ -1434,7 +1441,6 @@
   function queueOwnerRefresh(payload) {
     clearTimeout(owner.timer);
     owner.timer = setTimeout(function () {
-      refreshOwnerBadge().catch(function () {});
       const messagesSection = document.querySelector('[data-section-view="messages"]');
       if (messagesSection && !messagesSection.hidden) {
         refreshOwnerInbox().catch(function (error) { textError(owner, error.message); });
@@ -1443,7 +1449,7 @@
         if (active && active.id && (!changed || changed === active.id || (payload.new && payload.new.conversation_id === active.id))) {
           loadThreadMessages(owner, "owner").catch(function () {});
         }
-      }
+      } else refreshOwnerBadge().catch(function () {});
     }, 140);
   }
   function makeOwnerShell() {
@@ -1470,13 +1476,16 @@
     });
     window.addEventListener("storenest:owner-business-ready", function (event) {
       const businessId = event.detail && event.detail.businessId || currentOwnerBusinessId();
+      const businessChanged = businessId !== owner.businessId;
       owner.businessId = businessId;
       if (owner.root) {
-        owner.businessId = currentOwnerBusinessId();
-        loadBusiness(owner.businessId).then(function (business) { owner.business = business; }).catch(function () {});
-        loadMessageContacts(owner, "owner", "").catch(function () {});
+        if (businessChanged) owner.business = null;
         const messagesSection = document.querySelector('[data-section-view="messages"]');
-        if (messagesSection && !messagesSection.hidden) openOwnerInbox().catch(function (error) { textError(owner, error.message); });
+        if (messagesSection && !messagesSection.hidden) {
+          openOwnerInbox().catch(function (error) { textError(owner, error.message); });
+        } else if (businessChanged && owner.user) {
+          refreshOwnerBadge().catch(function () {});
+        }
       }
     });
   }

@@ -63,6 +63,29 @@ test("customer inbox content is fetched on open and account changes clear prior 
   assert.match(messagingCentre, /const refresh = chatCentreVisible \? loadCustomerInbox\(\) : refreshCustomerUnreadCount\(\)/);
 });
 
+test("owner message contacts and business details load only when the Messages view opens", () => {
+  const attachOwner = messagingCentre.match(/async function attachOwnerClient\(client, deferInboxLoad\) \{[\s\S]*?\n  \}\n  async function openOwnerInbox/)?.[0] || "";
+  const openOwner = messagingCentre.match(/async function openOwnerInbox\(\) \{[\s\S]*?\n  \}\n  async function refreshOwnerInbox/)?.[0] || "";
+  const businessReady = messagingCentre.match(/window\.addEventListener\("storenest:owner-business-ready", function \(event\) \{[\s\S]*?\n    \}\);/)?.[0] || "";
+  assert.doesNotMatch(attachOwner, /loadBusiness\(|loadMessageContacts\(/);
+  assert.match(attachOwner, /refreshOwnerBadge\(\)/);
+  assert.doesNotMatch(businessReady, /loadBusiness\(|loadMessageContacts\(/);
+  assert.match(businessReady, /openOwnerInbox\(\)/);
+  assert.match(openOwner, /loadBusiness\(owner\.businessId\)/);
+  assert.match(openOwner, /Promise\.all\([\s\S]*?refreshOwnerInbox\(\)[\s\S]*?loadMessageContacts\(owner, "owner", ""\)/);
+});
+
+test("owner inbox rows supply the unread badge and each visible refresh uses one inbox request", () => {
+  const loadOwnerInbox = messagingCentre.match(/async function loadOwnerConversations\(\) \{[\s\S]*?\n  \}\n  async function refreshOwnerBadge/)?.[0] || "";
+  const refreshOwnerInbox = messagingCentre.match(/async function refreshOwnerInbox\(\) \{[\s\S]*?\n  \}\n  function ensureOwnerRealtime/)?.[0] || "";
+  const ownerRealtimeRefresh = messagingCentre.match(/function queueOwnerRefresh\(payload\) \{[\s\S]*?\n  \}\n  function makeOwnerShell/)?.[0] || "";
+  assert.match(loadOwnerInbox, /rpc\("get_my_message_inbox"\)/);
+  assert.match(loadOwnerInbox, /setOwnerBadge\(rows\.reduce/);
+  assert.doesNotMatch(refreshOwnerInbox, /refreshOwnerBadge\(|loadBusiness\(/);
+  assert.match(refreshOwnerInbox, /loadOwnerConversations\(\)/);
+  assert.match(ownerRealtimeRefresh, /if \(messagesSection && !messagesSection\.hidden\) \{[\s\S]*?refreshOwnerInbox\([\s\S]*?\} else refreshOwnerBadge\(\)/);
+});
+
 test("saved order and booking tracking remains scoped to the current customer", () => {
   assert.match(index, /function readAllCustomerOrders\(\)\{[\s\S]*?if\(marketplaceCurrentUserId\)return owner===marketplaceCurrentUserId;\s*return owner===null&&order\.sharedTracking===true;/);
   assert.match(index, /function savedBookingsFor\(userId\)\{[\s\S]*?BOOKING_STORAGE_PREFIX\+\(userId\|\|"guest"\)[\s\S]*?\(x\.customerUserId\|\|null\)===\(userId\|\|null\)/);

@@ -1,12 +1,15 @@
-# StoreNest performance comparison
+# StoreNest Phase 3 performance comparison
 
-The feature branch workflow compares three application trees on the same runner:
+The feature branch workflow compares four application trees on the same runner:
 
 - Original implementation: `a869ba25e5e61d8b325894f8f1977b0d567cd59c`.
 - Previous optimization: `60e8c842747864991f6666961db28f7c66ecfd92`.
-- Phase 2: the commit that triggered the workflow.
+- Phase 2: `75170ae1f07d994267a91f8f338d83e3e88d10aa`.
+- Phase 3: the commit that triggered the workflow.
 
 It runs five independent clean anonymous browser samples per version and network profile. Each source tree is served by the same temporary local Brotli-capable server. The primary readiness time is captured when the marketplace search, menu and first category control are visible and enabled. The benchmark navigates to the document commit and measures readiness without waiting for the full `load` event.
+
+The workflow also compares the Phase 2 and Phase 3 business-owner message data flow in a real browser using a synthetic read-only Supabase client. It records startup and message-open request counts and message-list readiness while each mocked database read has the same fixed delay. This isolates frontend request sequencing without contacting Supabase or reading private account data; the result is a controlled comparison, not field latency.
 
 Profiles model desktop broadband, mobile 4G and mobile slow 3G with defined latency, bandwidth, CPU throttling and `navigator.connection` values. Each sample records cold and returning startup, navigation timing, FCP, LCP, CLS, long tasks/TBT, requests and response sizes. Chat Centre first and second opening are measured on every sample; interface acknowledgement is separated from the message list completing its loading state. The first sample per version/profile also checks menu operation, public search and category browsing, available storefront navigation, and offline shell access.
 
@@ -18,7 +21,7 @@ The browser harness blocks every non-read request except these three explicitly 
 
 They allow anonymous public listings and their public image URLs to load so storefront image origins can be observed, including Cloudflare R2 where a listing uses it. The main cold/returning comparison disables the browser HTTP cache to keep network requests comparable; a separate mobile 4G check enables it and records browser cache hits across two storefront visits. The test does not call customer order, booking, payment, inbox, mutation or authorization endpoints. No request or response body or image URL is saved in the report.
 
-The service-worker browser checks start with both the original and previous optimized workers, open multiple tabs, force an update with one deliberately unsafe shell response, verify the old shell remains usable, then retry with the valid Phase 2 shell. The new worker must wait while old tabs remain open; after they close, the browser verifies activation, obsolete-cache deletion, unrelated-cache preservation, cache exclusions, offline reopening and reconnection. This avoids forcing a controller change or page reload during an active session. The separate Save Data check verifies that idle and focus preloads are suppressed while an explicit Chat Centre click still loads the feature.
+The service-worker browser checks start with both the original and previous optimized workers, open multiple tabs, force an update with one deliberately unsafe shell response, verify the old shell remains usable, then retry with the current shell. The new worker must wait while old tabs remain open; after they close, the browser verifies activation, obsolete-cache deletion, unrelated-cache preservation, cache exclusions, offline reopening and reconnection. This avoids forcing a controller change or page reload during an active session. The separate Save Data check verifies that idle and focus preloads are suppressed while an explicit Chat Centre click still loads the feature.
 
 The workflow writes JSON and a progress report after every startup sample. If later scenarios fail or the job is interrupted, the upload step still preserves the partial observations and identifies which checks completed.
 
@@ -35,5 +38,5 @@ Install the pinned Playwright/Chromium runner, then provide the three source tre
 ```sh
 STORENEST_PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright \
 STORENEST_PERF_RUNS=5 \
-node tests/performance/compare.cjs /path/to/original /path/to/previous-optimization /path/to/phase2
+node tests/performance/compare.cjs /path/to/original /path/to/previous-optimization /path/to/phase2 /path/to/phase3
 ```
