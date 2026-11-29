@@ -374,8 +374,13 @@ async function measureSample(browser, variant, root, profile, run) {
         await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 30000 });
         result.serviceWorkerInstallMs = Math.round(await page.evaluate(() => performance.now()));
       } catch { result.serviceWorkerInstallMs = null; }
+    } else {
+      try {
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+      } catch {}
     }
 
+    result.serviceWorkerControlledBeforeReturn = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
     result.returning = await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
     result.startupReadyMs = readyPerf ?? null;
     if (run > 1) return result;
@@ -488,17 +493,20 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
     await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 120000 });
     result.oldCachePresent = await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71"));
     await page.evaluate(() => caches.open("perf-test-preserve-cache"));
+    await page.evaluate(() => { window.__storeNestPreviousController = navigator.serviceWorker.controller; });
     server.setRoot(optimizedRoot);
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       await registration?.update();
     });
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller && navigator.serviceWorker.controller !== window.__storeNestPreviousController), null, { timeout: 120000 });
     await page.waitForFunction(async () => {
       const keys = await caches.keys();
       return keys.includes("storenest-shell-v73") && !keys.includes("storenest-shell-v71");
     }, null, { timeout: 120000 });
     result.newCachePresent = true;
     result.oldShellRemoved = !(await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71")));
+    result.cacheKeysAfterUpdate = await page.evaluate(async () => caches.keys());
     result.unrelatedCachePreserved = await page.evaluate(async () => (await caches.keys()).includes("perf-test-preserve-cache"));
 
     const probeCountsBefore = { ...server.probes };
@@ -523,6 +531,7 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
     result.offlineHomeAvailable = await page.locator("#storeSearchInput").isVisible({ timeout: 10000 });
   } catch (error) {
     result.error = String(error.message || error).slice(0, 300);
+    result.cacheKeysOnFailure = await page.evaluate(async () => caches.keys()).catch(() => []);
   } finally {
     await context.close();
     await server.close();
