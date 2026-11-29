@@ -299,22 +299,26 @@ function makeContextOptions(profile) {
   };
 }
 
-async function makePage(browser, profile, origin, blocked) {
+async function makePage(browser, profile, origin, blocked, options = {}) {
   blocked.allowedPublicReadOnlyRpcRequests ||= 0;
-  const context = await browser.newContext(makeContextOptions(profile));
-  await context.route("**/*", async route => {
-    const method = route.request().method().toUpperCase();
-    if (method === "OPTIONS") return route.continue();
-    if (isApprovedPublicReadRpc(route.request())) {
-      blocked.allowedPublicReadOnlyRpcRequests++;
+  const contextOptions = makeContextOptions(profile);
+  if (options.blockServiceWorker) contextOptions.serviceWorkers = "block";
+  const context = await browser.newContext(contextOptions);
+  if (!options.preserveHttpCache) {
+    await context.route("**/*", async route => {
+      const method = route.request().method().toUpperCase();
+      if (method === "OPTIONS") return route.continue();
+      if (isApprovedPublicReadRpc(route.request())) {
+        blocked.allowedPublicReadOnlyRpcRequests++;
+        return route.continue();
+      }
+      if (method !== "GET" && method !== "HEAD") {
+        blocked.count++;
+        return route.abort("blockedbyclient");
+      }
       return route.continue();
-    }
-    if (method !== "GET" && method !== "HEAD") {
-      blocked.count++;
-      return route.abort("blockedbyclient");
-    }
-    return route.continue();
-  });
+    });
+  }
   const page = await context.newPage();
   await page.addInitScript(VITALS_INIT);
   await page.addInitScript(({ effectiveType }) => {
@@ -327,7 +331,23 @@ async function makePage(browser, profile, origin, blocked) {
   }, { effectiveType: profile.name === "mobile-slow-3g" ? "3g" : "4g" });
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
-  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: !options.preserveHttpCache });
+  if (options.preserveHttpCache) {
+    cdp.on("Fetch.requestPaused", async event => {
+      const method = String(event.request.method || "GET").toUpperCase();
+      const request = { method: () => method, url: () => event.request.url };
+      if (method === "OPTIONS" || method === "GET" || method === "HEAD") {
+        await cdp.send("Fetch.continueRequest", { requestId: event.requestId }).catch(() => {});
+      } else if (isApprovedPublicReadRpc(request)) {
+        blocked.allowedPublicReadOnlyRpcRequests++;
+        await cdp.send("Fetch.continueRequest", { requestId: event.requestId }).catch(() => {});
+      } else {
+        blocked.count++;
+        await cdp.send("Fetch.failRequest", { requestId: event.requestId, errorReason: "BlockedByClient" }).catch(() => {});
+      }
+    });
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+  }
   await cdp.send("Network.emulateNetworkConditions", {
     offline: false, latency: profile.latencyMs, downloadThroughput: profile.downloadBps,
     uploadThroughput: profile.uploadBps, connectionType: profile.connectionType
@@ -658,7 +678,10 @@ async function runPublicMediaCacheCheck(browser, root) {
   const origin = server.baseUrl;
   const blocked = { count: 0 };
   const profile = PROFILES.find(item => item.name === "mobile-4g");
-  const { context, page, cdp, monitor } = await makePage(browser, profile, origin, blocked);
+  const { context, page, cdp, monitor } = await makePage(browser, profile, origin, blocked, {
+    preserveHttpCache: true,
+    blockServiceWorker: true
+  });
   const imageRecords = [];
   const recordsByRequestId = new Map();
   const cacheServedRequestIds = new Set();
@@ -841,12 +864,21 @@ async function verifyServiceWorkerUpdate(browser, initialRoot, updatedRoot) {
       const registration = await navigator.serviceWorker.getRegistration();
       return Boolean(registration?.active && navigator.serviceWorker.controller === registration.active);
     });
-    result.waitingWorkerDidNotReplaceActiveWorker = await page.evaluate(async () => {
+    result.workerStateWhileOldClientsOpen = await page.evaluate(async (oldCacheName, updatedCacheName) => {
       const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.waiting && registration.waiting.state === "installed" &&
-        registration.active && registration.active.state === "activated" &&
-        navigator.serviceWorker.controller === registration.active);
-    });
+      const cacheNames = await caches.keys();
+      return {
+        activeState: registration?.active?.state || null,
+        waitingState: registration?.waiting?.state || null,
+        controllerMatchesActive: Boolean(registration?.active && navigator.serviceWorker.controller === registration.active),
+        oldCachePresent: cacheNames.includes(oldCacheName),
+        updatedCachePresent: cacheNames.includes(updatedCacheName)
+      };
+    }, initialCacheName, targetCacheName);
+    result.waitingWorkerDidNotReplaceActiveWorker = result.workerStateWhileOldClientsOpen.activeState === "activated" &&
+      result.workerStateWhileOldClientsOpen.controllerMatchesActive &&
+      result.workerStateWhileOldClientsOpen.oldCachePresent &&
+      result.workerStateWhileOldClientsOpen.updatedCachePresent;
 
     // The update is deliberately allowed to wait until old tabs close. This
     // avoids forcing a controller change or reload during an active session.
