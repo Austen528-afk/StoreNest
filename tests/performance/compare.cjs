@@ -390,7 +390,7 @@ async function measureSample(browser, variant, root, profile, run) {
     for (const route of [
       { name: "basket", path: "/basket.html", selector: "#basketContents" },
       { name: "customerAccount", path: "/customer-account.html", selector: "#signInPanel" },
-      { name: "ownerLoginShell", path: "/business-owner.html", selector: "#loginForm" }
+      { name: "ownerAccountStart", path: "/business-owner.html", selector: '#accountPanel [data-view="start"]' }
     ]) {
       result.routes[route.name] = await measureNavigation(page, cdp, monitor, origin, server, `${origin}${route.path}`, route.selector);
     }
@@ -653,7 +653,7 @@ async function main() {
           serviceWorkerInstallMs: summarize(group, sample => sample.serviceWorkerInstallMs),
           basket: summarize(group, sample => sample.routes?.basket?.loadMs),
           customerAccount: summarize(group, sample => sample.routes?.customerAccount?.loadMs),
-          ownerLoginShell: summarize(group, sample => sample.routes?.ownerLoginShell?.loadMs),
+          ownerAccountStart: summarize(group, sample => sample.routes?.ownerAccountStart?.loadMs),
           storefront: summarize(group, sample => sample.storefront?.loadMs),
           categoryPanelOpenMs: summarize(group, sample => sample.categoryPanelOpenMs),
           categoryDataReadyMs: summarize(group, sample => sample.categoryDataReadyMs),
