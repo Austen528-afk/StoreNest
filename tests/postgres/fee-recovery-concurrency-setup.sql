@@ -38,7 +38,7 @@ INSERT INTO public.storefront_orders (
   id, business_id, customer_name, contact_phone, payment_method, payment_status, status, items, subtotal
 ) VALUES (
   '00000000-0000-0000-0000-000000000414', '00000000-0000-0000-0000-000000000304',
-  'Concurrent Capture Customer', '+27000000014', 'card', 'pending', 'ready', '[]', 100.00
+  'Concurrent Capture Customer', '+27000000014', 'card', 'pending', 'new', '[]', 100.00
 );
 UPDATE storenest_private.storefront_order_collection_pins
    SET pin_value = '414141'
@@ -59,6 +59,9 @@ BEGIN
   IF v_reserved.payment_state <> 'funds_reserved' THEN
     RAISE EXCEPTION 'Concurrent capture seed authorization was not reserved.';
   END IF;
+  UPDATE public.storefront_orders
+     SET status = 'ready'
+   WHERE id = '00000000-0000-0000-0000-000000000414';
   PERFORM pg_catalog.set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000104', true);
   SELECT * INTO v_pin FROM storenest_private.verify_storefront_order_collection_pin(
     '00000000-0000-0000-0000-000000000414', '414141'
