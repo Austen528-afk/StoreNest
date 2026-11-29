@@ -338,9 +338,10 @@ async function measureSample(browser, variant, root, profile, run) {
   const { context, page, cdp, monitor } = await makePage(browser, profile, origin, blocked);
   const home = `${origin}/`;
   const result = { variant, profile: profile.name, run };
+  let readyPerf = null;
   try {
     result.cold = await measureNavigation(page, cdp, monitor, origin, server, home, "__home__");
-    const readyPerf = result.cold.readyMs;
+    readyPerf = result.cold.readyMs;
 
     const menu = page.locator("#menuToggle");
     if (await menu.count()) {
