@@ -36,7 +36,7 @@ const COMPRESSIBLE = /^(text\/|application\/(?:javascript|json|manifest\+json))/
 function createStaticServer(initialRoot) {
   let root = path.resolve(initialRoot);
   const served = [];
-  const probes = { api: 0, private: 0, noStore: 0, authorized: 0 };
+  const probes = { api: 0, private: 0, noStore: 0, authorized: 0, publicCache: 0 };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     const pathname = decodeURIComponent(url.pathname);
@@ -49,7 +49,8 @@ function createStaticServer(initialRoot) {
       "/api/perf-probe.js": ["api", "public, max-age=3600"],
       "/private-probe.js": ["private", "private, max-age=3600"],
       "/no-store-probe.js": ["noStore", "no-store"],
-      "/authorized-probe.js": ["authorized", "public, max-age=3600"]
+      "/authorized-probe.js": ["authorized", "public, max-age=3600"],
+      "/public-cache-probe.js": ["publicCache", "public, max-age=3600"]
     }[pathname];
     if (probe) {
       probes[probe[0]]++;
@@ -493,33 +494,33 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
     await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 120000 });
     result.oldCachePresent = await page.evaluate(async () => (await caches.keys()).includes("storenest-shell-v71"));
     await page.evaluate(() => caches.open("perf-test-preserve-cache"));
-    await page.evaluate(() => { window.__storeNestPreviousController = navigator.serviceWorker.controller; });
     server.setRoot(optimizedRoot);
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       await registration?.update();
     });
     await page.waitForFunction(async () => {
-      const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.active && registration.active.state === "activated" &&
-        registration.active !== window.__storeNestPreviousController && navigator.serviceWorker.controller === registration.active);
+      const url = new URL("/public-cache-probe.js", location.origin).href;
+      const cache = await caches.open("storenest-shell-v73");
+      try { await fetch(url, { cache: "reload" }); } catch {}
+      return Boolean(await cache.match(url));
     }, null, { timeout: 120000 });
     result.workerTransition = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       return {
         activeState: registration?.active?.state || null,
-        activeChanged: Boolean(registration?.active && registration.active !== window.__storeNestPreviousController),
         controllerMatchesActive: Boolean(registration?.active && navigator.serviceWorker.controller === registration.active),
         waitingState: registration?.waiting?.state || null,
         installingState: registration?.installing?.state || null
       };
     });
+    result.newWorkerHandlesPublicCacheProbe = true;
     result.cacheKeysAfterUpdate = await page.evaluate(async () => caches.keys());
     result.newCachePresent = result.cacheKeysAfterUpdate.includes("storenest-shell-v73");
     result.oldShellRemoved = !result.cacheKeysAfterUpdate.includes("storenest-shell-v71");
     result.unrelatedCachePreserved = await page.evaluate(async () => (await caches.keys()).includes("perf-test-preserve-cache"));
 
-    const probeCountsBefore = { ...server.probes };
+    const probeCountsBefore = Object.fromEntries(["api", "private", "noStore", "authorized"].map(key => [key, server.probes[key]]));
     result.cacheSafetyResponses = await page.evaluate(async () => {
       const urls = ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js"];
       for (const url of urls) {
@@ -528,13 +529,15 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
       }
       for (let i = 0; i < 2; i++) await (await fetch("/authorized-probe.js", { cache: "reload", headers: { Authorization: "Bearer perf-test-only" } })).text();
       const cache = await caches.open("storenest-shell-v73");
-      const paths = ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js", "/authorized-probe.js"];
+      const paths = ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js", "/authorized-probe.js", "/public-cache-probe.js"];
       const cached = {};
       for (const item of paths) cached[item] = Boolean(await cache.match(new URL(item, location.origin).href));
       return cached;
     });
     result.probeRequests = Object.fromEntries(Object.keys(probeCountsBefore).map(key => [key, server.probes[key] - probeCountsBefore[key]]));
-    result.cacheSafetyPassed = Object.values(result.probeRequests).every(count => count === 2) && Object.values(result.cacheSafetyResponses).every(cached => !cached);
+    result.cacheSafetyPassed = Object.values(result.probeRequests).every(count => count === 2) &&
+      ["/api/perf-probe.js", "/private-probe.js", "/no-store-probe.js", "/authorized-probe.js"].every(path => !result.cacheSafetyResponses[path]) &&
+      result.cacheSafetyResponses["/public-cache-probe.js"] === true;
 
     await cdp.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     await page.goto(origin, { waitUntil: "domcontentloaded", timeout: 30000 });
