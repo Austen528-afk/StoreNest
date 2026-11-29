@@ -34,6 +34,8 @@ async function waitForQuiet(page, quietMs = 120, timeoutMs = 10000) {
 
 async function runSample(browser, root) {
   const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
   await page.setContent(`<!doctype html><html><body>
     <select id="businessSelect"><option value="synthetic-business" selected>Test business</option></select>
     <span class="side-link" data-owner-nav-badge="messages"></span>
@@ -106,13 +108,24 @@ async function runSample(browser, root) {
     window.dispatchEvent(new CustomEvent("storenest:owner-messages-open"));
     return window.__calls.length;
   });
-  await page.waitForFunction(startIndex => {
-    const calls = window.__calls.slice(startIndex);
-    const hasBusiness = calls.some(call => call.type === "read" && call.name === "businesses" && call.done);
-    const hasInbox = calls.some(call => call.type === "rpc" && call.name === "get_my_message_inbox" && call.done);
-    const hasContacts = calls.some(call => call.type === "rpc" && call.name === "get_my_message_contacts" && call.done);
-    return hasBusiness && hasInbox && hasContacts && calls.every(call => call.done);
-  }, opening, { timeout: 10000 });
+  try {
+    await page.waitForFunction(startIndex => {
+      const calls = window.__calls.slice(startIndex);
+      const hasBusiness = calls.some(call => call.type === "read" && call.name === "businesses" && call.done);
+      const hasInbox = calls.some(call => call.type === "rpc" && call.name === "get_my_message_inbox" && call.done);
+      const hasContacts = calls.some(call => call.type === "rpc" && call.name === "get_my_message_contacts" && call.done);
+      return hasBusiness && hasInbox && hasContacts && calls.every(call => call.done);
+    }, opening, { timeout: 10000 });
+  } catch (error) {
+    const debug = await page.evaluate(startIndex => ({
+      calls: window.__calls.slice(startIndex),
+      allCalls: window.__calls,
+      ownerShellPresent: Boolean(document.querySelector(".sn-message-app")),
+      selectedBusiness: document.getElementById("businessSelect")?.value || null,
+      messagesVisible: !document.getElementById("messagesSection")?.hidden
+    }), opening);
+    throw new Error("Owner message flow did not settle: " + JSON.stringify({ message: error.message, pageErrors, debug }));
+  }
   const result = await page.evaluate(startIndex => {
     const all = window.__calls;
     const openCalls = all.slice(startIndex);

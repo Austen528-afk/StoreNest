@@ -57,6 +57,16 @@ jobs:
         working-directory: optimized
         run: node --test tests/*.test.cjs
 
+      - name: Compare owner message data loading against Phase 2
+        env:
+          STORENEST_MESSAGE_FLOW_RUNS: 5
+          STORENEST_MESSAGE_FLOW_DELAY_MS: 225
+          STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
+          STORENEST_MESSAGE_FLOW_OUTPUT: ${{ runner.temp }}/storenest-perf/message-data-flow.json
+          STORENEST_MESSAGE_FLOW_REPORT: ${{ runner.temp }}/storenest-perf/message-data-flow.md
+        run: |
+          node optimized/tests/performance/message-data-flow.cjs "$GITHUB_WORKSPACE/phase2" "$GITHUB_WORKSPACE/optimized"
+
       - name: Compare cold, returning, navigation, and cache behavior
         env:
           STORENEST_PERF_RUNS: 5
@@ -68,16 +78,6 @@ jobs:
           STORENEST_PERF_REPORT: ${{ runner.temp }}/storenest-perf/report.md
         run: |
           node optimized/tests/performance/compare.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/previous" "$GITHUB_WORKSPACE/phase2" "$GITHUB_WORKSPACE/optimized"
-
-      - name: Compare owner message data loading against Phase 2
-        env:
-          STORENEST_MESSAGE_FLOW_RUNS: 5
-          STORENEST_MESSAGE_FLOW_DELAY_MS: 225
-          STORENEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/storenest-perf/node_modules/playwright
-          STORENEST_MESSAGE_FLOW_OUTPUT: ${{ runner.temp }}/storenest-perf/message-data-flow.json
-          STORENEST_MESSAGE_FLOW_REPORT: ${{ runner.temp }}/storenest-perf/message-data-flow.md
-        run: |
-          node optimized/tests/performance/message-data-flow.cjs "$GITHUB_WORKSPACE/phase2" "$GITHUB_WORKSPACE/optimized"
 
       - name: Upload comparison results
         if: always()
