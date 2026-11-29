@@ -51,7 +51,9 @@ test("customer inbox content is fetched on open and account changes clear prior 
   const startWatch = messagingCentre.match(/async function startCustomerWatch\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
   const applySession = messagingCentre.match(/function applyCustomerSession\(user\) \{[\s\S]*?\n  \}/)?.[0] || "";
   assert.doesNotMatch(startWatch, /makeCustomerShell\(\)|loadCustomerInbox\(/);
-  assert.doesNotMatch(applySession, /loadCustomerInbox\(|getProfile\(/);
+  assert.doesNotMatch(applySession, /getProfile\(/);
+  assert.match(applySession, /if \(identityChanged && customer\.root && !customer\.root\.hidden\) \{[\s\S]*?loadCustomerInbox\(\)/);
+  assert.match(applySession, /clearMessageIdentityState\(customer, "customer", customer\.client\)/);
   assert.match(applySession, /customer\.rows = \[\]/);
   assert.match(applySession, /refreshCustomerUnreadCount\(\)/);
   const inboxLoader = messagingCentre.match(/async function loadCustomerInbox\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
@@ -59,7 +61,7 @@ test("customer inbox content is fetched on open and account changes clear prior 
   assert.match(inboxLoader, /customer\.user\.id !== userId\) return/);
   const threadLoader = messagingCentre.match(/async function loadThreadMessages\(state, mode\) \{[\s\S]*?\n  \}/)?.[0] || "";
   assert.match(threadLoader, /state\.active !== active/);
-  assert.match(threadLoader, /state\.user\.id !== userId/);
+  assert.match(threadLoader, /\(state\.user && state\.user\.id \|\| null\) !== userId/);
   assert.match(messagingCentre, /async function openCustomerCentre\(\) \{[\s\S]*?loadCustomerInbox\(\)/);
   assert.match(messagingCentre, /const refresh = chatCentreVisible \? loadCustomerInbox\(\) : refreshCustomerUnreadCount\(\)/);
 });
@@ -93,11 +95,16 @@ test("private message reads discard results after account changes", () => {
   const ownerBadge = messagingCentre.match(/async function refreshOwnerBadge\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
   const roleInbox = messagingCentre.match(/async function loadRoleInbox\(state, mode\) \{[\s\S]*?\n  \}/)?.[0] || "";
   const contactReads = messagingCentre.match(/async function loadMessageContacts\(state, mode, query\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  const threadRead = messagingCentre.match(/async function loadThreadMessages\(state, mode\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  const customerSession = messagingCentre.match(/function applyCustomerSession\(user\) \{[\s\S]*?\n  \}/)?.[0] || "";
   assert.match(ownerInbox, /const userId = owner\.user\.id;[\s\S]*?const businessId = owner\.businessId;[\s\S]*?owner\.client !== client \|\| !owner\.user \|\| owner\.user\.id !== userId \|\| owner\.businessId !== businessId/);
   assert.match(ownerBadge, /const userId = owner\.user\.id;[\s\S]*?owner\.client !== client \|\| !owner\.user \|\| owner\.user\.id !== userId \|\| owner\.businessId !== businessId/);
   assert.match(roleInbox, /const userId = state\.user\.id;[\s\S]*?state\.client !== client \|\| !state\.user \|\| state\.user\.id !== userId/);
   assert.match(contactReads, /const userId = state\.user\.id;[\s\S]*?state\.client !== client \|\| !state\.user \|\| state\.user\.id !== userId/);
   assert.match(messagingCentre, /function clearMessageIdentityState\(state, mode, channelClient\)/);
+  assert.match(customerSession, /if \(identityChanged\) \{[\s\S]*?clearMessageIdentityState\(customer, "customer", customer\.client\)/);
+  assert.match(threadRead, /state\.active !== active \|\| \(state\.user && state\.user\.id \|\| null\) !== userId[\s\S]*?if \(result\.error\)/);
+  assert.match(messagingCentre, /else if \(mode === "customer"\) publishCustomerUnreadCount\(0\)/);
   assert.match(messagingCentre, /const identityChanged = !owner\.user \|\| owner\.user\.id !== session\.user\.id;[\s\S]*?if \(identityChanged\) clearMessageIdentityState\(owner, "owner", client\)/);
 });
 

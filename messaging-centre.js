@@ -6,7 +6,7 @@
   const isOwnerPage = Boolean(document.querySelector('[data-section-view="messages"]'));
   const isPublisherPage = Boolean(document.getElementById("publisherMessageCentre"));
   const isHqPage = Boolean(document.getElementById("hqMessageCentre"));
-  const customer = { root: null, client: null, user: null, profileName: "Customer", active: null, rows: [], businessById: new Map(), channel: null, authSubscription: null, timer: null, unreadPollTimer: null, searchTimer: null, searchToken: 0, previousOverflow: "", pendingConversationId: null, currentRole: "customer", contacts: [], openPromise: null };
+  const customer = { root: null, client: null, user: null, profileName: "Customer", sessionVersion: 0, active: null, rows: [], businessById: new Map(), channel: null, authSubscription: null, timer: null, unreadPollTimer: null, searchTimer: null, searchToken: 0, previousOverflow: "", pendingConversationId: null, currentRole: "customer", contacts: [], openPromise: null };
   const owner = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, loading: false, search: "", pendingConversationId: null, currentRole: "business_owner", contacts: [] };
   const publisher = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, search: "", currentRole: "publisher", contacts: [] };
   const hq = { root: null, client: null, user: null, active: null, rows: [], business: null, businessId: null, channel: null, authSubscription: null, timer: null, search: "", currentRole: "hq", contacts: [] };
@@ -682,16 +682,17 @@
       publishCustomerUnreadCount(0);
       return 0;
     }
+    const client = customer.client;
     const userId = customer.user.id;
-    const result = await customer.client.from(MESSAGE_TABLE)
+    const result = await client.from(MESSAGE_TABLE)
       .select("id", { count: "exact", head: true })
       .is("read_at", null)
       .neq("sender_id", userId);
+    if (customer.client !== client || !customer.user || customer.user.id !== userId) return null;
     if (result.error) {
       console.warn("StoreNest customer unread-message count could not be loaded:", result.error.message || result.error);
       throw result.error;
     }
-    if (!customer.user || customer.user.id !== userId) return null;
     const count = Number(result.count) || 0;
     publishCustomerUnreadCount(count);
     return count;
@@ -715,8 +716,8 @@
     const client = customer.client;
     const userId = customer.user.id;
     const result = await client.rpc("get_my_message_inbox");
-    if (result.error) throw result.error;
     if (customer.client !== client || !customer.user || customer.user.id !== userId) return;
+    if (result.error) throw result.error;
     customer.rows = mapInboxRows(result.data);
     if (customer.active && customer.active.conversation) {
       const refreshed = customer.rows.find(function (row) { return row.id === customer.active.conversation.id; });
@@ -740,8 +741,8 @@
     const userId = owner.user.id;
     const businessId = owner.businessId;
     const result = await client.rpc("get_my_message_inbox");
-    if (result.error) throw result.error;
     if (owner.client !== client || !owner.user || owner.user.id !== userId || owner.businessId !== businessId) return;
+    if (result.error) throw result.error;
     let rows = mapInboxRows(result.data);
     if (businessId) rows = rows.filter(function (row) { return row.business_id === businessId; });
     owner.rows = rows;
@@ -764,8 +765,8 @@
     const userId = owner.user.id;
     const businessId = owner.businessId;
     const result = await client.rpc("get_my_message_inbox");
-    if (result.error) throw result.error;
     if (owner.client !== client || !owner.user || owner.user.id !== userId || owner.businessId !== businessId) return;
+    if (result.error) throw result.error;
     const rows = mapInboxRows(result.data).filter(function (row) { return !businessId || row.business_id === businessId; });
     setOwnerBadge(rows.reduce(function (sum, row) { return sum + row.unread_count; }, 0));
   }
@@ -784,17 +785,32 @@
     state.rows = [];
     state.contacts = [];
     state.business = null;
+    state.pendingConversationId = null;
+    state.search = "";
+    if (state.businessById && typeof state.businessById.clear === "function") state.businessById.clear();
     if (state.refs) {
       renderList(state, mode);
       renderMessageContacts(state, mode, []);
       if (state.refs.thread) state.refs.thread.hidden = true;
       if (state.refs.empty) state.refs.empty.hidden = false;
       if (state.refs.app) state.refs.app.classList.remove("is-thread-open");
+      if (state.refs.search) state.refs.search.value = "";
+      if (state.refs.results) { state.refs.results.replaceChildren(); state.refs.results.hidden = true; }
+      if (state.refs.threadName) state.refs.threadName.textContent = "";
+      if (state.refs.threadSubtitle) state.refs.threadSubtitle.textContent = "";
+      if (state.refs.threadAvatar) setAvatar(state.refs.threadAvatar, "StoreNest", "");
+      if (state.refs.listingContext) { state.refs.listingContext.replaceChildren(); state.refs.listingContext.hidden = true; }
       renderThreadMessages(state, [], mode);
+      textError(state, "");
+      messageStatus(state, "", false);
       updateRequestControls(state, mode);
     }
     if (mode === "owner") setOwnerBadge(0);
+    else if (mode === "customer") publishCustomerUnreadCount(0);
     else setRoleUnreadBadge(mode, 0);
+    const toast = byId("storenestMessageToast");
+    if (toast) toast.replaceChildren();
+    clearTimeout(messageToastTimer);
   }
   function ensureNotificationServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve(null);
@@ -1017,11 +1033,11 @@
       .eq("conversation_id", active.conversation.id)
       .order("created_at", { ascending: true })
       .limit(300);
+    if (state.client !== client || state.active !== active || (state.user && state.user.id || null) !== userId) return;
     if (result.error) {
       messageStatus(state, result.error.message || "Could not load this conversation.", true);
       return;
     }
-    if (state.client !== client || state.active !== active || (userId && (!state.user || state.user.id !== userId))) return;
     renderThreadMessages(state, result.data || [], mode);
     await markIncomingRead(state, active.conversation, mode);
   }
@@ -1335,10 +1351,12 @@
     customer.refs.list.replaceChildren(make("div", "sn-message-empty-list", "Loading your conversations…"));
     customer.openPromise = (async function () {
       try {
-        customer.client = await window.StoreNestCustomerAuth.getClient();
-        const auth = await customer.client.auth.getUser();
-        customer.user = auth.data && auth.data.user || null;
-        customer.profileName = customer.user ? String(customer.user.user_metadata && (customer.user.user_metadata.profile_name || customer.user.user_metadata.full_name || customer.user.user_metadata.name) || "Customer").trim().slice(0, 100) : "Customer";
+        const client = await window.StoreNestCustomerAuth.getClient();
+        customer.client = client;
+        const sessionVersion = customer.sessionVersion;
+        const auth = await client.auth.getUser();
+        if (customer.client !== client) return;
+        if (customer.sessionVersion === sessionVersion) applyCustomerSession(auth.data && auth.data.user || null);
         await loadCustomerInbox();
         renderMessageContacts(customer, "customer", []);
         ensureCustomerRealtime();
@@ -1540,28 +1558,22 @@
   function applyCustomerSession(user) {
     const previousId = customer.user && customer.user.id;
     const nextId = user && user.id;
-    if (previousId !== nextId && customer.channel && customer.client) {
-      customer.client.removeChannel(customer.channel);
-      customer.channel = null;
-    }
+    const identityChanged = previousId !== nextId;
     customer.user = user || null;
     customer.profileName = customer.user
       ? String(customer.user.user_metadata && (customer.user.user_metadata.profile_name || customer.user.user_metadata.full_name || customer.user.user_metadata.name) || "Customer").trim().slice(0, 100)
       : "Customer";
+    if (identityChanged) {
+      customer.sessionVersion += 1;
+      clearMessageIdentityState(customer, "customer", customer.client);
+    }
     if (!customer.user) {
       customer.rows = [];
       publishCustomerUnreadCount(0);
-      customer.active = null;
-      if (customer.refs) renderList(customer, "customer");
       if (new URLSearchParams(window.location.search).has("message_publisher")) {
         setTimeout(function () { startPublisherContactFromLink().catch(function () {}); }, 0);
       }
       return;
-    }
-    if (previousId !== nextId) {
-      customer.rows = [];
-      customer.active = null;
-      if (customer.refs) renderList(customer, "customer");
     }
     const userId = customer.user.id;
     ensureCustomerRealtime();
@@ -1577,6 +1589,9 @@
       refreshCustomerUnreadCount().catch(function () {});
       startPublisherContactFromLink().catch(function () {});
     }, 0);
+    if (identityChanged && customer.root && !customer.root.hidden) {
+      loadCustomerInbox().catch(function (error) { textError(customer, error.message || "Inbox could not be refreshed."); });
+    }
   }
   async function startCustomerWatch() {
     if (isOwnerPage || isPublisherPage || isHqPage || !window.StoreNestCustomerAuth) return;
@@ -1639,8 +1654,8 @@
     const client = state.client;
     const userId = state.user.id;
     const result = await client.rpc("get_my_message_inbox");
-    if (result.error) throw result.error;
     if (state.client !== client || !state.user || state.user.id !== userId) return;
+    if (result.error) throw result.error;
     state.rows = mapInboxRows(result.data);
     if (state.active && state.active.conversation) {
       const refreshed = state.rows.find(function (row) { return row.id === state.active.conversation.id; });

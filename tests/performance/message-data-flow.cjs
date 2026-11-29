@@ -284,6 +284,104 @@ async function runOwnerAccountSwitchIsolation(browser, root) {
   }
 }
 
+async function runCustomerAccountSwitchIsolation(browser, root) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.setContent("<!doctype html><html><body></body></html>");
+  await page.evaluate(() => {
+    window.__activeCustomerId = "customer-a";
+    window.__deferCustomerReads = false;
+    window.__customerReadCalls = [];
+    window.__customerChannels = [];
+    const client = {
+      auth: {
+        async getUser() { return { data: { user: { id: window.__activeCustomerId } }, error: null }; },
+        async getSession() { return { data: { session: { user: { id: window.__activeCustomerId } } }, error: null }; },
+        onAuthStateChange(callback) {
+          window.__customerAuthChange = callback;
+          return { data: { subscription: { unsubscribe() {} } } };
+        }
+      },
+      async rpc(name) {
+        const userId = window.__activeCustomerId;
+        const defer = window.__deferCustomerReads && userId === "customer-a";
+        window.__customerReadCalls.push({ name, userId, defer });
+        if (defer) await new Promise(resolve => setTimeout(resolve, 300));
+        if (name === "get_my_message_inbox") {
+          return { data: [{
+            conversation_id: "conversation-" + userId,
+            partner_user_id: "owner-" + userId,
+            partner_role: "business_owner",
+            partner_display_name: "Private " + userId,
+            last_message_preview: "Message for " + userId,
+            unread_count: 1
+          }], error: null };
+        }
+        return { data: [], error: null };
+      },
+      from() {
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          is() { return query; },
+          neq() { return query; },
+          order() { return query; },
+          limit() { return query; },
+          maybeSingle() { return Promise.resolve({ data: null, error: null }); },
+          then(resolve, reject) { return Promise.resolve({ count: 0, error: null }).then(resolve, reject); }
+        };
+        return query;
+      },
+      channel(name) {
+        window.__customerChannels.push(name);
+        const channel = { on() { return channel; }, subscribe() { return channel; } };
+        return channel;
+      },
+      removeChannel() { return Promise.resolve("ok"); }
+    };
+    window.StoreNestCustomerAuth = { async getClient() { return client; } };
+  });
+  try {
+    await page.addScriptTag({ path: path.join(root, "messaging-centre.js") });
+    await page.waitForFunction(() => typeof window.__customerAuthChange === "function"
+      && window.__customerChannels.includes("storenest-customer-messages-customer-a"), null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.__deferCustomerReads = true;
+      window.dispatchEvent(new CustomEvent("storenest:open-chat-centre"));
+    });
+    await page.waitForFunction(() => window.__customerReadCalls.some(call => call.name === "get_my_message_inbox" && call.userId === "customer-a" && call.defer), null, { timeout: 5000 });
+    await page.evaluate(() => {
+      const thread = document.querySelector("#storenestChatCentre .sn-message-thread");
+      const body = document.querySelector("#storenestChatCentre .sn-message-thread-scroll");
+      thread.hidden = false;
+      body.textContent = "PRIVATE customer-a thread message";
+      document.querySelector("#storenestChatCentre .sn-message-app").classList.add("is-thread-open");
+      window.__activeCustomerId = "customer-b";
+      window.__customerAuthChange("SIGNED_IN", { user: { id: "customer-b" } });
+    });
+    await page.waitForFunction(() => {
+      const inbox = document.querySelector("#storenestChatCentre .sn-message-list")?.textContent || "";
+      const thread = document.querySelector("#storenestChatCentre .sn-message-thread");
+      return inbox.includes("Private customer-b") && thread?.hidden;
+    }, null, { timeout: 5000 });
+    await page.waitForTimeout(350);
+    const visible = await page.evaluate(() => ({
+      inbox: document.querySelector("#storenestChatCentre .sn-message-list")?.textContent || "",
+      threadHidden: document.querySelector("#storenestChatCentre .sn-message-thread")?.hidden,
+      thread: document.querySelector("#storenestChatCentre .sn-message-thread-scroll")?.textContent || ""
+    }));
+    assert.match(visible.inbox, /Private customer-b/);
+    assert.doesNotMatch(visible.inbox, /customer-a/);
+    assert.equal(visible.threadHidden, true);
+    assert.doesNotMatch(visible.thread, /customer-a/);
+    assert.deepEqual(errors, []);
+    return { passed: true, previousCustomerThreadCleared: true, delayedPreviousCustomerInboxDiscarded: true, testData: "synthetic only" };
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -292,7 +390,13 @@ async function runOwnerAccountSwitchIsolation(browser, root) {
   try {
     const phase2 = await runVersion(browser, phase2Root);
     const phase3 = await runVersion(browser, phase3Root);
-    const accountSwitchIsolation = await runOwnerAccountSwitchIsolation(browser, phase3Root);
+    const ownerAccountSwitch = await runOwnerAccountSwitchIsolation(browser, phase3Root);
+    const customerAccountSwitch = await runCustomerAccountSwitchIsolation(browser, phase3Root);
+    const accountSwitchIsolation = {
+      passed: ownerAccountSwitch.passed && customerAccountSwitch.passed,
+      owner: ownerAccountSwitch,
+      customer: customerAccountSwitch
+    };
     const report = {
       benchmark: "owner messaging data flow with synthetic read-only Supabase client",
       simulatedReadDelayMs: REQUEST_DELAY_MS,
@@ -318,7 +422,7 @@ async function runOwnerAccountSwitchIsolation(browser, root) {
         `- Phase 3 median message-open ready: ${phase3.medianMessageOpenReadyMs} ms`,
         `- Request reduction on open: ${report.requestReductionPercent}%`,
         `- Synthetic message-open time change: ${report.messageOpenImprovementPercent}%`,
-        `- Delayed previous-account messages discarded: ${accountSwitchIsolation.passed ? "yes" : "no"} (synthetic browser test)`,
+        `- Delayed previous-account messages discarded and old customer thread cleared: ${accountSwitchIsolation.passed ? "yes" : "no"} (synthetic owner/customer browser tests)`,
         "",
         "The browser used a fake read-only client with synthetic owner and conversation data. This validates request flow and UI rendering without contacting Supabase or touching private accounts."
       ].join("\n") + "\n";
