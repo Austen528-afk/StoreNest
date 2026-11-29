@@ -46,7 +46,7 @@ test("Analytics categories stay in one Explore menu beside the timeframe", () =>
   const header = ownerHtml.slice(headerStart, headerEnd);
   assert.ok(header.indexOf('id="analyticsExploreMenu"') < header.indexOf('id="analyticsDateRange"'));
   assert.match(ownerHtml, /id="analyticsExploreToggle"[^>]*aria-controls="analyticsExploreList"/);
-  assert.equal((ownerHtml.match(/data-analytics-view=/g) || []).length, 4);
+  assert.equal((ownerHtml.match(/data-analytics-view=/g) || []).length, 5);
   assert.doesNotMatch(ownerHtml, /analytics-explore-panel|analyticsExploreTitle|Explore Your Business/);
   assert.doesNotMatch(ownerHtml, /analyticsBusinessDetail|analytics-view-summary|analytics-view-grid/);
   const trendsStart = ownerHtml.indexOf('class="analytics-card analytics-card-trends"');
@@ -177,7 +177,7 @@ test("analytics schema restricts event reads and insight state to the owning bus
 });
 
 test("service worker activates a compact essential app shell", () => {
-  assert.match(serviceWorker, /storenest-shell-v72/);
+  assert.match(serviceWorker, /storenest-shell-v73/);
   for (const asset of ["theme.css", "theme.js", "categories.js", "customer-auth.js", "marketplace-activity.js"]) {
     assert.match(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
   }

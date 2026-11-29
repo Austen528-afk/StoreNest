@@ -1523,8 +1523,8 @@
         });
         customer.authSubscription = listener.data && listener.data.subscription || null;
       }
-      const auth = await customer.client.auth.getUser();
-      applyCustomerSession(auth.data && auth.data.user || null);
+      const auth = await customer.client.auth.getSession();
+      applyCustomerSession(auth.data && auth.data.session && auth.data.session.user || null);
     } catch (error) {
       console.warn("StoreNest customer message notifications are unavailable:", error.message || error);
     }
@@ -1547,10 +1547,10 @@
       openBusinessConversation(event.detail || {}).catch(showBusinessMessageError);
     });
     window.addEventListener("focus", function () {
-      if (customer.user) loadCustomerInbox().catch(function () {});
+      if (customer.user && customer.root && !customer.root.hidden) loadCustomerInbox().catch(function () {});
     });
     document.addEventListener("visibilitychange", function () {
-      if (customer.user && document.visibilityState === "visible") loadCustomerInbox().catch(function () {});
+      if (customer.user && customer.root && !customer.root.hidden && document.visibilityState === "visible") loadCustomerInbox().catch(function () {});
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && customer.root && !customer.root.hidden) closeCustomerCentre();
@@ -1665,8 +1665,8 @@
     if (!isPublisherPage || !window.StoreNestCustomerAuth) return;
     try {
       const client = await window.StoreNestCustomerAuth.getClient();
-      const auth = await client.auth.getUser();
-      await prepareEmbeddedInbox(publisher, "publisher", "publisherMessageCentre", client, auth.data && auth.data.user || null);
+      const auth = await client.auth.getSession();
+      await prepareEmbeddedInbox(publisher, "publisher", "publisherMessageCentre", client, auth.data && auth.data.session && auth.data.session.user || null);
       if (!publisher.authSubscription) {
         const listener = client.auth.onAuthStateChange(function (_event, session) {
           setTimeout(function () {
@@ -1762,7 +1762,10 @@
   function initializeMessagingCentre() {
     initCustomerEvents();
     watchSearchPage();
-    initializePublisherMessaging().catch(function () {});
+    const startPublisherMessaging = function () { initializePublisherMessaging().catch(function () {}); };
+    if (isPublisherPage && "requestIdleCallback" in window) window.requestIdleCallback(startPublisherMessaging, { timeout: 2000 });
+    else if (isPublisherPage) window.setTimeout(startPublisherMessaging, 1200);
+    else startPublisherMessaging();
     initializeHqMessaging();
     handleNotificationRoute();
     handleBusinessMessageRoute();

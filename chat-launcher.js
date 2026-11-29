@@ -1,4 +1,45 @@
 (() => {
+  let messagingCentrePromise = null;
+  function ensureMessagingCentre() {
+    if (window.StoreNestMessagingCentreLoaded) return Promise.resolve();
+    if (messagingCentrePromise) return messagingCentrePromise;
+    const stylesheet = new Promise((resolve) => {
+      if (document.querySelector('link[href="/messaging-centre.css"]')) { resolve(); return; }
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/messaging-centre.css";
+      link.onload = resolve;
+      link.onerror = resolve;
+      document.head.append(link);
+    });
+    const script = new Promise((resolve, reject) => {
+      const element = document.createElement("script");
+      element.src = "/messaging-centre.js";
+      element.async = true;
+      element.onload = resolve;
+      element.onerror = () => reject(new Error("Chat Centre could not be loaded."));
+      document.head.append(element);
+    });
+    messagingCentrePromise = Promise.all([stylesheet, script]).then(() => {
+      window.StoreNestMessagingCentreLoaded = true;
+    }).catch((error) => {
+      messagingCentrePromise = null;
+      throw error;
+    });
+    return messagingCentrePromise;
+  }
+  function dispatchAfterMessagingLoad(type) {
+    if (window.StoreNestMessagingCentreLoaded) return;
+    window.addEventListener(type, (event) => {
+      if (window.StoreNestMessagingCentreLoaded) return;
+      const detail = event.detail;
+      event.stopImmediatePropagation();
+      ensureMessagingCentre().then(() => {
+        window.dispatchEvent(new CustomEvent(type, { detail }));
+      }).catch((error) => console.warn(error.message));
+    }, true);
+  }
+
   const mountChatLauncher = () => {
     if (document.getElementById("storenestChatLauncher")) return;
 
@@ -92,9 +133,21 @@
     });
     updateUnreadCount(window.StoreNestCustomerUnreadCount || 0);
     launcher.addEventListener("click", () => {
-      window.dispatchEvent(new CustomEvent("storenest:open-chat-centre"));
+      launcher.setAttribute("aria-busy", "true");
+      ensureMessagingCentre().then(() => {
+        window.dispatchEvent(new CustomEvent("storenest:open-chat-centre"));
+      }).catch((error) => console.warn(error.message)).finally(() => launcher.removeAttribute("aria-busy"));
     });
     document.body.append(launcher);
+
+    dispatchAfterMessagingLoad("storenest:message-business");
+    dispatchAfterMessagingLoad("storenest:owner-messages-open");
+    const loadWhenIdle = () => {
+      if (document.visibilityState === "hidden") return;
+      ensureMessagingCentre().catch((error) => console.warn(error.message));
+    };
+    if ("requestIdleCallback" in window) window.requestIdleCallback(loadWhenIdle, { timeout: 2500 });
+    else window.setTimeout(loadWhenIdle, 1500);
   };
 
   if (document.readyState === "loading") {
