@@ -499,12 +499,13 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
       const registration = await navigator.serviceWorker.getRegistration();
       await registration?.update();
     });
-    await page.waitForFunction(async () => {
-      const url = new URL("/public-cache-probe.js", location.origin).href;
-      const cache = await caches.open("storenest-shell-v73");
-      try { await fetch(url, { cache: "reload" }); } catch {}
-      return Boolean(await cache.match(url));
-    }, null, { timeout: 120000 });
+    try {
+      await page.waitForFunction(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return Boolean(registration && !registration.installing && !registration.waiting);
+      }, null, { timeout: 20000 });
+      result.registrationSettled = true;
+    } catch { result.registrationSettled = false; }
     result.workerTransition = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       return {
@@ -514,7 +515,19 @@ async function verifyServiceWorkerUpdate(browser, baselineRoot, optimizedRoot) {
         installingState: registration?.installing?.state || null
       };
     });
-    result.newWorkerHandlesPublicCacheProbe = true;
+    result.publicCacheProbe = await page.evaluate(async () => {
+      const url = new URL("/public-cache-probe.js", location.origin).href;
+      const controller = new AbortController();
+      let timer;
+      const requestCompleted = await Promise.race([
+        fetch(url, { cache: "reload", signal: controller.signal }).then(() => true, () => false),
+        new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve(false); }, 3000); })
+      ]);
+      clearTimeout(timer);
+      const cache = await caches.open("storenest-shell-v73");
+      return { requestCompleted, cachedByNewWorker: Boolean(await cache.match(url)) };
+    });
+    result.newWorkerHandlesPublicCacheProbe = result.publicCacheProbe.cachedByNewWorker;
     result.cacheKeysAfterUpdate = await page.evaluate(async () => caches.keys());
     result.newCachePresent = result.cacheKeysAfterUpdate.includes("storenest-shell-v73");
     result.oldShellRemoved = !result.cacheKeysAfterUpdate.includes("storenest-shell-v71");
@@ -657,7 +670,9 @@ async function main() {
     fs.writeFileSync(REPORT, markdownReport(data));
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdownReport(data) + "\n");
     console.log(JSON.stringify({ output: OUTPUT, report: REPORT, samples: samples.length, serviceWorkerUpdate, saveDataCheck: optimizedSaveData }, null, 2));
-    if (!serviceWorkerUpdate.oldShellRemoved || !serviceWorkerUpdate.newCachePresent || !serviceWorkerUpdate.cacheSafetyPassed || !serviceWorkerUpdate.offlineHomeAvailable || !optimizedSaveData.prefetchSuppressed) process.exitCode = 1;
+    if (!serviceWorkerUpdate.registrationSettled || !serviceWorkerUpdate.newWorkerHandlesPublicCacheProbe ||
+      !serviceWorkerUpdate.oldShellRemoved || !serviceWorkerUpdate.newCachePresent || !serviceWorkerUpdate.cacheSafetyPassed ||
+      !serviceWorkerUpdate.offlineHomeAvailable || !optimizedSaveData.prefetchSuppressed) process.exitCode = 1;
   } finally {
     await browser.close();
   }
