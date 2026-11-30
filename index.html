@@ -661,8 +661,12 @@ function marketplaceBusinessCard(b,items){
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
  const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span><span class="result-arrow">→</span></a>';
- if(!items.length)return '<div class="market-business">'+header+'</div>';
- return '<div class="market-business">'+header+'<div class="market-latest-title">Latest updates</div><div class="market-items" aria-label="Latest offerings from '+esc(b.name)+'">'+items.map(item=>{
+ return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
+}
+function marketplaceItemStrip(b,items){
+ if(!items.length)return "";
+ const esc=escapeResult;
+ return '<div class="market-latest-title">Latest updates</div><div class="market-items" aria-label="Latest offerings from '+esc(b.name)+'">'+items.map(item=>{
   const entry=marketplaceMediaEntry(item.image_url)||marketplaceMediaEntry(item.media_urls?.[0]);
   const mediaUrl=entry?.url||"";
   let image='<span class="market-no-photo">▧</span>';
@@ -676,7 +680,7 @@ function marketplaceBusinessCard(b,items){
    image='<img src="'+esc(best)+'"'+(srcset?' srcset="'+srcset+'" sizes="(max-width: 500px) 130px, 148px"':"")+' alt="" loading="lazy" decoding="async">';
   }
   return '<a class="market-item" href="'+marketplaceItemHref(b,item)+'"><span class="market-item-image">'+image+'</span><span class="market-item-name">'+esc(item.name)+'</span></a>';
- }).join("")+'</div></div>';
+ }).join("")+'</div>';
 }
 
 const CATEGORY_CACHE_PREFIX="storenest:market-category:v2:";
@@ -697,21 +701,27 @@ function saveCategorySnapshot(id,rows,items){
  try{sessionStorage.setItem(CATEGORY_CACHE_PREFIX+id,JSON.stringify(snapshot))}catch{}
  return snapshot;
 }
+// Category listings are public. Start these reads on intent without waiting for the sign-in client.
+async function readPublicCategory(operation,params){
+ const url=new URL("/rest/v1/rpc/"+operation,STORE_SEARCH.url);
+ const response=await fetch(url,{
+  method:"POST",headers:{apikey:STORE_SEARCH.key,"Content-Type":"application/json"},
+  credentials:"omit",body:JSON.stringify(params)
+ });
+ if(!response.ok)throw new Error("Category request failed ("+response.status+")");
+ const data=await response.json();
+ if(!Array.isArray(data))throw new Error("Invalid category response");
+ return data;
+}
 function loadCategorySnapshot(id){
  if(categoryRequests.has(id))return categoryRequests.get(id);
- const request=(async()=>{
-  const client=await getSearchClient();
-  const [businessResult,itemsResult]=await Promise.all([
-   client.rpc("browse_storenest_category",{category_slug:id}),
-   client.rpc("latest_storenest_category_items",{category_slug:id,max_per_business:5})
-  ]);
-  if(businessResult.error)throw businessResult.error;
-  if(itemsResult.error)throw itemsResult.error;
-  const rows=(businessResult.data||[]).map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id})).filter(r=>r.slug);
-  return saveCategorySnapshot(id,rows,itemsResult.data||[]);
- })();
+ const rows=readPublicCategory("browse_storenest_category",{category_slug:id}).then(businesses=>
+  businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id})).filter(r=>r.slug));
+ const items=readPublicCategory("latest_storenest_category_items",{category_slug:id,max_per_business:5});
+ const complete=Promise.all([rows,items]).then(([stores,offerings])=>saveCategorySnapshot(id,stores,offerings));
+ const request={rows,complete};
  categoryRequests.set(id,request);
- request.finally(()=>{if(categoryRequests.get(id)===request)categoryRequests.delete(id)}).catch(()=>{});
+ complete.finally(()=>{if(categoryRequests.get(id)===request)categoryRequests.delete(id)}).catch(()=>{});
  return request;
 }
 function activateMarketplacePreviews(){
@@ -731,14 +741,18 @@ function activateMarketplacePreviews(){
  },{root:resultRoot,rootMargin:"140px 0px"});
  videos.forEach(video=>marketPreviewObserver.observe(video));
 }
-function renderCategorySnapshot(id,category,snapshot){
- const {rows,items}=snapshot;
- lastSearchResults=rows;
+function groupCategoryItems(items){
  const byBusiness=new Map();
  for(const item of items){
   if(!byBusiness.has(item.business_id))byBusiness.set(item.business_id,[]);
   byBusiness.get(item.business_id).push(item);
  }
+ return byBusiness;
+}
+function renderCategorySnapshot(id,category,snapshot){
+ const {rows,items}=snapshot;
+ lastSearchResults=rows;
+ const byBusiness=groupCategoryItems(items);
  resultRoot.innerHTML=marketplaceCategoryControls(id)+'<p class="results-head">'+escapeResult(category[1])+' · '+rows.length+' business'+(rows.length===1?'':'es')+'</p>'+
   (rows.length?rows.map(b=>marketplaceBusinessCard(b,byBusiness.get(b.id)||[])).join(""):'<p class="results-head">No businesses listed here yet.</p>');
  activateMarketplacePreviews();
@@ -758,13 +772,31 @@ async function browseMarketplaceCategory(id,{historyMode="push"}={}){
  const cached=readCategorySnapshot(id);
  if(cached)renderCategorySnapshot(id,category,cached);
  else resultRoot.innerHTML=marketplaceCategoryControls(id)+'<p class="results-head">Loading '+escapeResult(category[1])+'…</p>';
+ const request=loadCategorySnapshot(id);
+ let showingStores=false;
  try{
-  const snapshot=await loadCategorySnapshot(id);
-  if(seq!==searchCounter)return;
-  if(!cached||JSON.stringify(cached.rows)!==JSON.stringify(snapshot.rows)||JSON.stringify(cached.items)!==JSON.stringify(snapshot.items))renderCategorySnapshot(id,category,snapshot);
+  if(!cached){
+   const rows=await request.rows;
+   if(seq!==searchCounter||activeMarketplaceCategory!==id)return;
+   renderCategorySnapshot(id,category,{rows,items:[]});
+   showingStores=true;
+  }
+  const snapshot=await request.complete;
+  if(seq!==searchCounter||activeMarketplaceCategory!==id)return;
+  if(showingStores){
+   const groups=groupCategoryItems(snapshot.items);
+   resultRoot.querySelectorAll(".market-business").forEach((card,index)=>{
+    const business=snapshot.rows[index];
+    const offerings=groups.get(business.id);
+    if(offerings)card.insertAdjacentHTML("beforeend",marketplaceItemStrip(business,offerings));
+   });
+   activateMarketplacePreviews();
+  }else if(JSON.stringify(cached.rows)!==JSON.stringify(snapshot.rows)||JSON.stringify(cached.items)!==JSON.stringify(snapshot.items)){
+   renderCategorySnapshot(id,category,snapshot);
+  }
  }catch(error){
-  if(seq!==searchCounter)return;
-  if(!cached)resultRoot.innerHTML=marketplaceCategoryControls(id)+'<p class="results-head">Unable to load this category. Please retry.</p>';
+  if(seq!==searchCounter||activeMarketplaceCategory!==id)return;
+  if(!cached&&!showingStores)resultRoot.innerHTML=marketplaceCategoryControls(id)+'<p class="results-head">Unable to load this category. Please retry.</p>';
   console.error("Marketplace browse failed",error);
  }
 }
@@ -774,11 +806,24 @@ function prefetchMarketplaceCategory(event){
  const button=event.target.closest?.("[data-market-category]");
  if(!button)return;
  if(readCategorySnapshot(button.dataset.marketCategory))return;
- loadCategorySnapshot(button.dataset.marketCategory).catch(()=>{});
+ loadCategorySnapshot(button.dataset.marketCategory).complete.catch(()=>{});
 }
 categoryGrid.addEventListener("pointerover",prefetchMarketplaceCategory,{passive:true});
 categoryGrid.addEventListener("focusin",prefetchMarketplaceCategory);
 categoryGrid.addEventListener("touchstart",prefetchMarketplaceCategory,{passive:true});
+// Use the existing category order to prepare one familiar destination after startup.
+window.addEventListener("load",()=>{
+ const prepare=()=>{
+  if(document.hidden||categorySection.hidden||storeSearchInput.value||!allowOptionalPrefetch()||categoryRequests.size)return;
+  const id=categoryGrid.querySelector("[data-market-category]")?.dataset.marketCategory;
+  const history=window.StoreNestMarketplaceActivity?.getSnapshot().categories[id];
+  if((history?.lastVisitedAt||history?.pinnedAt)&&!readCategorySnapshot(id)){
+   loadCategorySnapshot(id).complete.catch(()=>{});
+  }
+ };
+ if("requestIdleCallback" in window)window.requestIdleCallback(prepare);
+ else window.setTimeout(prepare,0);
+},{once:true});
 
 resultRoot.addEventListener("click",e=>{
  if(e.target.closest("#backToCategories")){resetMarketplaceBrowse();return}
