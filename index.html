@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="/r2-media-display.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10171d">
@@ -15,6 +14,11 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="description" content="StoreNest brings small businesses and customers together through shareable online storefronts.">
 <link rel="preload" href="/theme.css" as="style" fetchpriority="high">
+<link rel="preload" href="/r2-media-display.js" as="script">
+<link rel="preload" href="/theme.js" as="script">
+<link rel="preload" href="/categories.js" as="script">
+<link rel="preload" href="/marketplace-activity.js" as="script">
+<link rel="preload" href="/customer-auth.js" as="script">
 <title>StoreNest — Your business. Your storefront.</title>
 <script src="/publisher-referral.js" defer></script>
 <style>
@@ -416,6 +420,7 @@ html[data-theme="dark"] .marketplace-category-menu [data-tag-category]:hover{bac
 html[data-theme="dark"] .marketplace-category-menu [data-tag-category] svg circle{fill:#1d2a24}
 </style>
 <link rel="stylesheet" href="/theme.css">
+<script src="/r2-media-display.js"></script>
 <script src="/theme.js"></script>
 <script src="/categories.js"></script>
 <script src="/customer-auth.js"></script>
@@ -454,116 +459,7 @@ html[data-theme="dark"] .marketplace-category-menu [data-tag-category] svg circl
   </section>
 </main>
 </div>
-<div class="overall-orders-overlay" id="overallBookingsOverlay" hidden>
-<section class="overall-orders-panel" role="dialog" aria-modal="true" aria-labelledby="overallBookingsTitle">
-<header class="overall-orders-head"><div><h2 id="overallBookingsTitle">My bookings</h2><p>Track your service requests independently from product orders.</p></div><button class="overall-orders-close" id="overallBookingsClose" type="button" aria-label="Close my bookings">×</button></header>
-<div class="overall-orders-list" id="overallBookingsList" aria-live="polite"></div>
-<footer class="overall-orders-footer"><button class="overall-orders-refresh" id="overallBookingsRefresh" type="button">Refresh booking status</button></footer>
-</section></div>
-<div id="customerBookingDetailOverlay" class="customer-order-detail-overlay" hidden>
-  <section class="customer-order-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="customerBookingDetailTitle">
-    <header class="customer-order-detail-head"><div><small>MY BOOKING</small><h2 id="customerBookingDetailTitle">Booking details</h2></div><button type="button" id="customerBookingDetailClose" class="customer-order-detail-close" aria-label="Close booking details">×</button></header>
-    <div id="customerBookingDetailBody" class="customer-order-detail-body"></div>
-  </section>
-</div>
-<div class="overall-orders-overlay" id="overallOrdersOverlay" hidden>
-  <section class="overall-orders-panel" role="dialog" aria-modal="true" aria-labelledby="overallOrdersTitle">
-    <header class="overall-orders-head">
-      <div><h2 id="overallOrdersTitle">My orders</h2><p>Track your profile orders or orders saved on this device.</p></div>
-      <button class="overall-orders-close" id="overallOrdersClose" type="button" aria-label="Close my orders">×</button>
-    </header>
-    <div class="overall-orders-list" id="overallOrdersList" aria-live="polite"></div>
-    <footer class="overall-orders-footer">
-      <button class="overall-orders-refresh" id="overallOrdersRefresh" type="button">Refresh order status</button>
-    </footer>
-  </section>
-</div>
-<div id="customerOrderDetailOverlay" class="customer-order-detail-overlay" hidden>
-  <section class="customer-order-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="customerOrderDetailTitle">
-    <header class="customer-order-detail-head"><div><small>MY ORDER</small><h2 id="customerOrderDetailTitle">Order details</h2></div><button type="button" id="customerOrderDetailClose" class="customer-order-detail-close" aria-label="Close order details">×</button></header>
-    <div id="customerOrderDetailBody" class="customer-order-detail-body"></div>
-  </section>
-</div>
-<div id="iosInstallOverlay" class="ios-install-overlay" hidden>
-  <section class="ios-install-dialog" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle" aria-describedby="iosInstallSubtitle">
-    <div class="ios-install-head">
-      <div><h2 id="iosInstallTitle">Install StoreNest on iPhone</h2><p id="iosInstallSubtitle">Follow the highlighted buttons in Safari.</p></div>
-      <button class="ios-install-close" type="button" id="iosInstallClose" aria-label="Close installation guide">×</button>
-    </div>
-    <div class="ios-install-steps">
-      <article class="ios-install-step">
-        <h3><span>Step 1</span> Tap the Safari Share icon</h3>
-        <img src="/assets/install-iphone-share.svg" alt="Safari bottom toolbar with the Share icon, a square and upward arrow, highlighted in purple." width="360" height="240">
-        <p>At the bottom of Safari, tap the square with the arrow pointing up.</p>
-      </article>
-      <article class="ios-install-step">
-        <h3><span>Step 2</span> Choose Add to Home Screen</h3>
-        <img src="/assets/install-iphone-home-screen.svg" alt="iPhone Share menu with Add to Home Screen highlighted in purple." width="360" height="240" loading="lazy">
-        <p>Scroll down in the Share menu and tap <strong>Add to Home Screen</strong>.</p>
-      </article>
-      <article class="ios-install-step">
-        <h3><span>Step 3</span> Tap Add</h3>
-        <img src="/assets/install-iphone-confirm.svg" alt="iPhone Add to Home Screen confirmation, with the Add button highlighted at the top-right." width="360" height="240" loading="lazy">
-        <p>Confirm by tapping <strong>Add</strong> in the top-right corner.</p>
-      </article>
-    </div>
-    <div class="ios-install-foot">
-      <p>Using a WhatsApp in-app browser? First open this page in Safari. You can install later at any time.</p>
-      <button class="ios-install-continue" type="button" id="iosInstallContinue">Continue to Explore Stores</button>
-    </div>
-  </section>
-</div>
 <script>
-const $=id=>document.getElementById(id);
-if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(()=>{})})}
-let installPrompt=null;const installBtn=document.getElementById("installBtn");const installHint=document.getElementById("installHint");
-const iosInstallOverlay=document.getElementById("iosInstallOverlay");
-const iosInstallDismiss=document.getElementById("iosInstallContinue");
-const iosInstallClose=document.getElementById("iosInstallClose");
-const iosInstallSessionKey="storenest:ios-install-visual-shown:v1";
-const isiOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
-const isStandalone=window.navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
-let iosInstallReturnFocus=null;
-function showHint(message){if(installHint){installHint.textContent=message;installHint.classList.add("visible")}}
-function openIosInstallGuide(){
-  if(!iosInstallOverlay)return;
-  iosInstallReturnFocus=document.activeElement;
-  iosInstallOverlay.hidden=false;
-  iosInstallClose.focus();
-}
-function dismissIosInstallGuide(){
-  iosInstallOverlay.hidden=true;
-  if(iosInstallReturnFocus&&iosInstallReturnFocus!==document.body)iosInstallReturnFocus.focus();
-  else installBtn.focus();
-}
-iosInstallClose.addEventListener("click",dismissIosInstallGuide);
-iosInstallDismiss.addEventListener("click",dismissIosInstallGuide);
-iosInstallOverlay.addEventListener("click",event=>{if(event.target===iosInstallOverlay)dismissIosInstallGuide()});
-document.addEventListener("keydown",event=>{
- if(iosInstallOverlay.hidden)return;
- if(event.key==="Escape"){event.preventDefault();dismissIosInstallGuide()}
- if(event.key==="Tab"){
-   const interactive=[...iosInstallOverlay.querySelectorAll("button:not([disabled])")];
-   if(event.shiftKey&&document.activeElement===interactive[0]){event.preventDefault();interactive[interactive.length-1].focus()}
-   else if(!event.shiftKey&&document.activeElement===interactive[interactive.length-1]){event.preventDefault();interactive[0].focus()}
- }
-});
-window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;installBtn.classList.add("visible")});
-installBtn.addEventListener("click",async()=>{
- if(isiOS&&!isStandalone){openIosInstallGuide();return}
- if(!installPrompt){showHint("On Android, open this page in Samsung Internet or Chrome, open the browser menu, then choose Install app or Add to Home screen.");return}
- const prompt=installPrompt;installPrompt=null;installBtn.classList.remove("visible");await prompt.prompt();const result=await prompt.userChoice;if(result.outcome!=="accepted")showHint("You can install StoreNest later from your browser menu.")
-});
-window.addEventListener("appinstalled",()=>{installBtn.classList.remove("visible");showHint("StoreNest is installed.")});
-if(/Android/i.test(navigator.userAgent)){installBtn.classList.add("visible");installBtn.textContent="Install app"}
-if(isiOS&&!isStandalone){
- installBtn.classList.add("visible");installBtn.textContent="Install app";
- // Display once per browsing session, but keep the Install app button available to reopen.
- let alreadyShown=false;
- try{alreadyShown=sessionStorage.getItem(iosInstallSessionKey)==="1";sessionStorage.setItem(iosInstallSessionKey,"1")}catch{}
- if(!alreadyShown)requestAnimationFrame(openIosInstallGuide);
-}
-
 const storeSearchForm=document.getElementById("storeSearchForm");
 const storeSearchInput=document.getElementById("storeSearchInput");
 const storeSearchStatus=document.getElementById("storeSearchStatus");
@@ -936,7 +832,8 @@ clearRecentButton.addEventListener("click",()=>{
  window.StoreNestMarketplaceActivity?.clearBusinessHistory();
  renderRecentBusinesses();
 });
-window.addEventListener("pageshow",renderRecentBusinesses);
+// The initial render already uses local history. Refresh on a restored page.
+window.addEventListener("pageshow",event=>{if(event.persisted)renderRecentBusinesses()});
 recentGrid.addEventListener("click",event=>{
  const pin=event.target.closest("button[data-pin-business]");
  if(pin){
@@ -989,6 +886,130 @@ storeSearchInput.addEventListener("input",()=>{
    recentSection.hidden=true;
  }
 });
+function restoreMarketplaceCategoryFromUrl(){
+ const id=new URLSearchParams(location.search).get("marketCategory");
+ if(id&&MARKETPLACE_CATEGORIES.some(row=>row[0]===id)){
+  browseMarketplaceCategory(id,{historyMode:"none"});
+ }else{
+  resetMarketplaceBrowse({updateHistory:false});
+ }
+}
+window.addEventListener("popstate",restoreMarketplaceCategoryFromUrl);
+const initialMarketplaceCategory=new URLSearchParams(location.search).get("marketCategory");
+if(initialMarketplaceCategory&&MARKETPLACE_CATEGORIES.some(row=>row[0]===initialMarketplaceCategory)){
+ browseMarketplaceCategory(initialMarketplaceCategory,{historyMode:"none"});
+}
+</script>
+<div class="overall-orders-overlay" id="overallBookingsOverlay" hidden>
+<section class="overall-orders-panel" role="dialog" aria-modal="true" aria-labelledby="overallBookingsTitle">
+<header class="overall-orders-head"><div><h2 id="overallBookingsTitle">My bookings</h2><p>Track your service requests independently from product orders.</p></div><button class="overall-orders-close" id="overallBookingsClose" type="button" aria-label="Close my bookings">×</button></header>
+<div class="overall-orders-list" id="overallBookingsList" aria-live="polite"></div>
+<footer class="overall-orders-footer"><button class="overall-orders-refresh" id="overallBookingsRefresh" type="button">Refresh booking status</button></footer>
+</section></div>
+<div id="customerBookingDetailOverlay" class="customer-order-detail-overlay" hidden>
+  <section class="customer-order-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="customerBookingDetailTitle">
+    <header class="customer-order-detail-head"><div><small>MY BOOKING</small><h2 id="customerBookingDetailTitle">Booking details</h2></div><button type="button" id="customerBookingDetailClose" class="customer-order-detail-close" aria-label="Close booking details">×</button></header>
+    <div id="customerBookingDetailBody" class="customer-order-detail-body"></div>
+  </section>
+</div>
+<div class="overall-orders-overlay" id="overallOrdersOverlay" hidden>
+  <section class="overall-orders-panel" role="dialog" aria-modal="true" aria-labelledby="overallOrdersTitle">
+    <header class="overall-orders-head">
+      <div><h2 id="overallOrdersTitle">My orders</h2><p>Track your profile orders or orders saved on this device.</p></div>
+      <button class="overall-orders-close" id="overallOrdersClose" type="button" aria-label="Close my orders">×</button>
+    </header>
+    <div class="overall-orders-list" id="overallOrdersList" aria-live="polite"></div>
+    <footer class="overall-orders-footer">
+      <button class="overall-orders-refresh" id="overallOrdersRefresh" type="button">Refresh order status</button>
+    </footer>
+  </section>
+</div>
+<div id="customerOrderDetailOverlay" class="customer-order-detail-overlay" hidden>
+  <section class="customer-order-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="customerOrderDetailTitle">
+    <header class="customer-order-detail-head"><div><small>MY ORDER</small><h2 id="customerOrderDetailTitle">Order details</h2></div><button type="button" id="customerOrderDetailClose" class="customer-order-detail-close" aria-label="Close order details">×</button></header>
+    <div id="customerOrderDetailBody" class="customer-order-detail-body"></div>
+  </section>
+</div>
+<div id="iosInstallOverlay" class="ios-install-overlay" hidden>
+  <section class="ios-install-dialog" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle" aria-describedby="iosInstallSubtitle">
+    <div class="ios-install-head">
+      <div><h2 id="iosInstallTitle">Install StoreNest on iPhone</h2><p id="iosInstallSubtitle">Follow the highlighted buttons in Safari.</p></div>
+      <button class="ios-install-close" type="button" id="iosInstallClose" aria-label="Close installation guide">×</button>
+    </div>
+    <div class="ios-install-steps">
+      <article class="ios-install-step">
+        <h3><span>Step 1</span> Tap the Safari Share icon</h3>
+        <img src="/assets/install-iphone-share.svg" alt="Safari bottom toolbar with the Share icon, a square and upward arrow, highlighted in purple." width="360" height="240">
+        <p>At the bottom of Safari, tap the square with the arrow pointing up.</p>
+      </article>
+      <article class="ios-install-step">
+        <h3><span>Step 2</span> Choose Add to Home Screen</h3>
+        <img src="/assets/install-iphone-home-screen.svg" alt="iPhone Share menu with Add to Home Screen highlighted in purple." width="360" height="240" loading="lazy">
+        <p>Scroll down in the Share menu and tap <strong>Add to Home Screen</strong>.</p>
+      </article>
+      <article class="ios-install-step">
+        <h3><span>Step 3</span> Tap Add</h3>
+        <img src="/assets/install-iphone-confirm.svg" alt="iPhone Add to Home Screen confirmation, with the Add button highlighted at the top-right." width="360" height="240" loading="lazy">
+        <p>Confirm by tapping <strong>Add</strong> in the top-right corner.</p>
+      </article>
+    </div>
+    <div class="ios-install-foot">
+      <p>Using a WhatsApp in-app browser? First open this page in Safari. You can install later at any time.</p>
+      <button class="ios-install-continue" type="button" id="iosInstallContinue">Continue to Explore Stores</button>
+    </div>
+  </section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(()=>{})})}
+let installPrompt=null;const installBtn=document.getElementById("installBtn");const installHint=document.getElementById("installHint");
+const iosInstallOverlay=document.getElementById("iosInstallOverlay");
+const iosInstallDismiss=document.getElementById("iosInstallContinue");
+const iosInstallClose=document.getElementById("iosInstallClose");
+const iosInstallSessionKey="storenest:ios-install-visual-shown:v1";
+const isiOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const isStandalone=window.navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
+let iosInstallReturnFocus=null;
+function showHint(message){if(installHint){installHint.textContent=message;installHint.classList.add("visible")}}
+function openIosInstallGuide(){
+  if(!iosInstallOverlay)return;
+  iosInstallReturnFocus=document.activeElement;
+  iosInstallOverlay.hidden=false;
+  iosInstallClose.focus();
+}
+function dismissIosInstallGuide(){
+  iosInstallOverlay.hidden=true;
+  if(iosInstallReturnFocus&&iosInstallReturnFocus!==document.body)iosInstallReturnFocus.focus();
+  else installBtn.focus();
+}
+iosInstallClose.addEventListener("click",dismissIosInstallGuide);
+iosInstallDismiss.addEventListener("click",dismissIosInstallGuide);
+iosInstallOverlay.addEventListener("click",event=>{if(event.target===iosInstallOverlay)dismissIosInstallGuide()});
+document.addEventListener("keydown",event=>{
+ if(iosInstallOverlay.hidden)return;
+ if(event.key==="Escape"){event.preventDefault();dismissIosInstallGuide()}
+ if(event.key==="Tab"){
+   const interactive=[...iosInstallOverlay.querySelectorAll("button:not([disabled])")];
+   if(event.shiftKey&&document.activeElement===interactive[0]){event.preventDefault();interactive[interactive.length-1].focus()}
+   else if(!event.shiftKey&&document.activeElement===interactive[interactive.length-1]){event.preventDefault();interactive[0].focus()}
+ }
+});
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;installBtn.classList.add("visible")});
+installBtn.addEventListener("click",async()=>{
+ if(isiOS&&!isStandalone){openIosInstallGuide();return}
+ if(!installPrompt){showHint("On Android, open this page in Samsung Internet or Chrome, open the browser menu, then choose Install app or Add to Home screen.");return}
+ const prompt=installPrompt;installPrompt=null;installBtn.classList.remove("visible");await prompt.prompt();const result=await prompt.userChoice;if(result.outcome!=="accepted")showHint("You can install StoreNest later from your browser menu.")
+});
+window.addEventListener("appinstalled",()=>{installBtn.classList.remove("visible");showHint("StoreNest is installed.")});
+if(/Android/i.test(navigator.userAgent)){installBtn.classList.add("visible");installBtn.textContent="Install app"}
+if(isiOS&&!isStandalone){
+ installBtn.classList.add("visible");installBtn.textContent="Install app";
+ // Display once per browsing session, but keep the Install app button available to reopen.
+ let alreadyShown=false;
+ try{alreadyShown=sessionStorage.getItem(iosInstallSessionKey)==="1";sessionStorage.setItem(iosInstallSessionKey,"1")}catch{}
+ if(!alreadyShown)requestAnimationFrame(openIosInstallGuide);
+}
+
 const menuContainer=document.getElementById("menuContainer");
 const menuToggle=document.getElementById("menuToggle");
 const siteMenu=document.getElementById("siteMenu");
@@ -1714,20 +1735,6 @@ setInterval(()=>{
 updateBookingsBadge();
 
 document.getElementById("pageRefreshButton")?.addEventListener("click",()=>window.location.reload());
-
-function restoreMarketplaceCategoryFromUrl(){
- const id=new URLSearchParams(location.search).get("marketCategory");
- if(id&&MARKETPLACE_CATEGORIES.some(row=>row[0]===id)){
-  browseMarketplaceCategory(id,{historyMode:"none"});
- }else{
-  resetMarketplaceBrowse({updateHistory:false});
- }
-}
-window.addEventListener("popstate",restoreMarketplaceCategoryFromUrl);
-const initialMarketplaceCategory=new URLSearchParams(location.search).get("marketCategory");
-if(initialMarketplaceCategory&&MARKETPLACE_CATEGORIES.some(row=>row[0]===initialMarketplaceCategory)){
- browseMarketplaceCategory(initialMarketplaceCategory,{historyMode:"none"});
-}
 
 const GLOBAL_BASKET_STORAGE_KEY="storenest:global-basket:v1";
 function refreshGlobalBasketBadge(){
