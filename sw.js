@@ -1,5 +1,5 @@
 // Increment this cache version whenever an app shell resource changes.
-const CACHE_NAME="storenest-shell-v76";
+const CACHE_NAME="storenest-shell-v77";
 const SHELL=["/","/theme.css","/theme.js","/categories.js","/customer-auth.js","/marketplace-activity.js","/r2-media-display.js","/publisher-referral.js","/chat-launcher.js","/manifest.webmanifest","/icons/icon-192.png","/icons/icon-512.png"];
 
 // These routes serve static app documents. Query parameters configure the page in
