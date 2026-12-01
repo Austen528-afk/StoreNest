@@ -30,6 +30,7 @@ html[data-theme="dark"] body[data-page-kind="marketplace"] .market-no-photo{colo
 html[data-theme="dark"] body[data-page-kind="marketplace"] .search-submit{background:#59c9ab;color:#0f2820}
 
 /* Owner workspace: auth, business switcher, sections, forms, catalog and modal dialogs. */
+#categoryModal{z-index:121}
 html[data-theme="dark"] body[data-page-kind="owner"] :is(.top,.dashboard-head,.store-actions,.store-url-row){border-color:var(--st-border)}
 html[data-theme="dark"] body[data-page-kind="owner"] .logo{color:var(--st-text)}
 html[data-theme="dark"] body[data-page-kind="owner"] .menu-toggle{color:var(--st-text);background:var(--st-panel);border-color:var(--st-border)}
