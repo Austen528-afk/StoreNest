@@ -504,6 +504,7 @@ function renderMarketplaceCategories(){
   const safeLabel=escapeResult(label);
   return '<div class="marketplace-category-entry'+(tagged?' is-pinned':'')+'"><button type="button" class="marketplace-category-button'+(activeMarketplaceCategory===id?' active':'')+'" data-market-category="'+id+'"><span class="category-icon" aria-hidden="true">'+iconMarkup+'</span><strong>'+safeLabel+'</strong></button><button type="button" class="marketplace-category-menu-toggle" data-category-menu-toggle="'+id+'" aria-haspopup="menu" aria-expanded="false" aria-controls="'+menuId+'" aria-label="Category options for '+safeLabel+'" title="Category options">'+MARKETPLACE_MORE_ICON+'</button><div class="marketplace-category-menu" id="'+menuId+'" role="menu" hidden><button type="button" role="menuitemcheckbox" data-tag-category="'+id+'" aria-checked="'+tagged+'" aria-label="'+(tagged?'Remove tag from ':'Tag ')+safeLabel+'" title="'+(tagged?'Remove tag':'Tag category')+'">'+MARKETPLACE_TAG_ICON+'<span>Tag</span></button></div></div>';
  }).join("");
+ observeVisibleCategoryButtons();
 }
 function closeMarketplaceCategoryMenus(){
  categoryGrid.querySelectorAll(".marketplace-category-menu-toggle[aria-expanded=\"true\"]").forEach(toggle=>{
@@ -708,7 +709,7 @@ function readCategorySnapshot(id){
  return snapshot;
 }
 function saveCategorySnapshot(id,rows,items){
- const snapshot={savedAt:Date.now(),rows,items};
+ const snapshot={savedAt:preparedCategoryRows.get(id)?.savedAt||Date.now(),rows,items};
  categoryMemoryCache.set(id,snapshot);
  try{sessionStorage.setItem(CATEGORY_CACHE_PREFIX+id,JSON.stringify(snapshot))}catch{}
  return snapshot;
@@ -725,10 +726,25 @@ async function readPublicCategory(operation,params){
  if(!Array.isArray(data))throw new Error("Invalid category response");
  return data;
 }
+// Keep lightweight public listings separate from item previews so a visible button
+// can prepare its store links without downloading any item data or pictures.
+const preparedCategoryRows=new Map();
+const categoryRowRequests=new Map();
+function loadCategoryRows(id){
+ const prepared=preparedCategoryRows.get(id);
+ if(prepared&&Date.now()-prepared.savedAt<CATEGORY_CACHE_MAX_AGE)return Promise.resolve(prepared.rows);
+ if(categoryRowRequests.has(id))return categoryRowRequests.get(id);
+ const request=readPublicCategory("browse_storenest_category",{category_slug:id}).then(businesses=>{
+  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id})).filter(r=>r.slug);
+  preparedCategoryRows.set(id,{rows,savedAt:Date.now()});
+  return rows;
+ }).finally(()=>categoryRowRequests.delete(id));
+ categoryRowRequests.set(id,request);
+ return request;
+}
 function loadCategorySnapshot(id){
  if(categoryRequests.has(id))return categoryRequests.get(id);
- const rows=readPublicCategory("browse_storenest_category",{category_slug:id}).then(businesses=>
-  businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id})).filter(r=>r.slug));
+ const rows=loadCategoryRows(id);
  const items=readPublicCategory("latest_storenest_category_items",{category_slug:id,max_per_business:5});
  const complete=Promise.all([rows,items]).then(([stores,offerings])=>saveCategorySnapshot(id,stores,offerings));
  const request={rows,complete};
@@ -836,6 +852,40 @@ window.addEventListener("load",()=>{
  if("requestIdleCallback" in window)window.requestIdleCallback(prepare);
  else window.setTimeout(prepare,0);
 },{once:true});
+// Prepare only listings whose buttons are on screen, one background read at a time.
+const visibleCategoryButtons=new Set();
+const attemptedCategoryRows=new Map();
+let categoryVisibilityObserver=null,categoryWarmTimer=0,categoryWarmBusy=false;
+function scheduleVisibleCategory(){
+ clearTimeout(categoryWarmTimer);
+ if(!categoryWarmBusy&&visibleCategoryButtons.size)categoryWarmTimer=setTimeout(prepareVisibleCategory,200);
+}
+async function prepareVisibleCategory(){
+ if(categoryWarmBusy||document.hidden||categorySection.hidden||activeMarketplaceCategory||storeSearchInput.value||!allowOptionalPrefetch())return;
+ const button=[...visibleCategoryButtons].find(button=>{
+  const id=button.dataset.marketCategory;
+  return button.isConnected&&!readCategorySnapshot(id)&&Date.now()-(attemptedCategoryRows.get(id)||0)>CATEGORY_CACHE_MAX_AGE;
+ });
+ if(!button)return;
+ const id=button.dataset.marketCategory;
+ attemptedCategoryRows.set(id,Date.now());
+ categoryWarmBusy=true;
+ try{await loadCategoryRows(id)}catch{}finally{categoryWarmBusy=false;scheduleVisibleCategory()}
+}
+function observeVisibleCategoryButtons(){
+ if(!("IntersectionObserver" in window))return;
+ categoryVisibilityObserver?.disconnect();
+ visibleCategoryButtons.clear();
+ categoryVisibilityObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+   if(entry.isIntersecting)visibleCategoryButtons.add(entry.target);
+   else visibleCategoryButtons.delete(entry.target);
+  }
+  scheduleVisibleCategory();
+ },{threshold:0.25});
+ for(const button of categoryGrid.querySelectorAll("[data-market-category]"))categoryVisibilityObserver.observe(button);
+}
+document.addEventListener("visibilitychange",scheduleVisibleCategory);
 
 resultRoot.addEventListener("click",e=>{
  if(e.target.closest("#backToCategories")){resetMarketplaceBrowse();return}
