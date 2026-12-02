@@ -32,6 +32,11 @@ const idFor=value=>{
  const entry=categories.find(c=>c.id===v||c.label===v);
  return entry?.id||legacy[v]||"";
 };
+function exactLocation(value){
+ return String(value||"").toLowerCase().replace(/\p{L}/u,letter=>letter.toUpperCase());
+}
+window.StoreNestExactLocation=exactLocation;
+window.StoreNestLocationLines=b=>[b.province?.toUpperCase(),exactLocation(b.location)].filter(Boolean);
 window.StoreNestCategories=categories;
 window.StoreNestCategoryId=idFor;
 window.StoreNestCategoryLabel=value=>{

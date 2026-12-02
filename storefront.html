@@ -2729,7 +2729,7 @@ $("main").addEventListener("click",e=>{
 });
 /* One hero renderer used for published storefronts and unsaved owner previews. */
 function storefrontLocationLines(b){
- return [b.province,b.location].filter(Boolean).map(value=>'<span>'+esc(value)+'</span>').join("");
+ return StoreNestLocationLines(b).map(value=>'<span>'+esc(value)+'</span>').join("");
 }
 function renderStorefrontHero(business,cfg,options={}){
  const featuredImage=String(options.featuredImage||"");

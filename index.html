@@ -693,7 +693,7 @@ function formalWorkingHours(b){
  return ranges.join(", ")+": "+schedule.open+" - "+schedule.close;
 }
 function marketplaceLocationLines(b){
- return [b.province,b.location].filter(Boolean).map(value=>'<span>'+escapeResult(value)+'</span>').join("");
+ return StoreNestLocationLines(b).map(value=>'<span>'+escapeResult(value)+'</span>').join("");
 }
 function marketplaceBusinessCard(b,items){
  const esc=escapeResult,params=new URLSearchParams({slug:b.slug});
@@ -866,7 +866,7 @@ async function refreshCategoryLocations(){
  for(const card of resultRoot.querySelectorAll(".result-card[data-business-slug]")){
   const b=bySlug.get(card.dataset.businessSlug),lines=card.querySelector(".market-location");
   if(!b||!lines)continue;
-  const values=[b.province,b.location].filter(Boolean);
+  const values=StoreNestLocationLines(b);
   if(values.length!==lines.children.length||values.some((value,i)=>value!==lines.children[i].textContent)){
    lines.innerHTML=marketplaceLocationLines(b);
   }
