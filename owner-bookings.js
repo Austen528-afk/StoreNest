@@ -7,6 +7,15 @@ let bookingChannel=null,bookingChannelClient=null,bookingChannelBusinessId=null,
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const labels={confirmed:"Confirmed",pending:"Pending",accepted:"Accepted",alternative_proposed:"Awaiting customer response",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",declined:"Declined",completed:"Completed"};
 const money=value=>"R"+Number(value||0).toFixed(2);
+function fixedCatalogueAmount(item){
+ if(!item)return null;
+ if([item.booking_fee,item.booking_fee_min,item.booking_fee_max].some(value=>value!=null&&Number(value)>0))return null;
+ const min=item.price_range_min,max=item.price_range_max;
+ const amount=min==null&&max==null?item.price:min!=null&&max!=null&&Number(min)===Number(max)?min:null;
+ const numeric=Number(amount);
+ return amount!=null&&Number.isFinite(numeric)&&numeric>0&&numeric<10000000000
+  &&Math.abs(numeric*100-Math.round(numeric*100))<0.000001?numeric:null;
+}
 function updateBookingNavigationBadge(){
  const count=requests.filter(row=>["pending","accepted","alternative_proposed","awaiting_payment","confirmed"].includes(row.status)).length;
  document.querySelectorAll('[data-owner-nav-badge="bookings"]').forEach(badge=>{
@@ -73,6 +82,7 @@ function render(){
  for(const r of visibleRows){
   const product=items.find(i=>i.id===r.item_id);
   const itemName=product?.name||"Service package";
+  const fixedPrice=fixedCatalogueAmount(product);
   const pricing=[];
   if(product&&(window.StoreNestCategoryId?.(activeBusiness?.category)==="events-decor"||(localServiceBusiness&&product.item_type==="service"))){
    const min=product.price_range_min,max=product.price_range_max;
@@ -115,7 +125,10 @@ function render(){
    (r.appointment_note?'<div class="booking-request-notes"><small>Business note</small><p>'+esc(r.appointment_note)+'</p></div>':"")+
    (r.notes?'<div class="booking-request-notes"><small>Selections &amp; requirements</small><p>'+esc(r.notes)+'</p></div>':'')+
    (r.appointment_time&&r.payment_method==="pay_at_appointment"&&["confirmed","completed"].includes(r.status)&&!r.payment_received_at?
-    '<form class="owner-order-pin-check" data-appointment-receipt="'+esc(r.id)+'" data-version="'+esc(r.updated_at)+'"><label>Amount received (ZAR)<input type="number" name="amount" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required></label><button type="submit">Confirm payment</button><small role="status"></small></form>':'')+
+    fixedPrice!=null
+     ?'<form class="owner-order-pin-check" data-appointment-receipt="'+esc(r.id)+'" data-version="'+esc(r.updated_at)+'" data-amount="'+fixedPrice.toFixed(2)+'"><div><small>Amount received (ZAR)</small><strong>'+esc(money(fixedPrice))+'</strong></div><button type="submit">Confirm payment</button><small role="status"></small></form>'
+     :'<div class="booking-request-notes"><small>Payment confirmation unavailable</small><p>This service needs one fixed catalogue price before payment can be confirmed. No amount can be entered manually.</p></div>'
+    :'')+
    (actions?'<div class="booking-request-actions">'+actions+'</div>':'');
   list.append(card);
  }
@@ -142,7 +155,7 @@ $("ownerBookingsList").addEventListener("submit",async event=>{
  event.preventDefault();
  const button=form.querySelector("button");
  if(button.disabled)return;
- const amount=form.elements.amount.value;
+ const amount=form.dataset.amount;
  if(!confirm("Confirm that you received "+money(amount)+" for this appointment?"))return;
  button.disabled=true;
  try{
