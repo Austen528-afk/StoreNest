@@ -837,7 +837,7 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
  <section class="overview-panel overview-attention-panel" aria-labelledby="overviewAttentionHeading">
   <div class="overview-panel-heading overview-attention-heading">
    <div class="overview-attention-title"><span aria-hidden="true">♧</span><div><h4 id="overviewAttentionHeading">Needs your attention</h4><p>Important requests and tasks appear here.</p></div></div>
-   <label class="shop-mode-control">Shop Status <select id="shopStatusMode" disabled><option value="closed">CLOSED</option><option value="open">OPEN</option><option value="available_for_bookings" disabled>AVAILABLE FOR BOOKINGS</option><option value="hours">WORKING HOURS</option></select></label>
+   <label class="shop-mode-control">Shop Status <select id="shopStatusMode" disabled><option value="closed">CLOSED</option><option value="open">OPEN</option><option value="available_for_bookings">AVAILABLE FOR BOOKINGS</option><option value="hours">WORKING HOURS</option></select></label>
   </div>
   <div class="overview-attention-empty" id="overviewAttentionEmpty" role="status" aria-live="polite">Checking for outstanding work…</div>
   <div class="overview-attention-list" id="overviewAttentionList"></div>
@@ -1363,7 +1363,7 @@ function readShopSchedule(){
 }
 $("shopStatusMode").addEventListener("change",async event=>{
  const select=event.target,b=currentBusiness,mode=select.value;
- if(!b||shopSaving.has(b.id)||!["open","closed","hours"].includes(mode))return;
+ if(!b||shopSaving.has(b.id)||!["open","closed","available_for_bookings","hours"].includes(mode))return;
  const patch={shop_status_mode:mode};
  if(mode==="hours"&&!b.shop_schedule){
   const schedule=StoreNestShopStatus.savedSchedule(b);

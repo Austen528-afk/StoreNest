@@ -144,6 +144,8 @@ html[data-theme="dark"] body[data-local-services-layout="true"] .item-body p{
 
 .shop-status-badge{display:inline-block;vertical-align:middle;margin-inline-start:.5em;padding:.2em .55em;border:1px solid currentColor;border-radius:1em;font:700 .7rem/1.2 system-ui;letter-spacing:.04em;white-space:nowrap}
 .shop-status-badge[data-status="open"]{background-color:#d1f5dc;color:#14532d}
+.shop-status-badge[data-status="available_for_bookings"]{background-color:#dbeafe;color:#1e3a8a;max-width:100%;box-sizing:border-box;white-space:normal;text-align:center}
+.market-card-hours:has([data-status="available_for_bookings"]){grid-template-columns:minmax(0,1fr)}
 .shop-status-badge[data-status="closed"]{background-color:#fee2e2;color:#7f1d1d}
 .shop-mode-control,.shop-times,.shop-days{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .shop-mode-control{margin-inline-start:auto;font-weight:700}

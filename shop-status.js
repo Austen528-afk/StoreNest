@@ -36,6 +36,7 @@ function isOpen(mode,s,now=new Date()){
 }
 function badge(b){
  if(!b?.shop_status_mode)return "";
+ if(b.shop_status_mode==="available_for_bookings")return '<small class="shop-status-badge" data-status="available_for_bookings">AVAILABLE FOR BOOKINGS</small>';
  const auto=b.shop_status_mode==="hours"&&valid(b.shop_schedule);
  const attr=auto?' data-shop-hours="'+encodeURIComponent(JSON.stringify(b.shop_schedule))+'"':"";
  const status=isOpen(b.shop_status_mode,b.shop_schedule)?"open":"closed";
