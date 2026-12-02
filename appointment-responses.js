@@ -1,7 +1,8 @@
 /* Both sides review the same SAST slot before sending a versioned response. */
 window.StoreNestAppointmentResponse = function(client, request, action, refresh, offerButton){
- const titles={approve:"Approve appointment",offer:"Send back note",decline:"Decline appointment",accept:"Accept alternative",counter:"Suggest another time",cancel:"Cancel appointment"};
- const proposes=action==="offer"||action==="counter";
+ const editing=action==="edit";
+ const titles={edit:"Edit booking",approve:"Approve appointment",offer:"Send back note",decline:"Decline appointment",accept:"Accept alternative",counter:"Suggest another time",cancel:"Cancel appointment"};
+ const proposes=editing||action==="offer"||action==="counter";
  const card=offerButton?.closest(".booking-request-card");
  const existing=card?.querySelector("[data-offer-form]");
  if(existing){
@@ -20,16 +21,18 @@ window.StoreNestAppointmentResponse = function(client, request, action, refresh,
  }
  dialog.innerHTML='<form style="display:grid;gap:'+ (card?'.5rem;max-width:24rem;margin-top:.75rem':'.85rem')+'">'+(card?'':'<h3 id="appointmentResponseTitle"></h3><p data-current></p>')+
   (proposes?'<label>Suggested date <input required type="date" name="date"></label><label>Suggested time (SAST) <input required type="time" name="time"></label>':'')+
+  (editing?'<label>Appointment requirements <textarea name="requirements" maxlength="1500"></textarea></label>':'')+
   (action==="offer"?'<label>Message (optional) <textarea name="note" maxlength="500"></textarea></label>':'')+
   '<p role="alert" hidden></p><div><button type="button">Back</button> <button type="submit"></button></div></form>';
  (card||document.body).append(dialog);
  const form=dialog.querySelector("form"),send=form.querySelector('[type="submit"]'),back=form.querySelector('[type="button"]'),error=form.querySelector('[role="alert"]');
- send.textContent=card?"Send note":titles[action];
+ send.textContent=editing?"Save changes":card?"Send note":titles[action];
  if(!card){
   dialog.querySelector("h3").textContent=titles[action];
   dialog.querySelector("[data-current]").textContent="Current proposal: "+request.date+" at "+request.time.slice(0,5)+" SAST";
  }
  if(proposes){form.elements.date.value=request.date;form.elements.time.value=request.time.slice(0,5)}
+ if(editing)form.elements.requirements.value=request.notes||"";
  function close(){
   if(!card){dialog.close();return}
   const trigger=dialog.closest(".booking-request-card")?.querySelector('[data-appointment-action="offer"]');
@@ -45,7 +48,10 @@ window.StoreNestAppointmentResponse = function(client, request, action, refresh,
   if(action==="offer")params.p_note=form.elements.note.value.trim();
   send.disabled=back.disabled=true;
   try{
-   const {error:failure}=await client.rpc("respond_appointment",params);
+   const result=editing
+    ?await client.rpc("edit_pending_appointment",{p_booking_id:request.id,p_version:request.version,p_date:params.p_date,p_time:params.p_time,p_notes:form.elements.requirements.value})
+    :await client.rpc("respond_appointment",params);
+   const failure=result.error;
    if(failure)throw failure;
    close();await refresh();
   }catch(failure){

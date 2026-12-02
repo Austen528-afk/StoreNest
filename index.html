@@ -1658,6 +1658,10 @@ function customerBookingStatus(row){
  const status=BOOKING_LABELS[row?.status]?row.status:"pending";
  return status==="accepted"?"Accepted · In progress":BOOKING_LABELS[status];
 }
+function canEditCustomerAppointment(row){
+ return Boolean(marketplaceCurrentUserId && row?.customerUserId===marketplaceCurrentUserId &&
+  row.status==="pending" && row.appointmentTime && row.updatedAt);
+}
 function renderCustomerBookingModal(row){
  if(!row)return;
  const ref=String(row.id||"").replace(/-/g,"").slice(0,8).toUpperCase();
@@ -1677,15 +1681,18 @@ function renderCustomerBookingModal(row){
   contactPhone+contactEmail+field("Requested",requested)+
   (row.notes?'<div class="customer-booking-detail-notes"><small>Requirements or special requests</small><p>'+escapeResult(row.notes)+'</p></div>':"")+
   '</div>'+
+  (canEditCustomerAppointment(row)?'<button type="button" data-customer-response="edit">Edit booking</button>':"")+
   (row.status==="alternative_proposed"&&row.appointmentTime?'<div class="booking-response-actions"><button type="button" data-customer-response="accept">Accept alternative</button> <button type="button" data-customer-response="counter">Suggest another time</button> <button type="button" data-customer-response="cancel">Cancel appointment</button></div>':"");
 }
 $("customerBookingDetailBody").addEventListener("click",async event=>{
  const button=event.target.closest("[data-customer-response]");
  const row=customerBookings.find(r=>r.id===activeCustomerBookingId);
- if(!button||row?.status!=="alternative_proposed")return;
+ if(!button||!row)return;
+ const allowed=button.dataset.customerResponse==="edit"?canEditCustomerAppointment(row):row.status==="alternative_proposed";
+ if(!allowed)return;
  try{
   const client=await getSearchClient();
-  window.StoreNestAppointmentResponse(client,{id:row.id,date:row.eventDate,time:row.appointmentTime,version:row.updatedAt,token:row.token},button.dataset.customerResponse,()=>refreshCustomerBookings());
+  window.StoreNestAppointmentResponse(client,{id:row.id,date:row.eventDate,time:row.appointmentTime,version:row.updatedAt,token:row.token,notes:row.notes},button.dataset.customerResponse,()=>refreshCustomerBookings());
  }catch{alert("Could not open the appointment response. Please try again.")}
 });
 function closeCustomerBookingModal(){
