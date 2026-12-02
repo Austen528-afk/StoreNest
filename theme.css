@@ -141,3 +141,13 @@ html[data-theme="dark"] body[data-local-services-layout="true"] .item-body p{
     font-size: 16px !important;
   }
 }
+
+.shop-status-badge{display:inline-block;vertical-align:middle;margin-inline-start:.5em;padding:.2em .55em;border:1px solid currentColor;border-radius:1em;font:700 .7rem/1.2 system-ui;letter-spacing:.04em;white-space:nowrap}
+.shop-mode-control,.shop-times,.shop-days{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.shop-mode-control{margin-inline-start:auto;font-weight:700}
+.overview-attention-heading{flex-wrap:wrap}
+.shop-hours-fields{min-width:0}
+.shop-times label{flex:1 1 9rem;min-width:0}
+.shop-days{margin-top:.65rem}
+.shop-days label{display:inline-flex;align-items:center;gap:.25rem}
+.shop-days input[type=checkbox]{width:auto}

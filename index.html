@@ -431,6 +431,7 @@ html[data-theme="dark"] .marketplace-category-menu [data-tag-category] svg circl
 <script src="/r2-media-display.js"></script>
 <script src="/theme.js"></script>
 <script src="/categories.js"></script>
+<script src="/shop-status.js"></script>
 <script src="/customer-auth.js"></script>
 <script src="/appointment-responses.js"></script>
 <script src="/marketplace-activity.js"></script>
@@ -587,7 +588,7 @@ function marketplaceMediaEntry(value){
  return url?{url,width:Number(source.width)||0,variants}:null;
 }
 
-const STOREFRONT_PRELOAD_CACHE_PREFIX="storenest:public-store:v3:";
+const STOREFRONT_PRELOAD_CACHE_PREFIX="storenest:public-store:v4:";
 const STOREFRONT_PRELOAD_CACHE_MAX_AGE=90*1000;
 const storefrontPreloadRequests=new Map(),storefrontImagePreloads=new Map();
 function allowOptionalPrefetch(){
@@ -634,7 +635,7 @@ function prefetchStorefrontSnapshot(slug){
  const request=(async()=>{
   const client=await getSearchClient();
   const {data:storefront,error:storefrontError}=await client.from("businesses")
-   .select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)")
+   .select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)")
    .eq("slug",slug).eq("is_published",true).maybeSingle();
   if(storefrontError)throw storefrontError;
   if(!storefront){
@@ -680,7 +681,7 @@ function marketplaceBusinessCard(b,items){
  if(b.section_id)params.set("category",b.section_id);
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
- const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span><span class="result-arrow">→</span></a>';
+ const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+StoreNestShopStatus.badge(b)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span><span class="result-arrow">→</span></a>';
  return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
 }
 function marketplaceItemStrip(b,items){
@@ -705,7 +706,7 @@ function marketplaceItemStrip(b,items){
  }).join("")+'</div>';
 }
 
-const CATEGORY_CACHE_PREFIX="storenest:market-category:v2:";
+const CATEGORY_CACHE_PREFIX="storenest:market-category:v3:";
 const CATEGORY_CACHE_MAX_AGE=90*1000;
 const categoryMemoryCache=new Map();
 const categoryRequests=new Map();
@@ -743,8 +744,8 @@ function loadCategoryRows(id){
  const prepared=preparedCategoryRows.get(id);
  if(prepared&&Date.now()-prepared.savedAt<CATEGORY_CACHE_MAX_AGE)return Promise.resolve(prepared.rows);
  if(categoryRowRequests.has(id))return categoryRowRequests.get(id);
- const request=readPublicCategory("browse_storenest_category",{category_slug:id}).then(businesses=>{
-  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id})).filter(r=>r.slug);
+ const request=readPublicCategory("browse_storenest_category",{category_slug:id,include_shop_status:true}).then(businesses=>{
+  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id,shop_status_mode:r.shop_status_mode,shop_schedule:r.shop_schedule})).filter(r=>r.slug);
   preparedCategoryRows.set(id,{rows,savedAt:Date.now()});
   return rows;
  }).finally(()=>categoryRowRequests.delete(id));
