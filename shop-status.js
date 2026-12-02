@@ -38,12 +38,13 @@ function badge(b){
  if(!b?.shop_status_mode)return "";
  const auto=b.shop_status_mode==="hours"&&valid(b.shop_schedule);
  const attr=auto?' data-shop-hours="'+encodeURIComponent(JSON.stringify(b.shop_schedule))+'"':"";
- return '<small class="shop-status-badge"'+attr+'>'+(isOpen(b.shop_status_mode,b.shop_schedule)?"OPEN":"CLOSED")+'</small>';
+ const status=isOpen(b.shop_status_mode,b.shop_schedule)?"open":"closed";
+ return '<small class="shop-status-badge" data-status="'+status+'"'+attr+'>'+status.toUpperCase()+'</small>';
 }
 function refresh(){
  for(const el of document.querySelectorAll("[data-shop-hours]")){
   const label=isOpen("hours",JSON.parse(decodeURIComponent(el.dataset.shopHours)))?"OPEN":"CLOSED";
-  if(el.textContent!==label)el.textContent=label;
+  if(el.textContent!==label){el.textContent=label;el.dataset.status=label.toLowerCase()}
  }
 }
 if(root.document){
