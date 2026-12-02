@@ -42,7 +42,6 @@ function render(){
  updateBookingNavigationBadge();
  const list=$("ownerBookingsList"),empty=$("ownerBookingsEmpty"),summary=$("ownerBookingsSummary");
  const heading=$("ownerBookingsHeading"),description=$("ownerBookingsDescription"),historyButton=$("ownerBookingsHistory");
- const openOffers=new Map([...list.querySelectorAll("[data-offer-form]")].map(form=>[form.dataset.offerForm,form]));
  list.replaceChildren();
  const historyRows=requests.filter(r=>["completed","declined","cancelled"].includes(r.status));
  const activeRows=requests.filter(r=>!["completed","declined","cancelled"].includes(r.status));
@@ -93,10 +92,11 @@ function render(){
   const contact=[];
   if(r.contact_phone){const tel=r.contact_phone.replace(/[^\d+]/g,"");contact.push('<a href="tel:'+esc(tel)+'">'+esc(r.contact_phone)+'</a>')}
   if(r.contact_email)contact.push('<a href="mailto:'+encodeURIComponent(r.contact_email)+'">'+esc(r.contact_email)+'</a>');
+  const noteButton=r.status==="pending"&&r.customer_user_id?'<button type="button" data-booking-chat="'+esc(r.id)+'">Send back note</button>':"";
   const actions=r.appointment_time&&r.status==="pending"
-   ? [["approve","Approve"],["offer","Send back note"],["decline","Decline"]].map(([action,label])=>'<button type="button" data-appointment-action="'+action+'" data-booking-id="'+esc(r.id)+'">'+label+'</button>').join("")
+   ? '<button type="button" data-appointment-action="approve" data-booking-id="'+esc(r.id)+'">Approve</button>'+noteButton+'<button type="button" data-appointment-action="decline" data-booking-id="'+esc(r.id)+'">Decline</button>'
    :r.status==="pending"?
-    '<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="accepted">Accept request</button><button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="declined">Decline</button>':
+    '<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="accepted">Accept request</button>'+noteButton+'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="declined">Decline</button>':
     r.status==="accepted"?'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="completed">Mark service complete</button>':'';
   card.innerHTML=
    '<div class="booking-request-top"><div><div class="booking-request-title">'+esc(itemName)+'</div><div class="booking-request-meta">Requested by '+esc(r.customer_name)+' · '+esc(submitted)+'</div></div><span class="booking-request-status '+esc(r.status)+'">'+esc(status)+'</span></div>'+
@@ -111,13 +111,6 @@ function render(){
    (r.appointment_note?'<div class="booking-request-notes"><small>Business note</small><p>'+esc(r.appointment_note)+'</p></div>':"")+
    (r.notes?'<div class="booking-request-notes"><small>Selections &amp; requirements</small><p>'+esc(r.notes)+'</p></div>':'')+
    (actions?'<div class="booking-request-actions">'+actions+'</div>':'');
-  const offerButton=card.querySelector('[data-appointment-action="offer"]');
-  if(offerButton){
-   const draft=openOffers.get(r.id);
-   const expanded=Boolean(draft&&draft.dataset.version===r.updated_at);
-   offerButton.setAttribute("aria-expanded",String(expanded));
-   if(expanded)card.append(draft);
-  }
   list.append(card);
  }
 }
@@ -138,10 +131,19 @@ async function refresh(client,business,products){
 window.addEventListener("pagehide",resetRealtime);
 $("ownerBookingsHistory").addEventListener("click",()=>{ownerBookingsHistoryMode=!ownerBookingsHistoryMode;render()});
 $("ownerBookingsList").addEventListener("click",async e=>{
+ const note=e.target.closest("[data-booking-chat]");
+ if(note){
+  const row=requests.find(r=>r.id===note.dataset.bookingChat);
+  if(!row?.customer_user_id||!activeBusiness)return;
+  window.StoreNestPendingBookingChat={customerId:row.customer_user_id,businessId:activeBusiness.id,customerName:row.customer_name};
+  const messages=document.querySelector('.side-link[data-section="messages"]');
+  if(messages)messages.click();
+  return;
+ }
  const appointment=e.target.closest("[data-appointment-action]");
  if(appointment){
   const row=requests.find(r=>r.id===appointment.dataset.bookingId);
-  if(row&&activeClient)window.StoreNestAppointmentResponse(activeClient,{id:row.id,date:row.event_date,time:row.appointment_time,version:row.updated_at},appointment.dataset.appointmentAction,()=>refresh(activeClient,activeBusiness,items),appointment.dataset.appointmentAction==="offer"?appointment:null);
+  if(row&&activeClient)window.StoreNestAppointmentResponse(activeClient,{id:row.id,date:row.event_date,time:row.appointment_time,version:row.updated_at},appointment.dataset.appointmentAction,()=>refresh(activeClient,activeBusiness,items),null);
   return;
  }
  const button=e.target.closest("[data-booking-id][data-booking-status]");
