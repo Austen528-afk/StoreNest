@@ -1538,7 +1538,22 @@
       attachOwnerClient(event.detail && event.detail.client || window.StoreNestBusinessClient).catch(function () {});
     });
     window.addEventListener("storenest:owner-messages-open", function () {
-      openOwnerInbox().catch(function (error) { textError(owner, error.message); });
+      openOwnerInbox().then(function () {
+        const target = window.StoreNestPendingBookingChat;
+        if (!target) return;
+        delete window.StoreNestPendingBookingChat;
+        if (!owner.user || String(owner.businessId) !== String(target.businessId)) return;
+        const existing = owner.rows.find(function (row) {
+          return row.partner_role === "customer" && row.partner_user_id === target.customerId
+            && String(row.business_id) === String(target.businessId);
+        });
+        openThread(owner, "owner", existing
+          ? { conversation: existing, business: owner.business }
+          : { conversation: null, business: owner.business, target: {
+              userId: target.customerId, role: "customer", displayName: target.customerName || "Customer",
+              myRole: "business_owner", myBusinessId: owner.businessId
+            } });
+      }).catch(function (error) { textError(owner, error.message); });
     });
     window.addEventListener("storenest:owner-business-ready", function (event) {
       const businessId = event.detail && event.detail.businessId || currentOwnerBusinessId();
