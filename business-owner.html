@@ -1769,9 +1769,8 @@ function isCateringDecorStore(){return window.StoreNestCategoryId?.(currentBusin
 function defaultSectionItemType(){return isCateringDecorStore()||isLocalServicesStore()?"appointment":"product"}
 function syncSectionItemType(){
  const section=businessCategories.find(row=>row.id===$("itemCategory").value);
- const saved=businessItems.find(row=>row.id===$("itemId").value);
  $("uncategorizedOptions").hidden=Boolean(section);
- const type=section ? (saved?.item_type||(section.section_item_type==="product"?"product":"service")) : $("uncategorizedType").value;
+ const type=section ? (section.section_item_type==="product"?"product":"service") : $("uncategorizedType").value;
  if($("itemType").value!==type){
   $("itemType").value=type;
   $("itemType").dispatchEvent(new Event("change"));
