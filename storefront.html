@@ -3274,11 +3274,13 @@ function watchShopStatus(root,client,businessId){
   if(document.hidden||pending||activePublicBusiness?.id!==businessId)return;
   pending=true;
   try{
-   const {data}=await client.from("businesses").select("shop_status_mode").eq("id",businessId).eq("is_published",true).maybeSingle();
-   if(activePublicBusiness?.id!==businessId||!["open","closed"].includes(data?.shop_status_mode))return;
-   activePublicBusiness.shop_status_mode=data.shop_status_mode;
+   const {data}=await client.from("businesses").select("shop_status_mode,shop_schedule").eq("id",businessId).eq("is_published",true).maybeSingle();
+   if(activePublicBusiness?.id!==businessId||!data)return;
+   if(activePublicBusiness.shop_status_mode===data.shop_status_mode&&
+      JSON.stringify(activePublicBusiness.shop_schedule)===JSON.stringify(data.shop_schedule))return;
+   Object.assign(activePublicBusiness,data);
    const badge=root.querySelector(".store-identity .shop-status-badge");
-   if(badge)badge.textContent=data.shop_status_mode.toUpperCase();
+   if(badge)badge.outerHTML=StoreNestShopStatus.badge(activePublicBusiness);
   }finally{pending=false}
  }
  function check(){refresh().catch(()=>{});}
