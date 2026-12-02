@@ -532,6 +532,8 @@ body[data-local-services-layout="true"] .art{background:#dce9e1}
 body[data-local-services-layout="true"] .item-body p{color:#627e70}
 body[data-local-services-layout="true"] .gallery-stage{background:#edf4f0}
 body[data-local-services-layout="true"] .service-action-row{width:100%;min-width:0}
+/* Catalogue cards open the service details; booking and messaging actions live in the dialog. */
+#catalog .service-action-row{display:none!important}
 @media(max-width:600px){
    body[data-local-services-layout="true"] .service-action-row :is(.add,.service-message){
     width:100%;min-width:0;max-width:100%;white-space:normal;text-align:center;
