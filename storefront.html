@@ -3268,6 +3268,24 @@ async function loadOwnerCataloguePreview(root,slug){
   root.querySelectorAll("button:not([data-category-tab]),input,select,textarea").forEach(el=>{el.disabled=true;});
  }catch(error){root.textContent=error.message||"Owner preview could not load.";}
 }
+function watchShopStatus(root,client,businessId){
+ let pending=false;
+ async function refresh(){
+  if(document.hidden||pending||activePublicBusiness?.id!==businessId)return;
+  pending=true;
+  try{
+   const {data}=await client.from("businesses").select("shop_status_mode").eq("id",businessId).eq("is_published",true).maybeSingle();
+   if(activePublicBusiness?.id!==businessId||!["open","closed"].includes(data?.shop_status_mode))return;
+   activePublicBusiness.shop_status_mode=data.shop_status_mode;
+   const badge=root.querySelector(".store-identity .shop-status-badge");
+   if(badge)badge.textContent=data.shop_status_mode.toUpperCase();
+  }finally{pending=false}
+ }
+ function check(){refresh().catch(()=>{});}
+ window.setInterval(check,15000);
+ document.addEventListener("visibilitychange",check);
+ window.addEventListener("pageshow",check);
+}
 async function load(){
  const search=new URLSearchParams(location.search);
  let embedded=false;
@@ -3319,6 +3337,7 @@ async function load(){
    if(!cached||JSON.stringify(cached.business)!==JSON.stringify(business)||JSON.stringify(cached.items)!==JSON.stringify(items)||JSON.stringify(cached.sections)!==JSON.stringify(sections)){
      renderPublishedStorefront(root,client,business,items,sections);
    }
+   watchShopStatus(root,client,business.id);
    if(basketEditCartKey)openBasketItemEditorFromUrl();
  }catch(error){
    if(!renderedCache)root.innerHTML='<div class="notice">We couldn’t load this storefront right now. Please try again later.</div>';

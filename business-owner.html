@@ -1351,13 +1351,8 @@ function readShopSchedule(){
 }
 $("shopStatusMode").addEventListener("change",async event=>{
  const select=event.target,b=currentBusiness,mode=select.value;
- if(!b||shopSaving.has(b.id))return;
+ if(!b||shopSaving.has(b.id)||!["open","closed"].includes(mode))return;
  const patch={shop_status_mode:mode};
- if(mode==="hours"&&!b.shop_schedule){
-  const schedule=StoreNestShopStatus.savedSchedule(b);
-  if(!schedule){select.value=b.shop_status_mode||"open";setDashboardSection("settings");$("shopOpening").focus();showToast("Save your working hours in Business Settings, then choose WORKING HOURS.");return}
-  patch.shop_schedule=schedule;
- }
  shopSaving.add(b.id);select.disabled=true;
  try{
   const client=await loadAuth();

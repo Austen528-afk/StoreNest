@@ -35,21 +35,8 @@ function isOpen(mode,s,now=new Date()){
  return (s.days.includes(day)&&local>=s.open)||(s.days.includes((day+6)%7)&&local<s.close);
 }
 function badge(b){
- if(!b?.shop_status_mode)return "";
- const auto=b.shop_status_mode==="hours"&&valid(b.shop_schedule);
- const attr=auto?' data-shop-hours="'+encodeURIComponent(JSON.stringify(b.shop_schedule))+'"':"";
- return '<small class="shop-status-badge"'+attr+'>'+(isOpen(b.shop_status_mode,b.shop_schedule)?"OPEN":"CLOSED")+'</small>';
-}
-function refresh(){
- for(const el of document.querySelectorAll("[data-shop-hours]")){
-  const label=isOpen("hours",JSON.parse(decodeURIComponent(el.dataset.shopHours)))?"OPEN":"CLOSED";
-  if(el.textContent!==label)el.textContent=label;
- }
-}
-if(root.document){
- const tick=()=>{refresh();setTimeout(tick,60000-Date.now()%60000)};
- setTimeout(tick,60000-Date.now()%60000);
- document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+ if(!["open","closed"].includes(b?.shop_status_mode))return "";
+ return '<small class="shop-status-badge">'+b.shop_status_mode.toUpperCase()+'</small>';
 }
 const api={days,zone,valid,savedSchedule,isOpen,badge};
 root.StoreNestShopStatus=api;
