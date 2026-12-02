@@ -5,10 +5,10 @@ const $=id=>document.getElementById(id);
 let activeClient=null,activeBusiness=null,items=[],requests=[];
 let bookingChannel=null,bookingChannelClient=null,bookingChannelBusinessId=null,refreshSequence=0,ownerBookingsHistoryMode=false;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const labels={pending:"Pending",accepted:"Accepted",alternative_proposed:"Awaiting customer response",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",declined:"Declined",completed:"Completed"};
+const labels={confirmed:"Confirmed",pending:"Pending",accepted:"Accepted",alternative_proposed:"Awaiting customer response",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",declined:"Declined",completed:"Completed"};
 const money=value=>"R"+Number(value||0).toFixed(2);
 function updateBookingNavigationBadge(){
- const count=requests.filter(row=>["pending","accepted","alternative_proposed","awaiting_payment"].includes(row.status)).length;
+ const count=requests.filter(row=>["pending","accepted","alternative_proposed","awaiting_payment","confirmed"].includes(row.status)).length;
  document.querySelectorAll('[data-owner-nav-badge="bookings"]').forEach(badge=>{
   badge.textContent=count>99?"99+":String(count);badge.hidden=count===0;
  });
@@ -101,10 +101,11 @@ function render(){
   card.innerHTML=
    '<div class="booking-request-top"><div><div class="booking-request-title">'+esc(itemName)+'</div><div class="booking-request-meta">Requested by '+esc(r.customer_name)+' · '+esc(submitted)+'</div></div><span class="booking-request-status '+esc(r.status)+'">'+esc(status)+'</span></div>'+
    '<div class="booking-request-details">'+
-   '<div><small>'+(r.appointment_time?(r.status==="awaiting_payment"?"Agreed appointment":"Preferred appointment"):localServiceBusiness?"Preferred date":"Event date")+'</small><strong>'+esc(r.event_date)+(r.appointment_time?" at "+esc(r.appointment_time.slice(0,5))+" SAST":"")+'</strong></div>'+
+   '<div><small>'+(r.appointment_time?(["awaiting_payment","confirmed"].includes(r.status)?"Agreed appointment":"Preferred appointment"):localServiceBusiness?"Preferred date":"Event date")+'</small><strong>'+esc(r.event_date)+(r.appointment_time?" at "+esc(r.appointment_time.slice(0,5))+" SAST":"")+'</strong></div>'+
    '<div><small>'+(r.appointment_time?"Appointment location":localServiceBusiness?"Service location":"Venue / location")+'</small><strong>'+esc(r.event_location)+'</strong></div>'+
    '<div><small>Customer</small><strong>'+esc(r.customer_name)+'</strong></div>'+
    '<div><small>Contact</small><strong>'+contact.join(" · ")+'</strong></div>'+
+   (r.payment_method==="pay_at_appointment"?'<div><small>Payment method</small><strong>Pay at appointment</strong></div>':'')+
    (pricing.length?'<div><small>Booking pricing</small><strong>'+esc(pricing.join(" · "))+'</strong></div>':'')+
    (r.guest_count?'<div><small>'+(localServiceBusiness?"Quantity":"Estimated guests")+'</small><strong>'+esc(r.guest_count)+'</strong></div>':'')+
    '</div>'+

@@ -376,6 +376,14 @@ html[data-theme="dark"] .overall-orders-refresh{background:#233a30;color:#b1ecd2
 .overall-order-hint span:last-child{font-size:18px}
 .overall-order-item-price-wrap{display:grid;justify-items:end;gap:4px}
 .overall-order-item-unit{font-size:10px;color:#74817b;white-space:nowrap}
+.checkout-payments{display:grid;gap:8px;margin:0;padding:0;border:0}
+.checkout-payments legend{font-size:14px;font-weight:800;margin-bottom:8px}
+.checkout-payment-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #dfe7e2;border-radius:11px;padding:12px;cursor:pointer}
+.checkout-payment-option:has(input:checked){border-color:#36ad8b;background:#effaf5}
+.checkout-payment-option input{margin:3px 0 0;accent-color:#30a987}
+.checkout-payment-option span{display:grid;gap:3px}
+.checkout-payment-option strong{font-size:13px}
+.checkout-payment-option small{font-size:11px;color:#6b776f;line-height:1.4}
 .customer-booking-detail-fields{display:grid;gap:10px}
 .customer-booking-detail-fields>div{display:grid;gap:3px;padding:10px 11px;border-radius:9px;background:#f5f9f6}
 .customer-booking-detail-fields small{font-size:10px;color:#74817b}
@@ -1619,7 +1627,7 @@ const overallBookingsClose=document.getElementById("overallBookingsClose");
 const overallBookingsList=document.getElementById("overallBookingsList");
 const overallBookingsRefresh=document.getElementById("overallBookingsRefresh");
 const BOOKING_STORAGE_PREFIX="storenest_booking_tracking:";
-const BOOKING_LABELS={alternative_proposed:"Review alternative",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",pending:"Awaiting response",accepted:"Accepted · In progress",declined:"Declined",completed:"Completed"};
+const BOOKING_LABELS={confirmed:"Confirmed",alternative_proposed:"Review alternative",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",pending:"Awaiting response",accepted:"Accepted · In progress",declined:"Declined",completed:"Completed"};
 let customerBookings=[],bookingLoadVersion=0,customerBookingsServerActiveCount=null;
 let customerBookingsRealtimeChannel=null,customerBookingsRealtimeClient=null,customerBookingsRealtimeUserId="",customerBookingsRealtimeTimer=null;
 function stopCustomerBookingsRealtime(){
@@ -1648,7 +1656,7 @@ function savedBookingsFor(userId){
 }
 function updateBookingsBadge(rows=customerBookings){
  const count=marketplaceIdentityReady&&marketplaceCurrentUserId&&Number.isFinite(customerBookingsServerActiveCount)
-  ?customerBookingsServerActiveCount:rows.filter(x=>["pending","accepted","alternative_proposed","awaiting_payment"].includes(x.status)).length;
+  ?customerBookingsServerActiveCount:rows.filter(x=>["pending","accepted","alternative_proposed","awaiting_payment","confirmed"].includes(x.status)).length;
  overallBookingsBadge.hidden=!count;overallBookingsBadge.textContent=count>9?"9+":String(count);
  const label=count?"My bookings, "+count+" active request"+(count===1?"":"s"):"My bookings";
  overallBookingsButton.setAttribute("aria-label",label);overallBookingsButton.title=label;
@@ -1676,14 +1684,32 @@ function renderCustomerBookingModal(row){
   '<div class="customer-order-detail-status"><span>'+escapeResult(customerBookingStatus(row))+'</span><span>'+escapeResult(row.businessName||"Business")+'</span></div>'+
   '<div class="customer-booking-detail-fields">'+
   field("Booking reference","#"+ref)+field("Service",row.itemName||"Service booking")+
-  field(row.appointmentTime?(row.status==="awaiting_payment"?"Agreed appointment (SAST)":"Proposed appointment (SAST)"):"Event date",row.appointmentTime?row.eventDate+" at "+row.appointmentTime.slice(0,5):row.eventDate)+field("Business note",row.appointmentNote)+field("Venue / location",row.eventLocation)+
+  field(row.appointmentTime?(["awaiting_payment","confirmed"].includes(row.status)?"Agreed appointment (SAST)":"Proposed appointment (SAST)"):"Event date",row.appointmentTime?row.eventDate+" at "+row.appointmentTime.slice(0,5):row.eventDate)+field("Business note",row.appointmentNote)+field("Venue / location",row.eventLocation)+
   field("Estimated guests",row.guestCount)+field("Requested by",row.customerName)+
   contactPhone+contactEmail+field("Requested",requested)+
+  (row.status==="confirmed"?field("Payment method","Pay at appointment"):"")+
   (row.notes?'<div class="customer-booking-detail-notes"><small>Requirements or special requests</small><p>'+escapeResult(row.notes)+'</p></div>':"")+
   '</div>'+
+  (row.appointmentTime&&row.status==="awaiting_payment"&&row.updatedAt?
+   '<fieldset class="checkout-payments"><legend>Payment method</legend>'+
+   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" value="pay_at_appointment"><span><strong>Pay at appointment</strong><small>Confirm now and pay at your appointment.</small></span></label>'+
+   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" disabled><span><strong>Pay with card</strong><small>Currently unavailable.</small></span></label></fieldset>':"")+
   (canEditCustomerBooking(row)?'<button type="button" data-customer-response="edit">Edit booking</button>':"")+
   (row.status==="alternative_proposed"&&row.appointmentTime?'<div class="booking-response-actions"><button type="button" data-customer-response="accept">Accept alternative</button> <button type="button" data-customer-response="counter">Suggest another time</button> <button type="button" data-customer-response="cancel">Cancel appointment</button></div>':"");
 }
+$("customerBookingDetailBody").addEventListener("change",async event=>{
+ const choice=event.target;
+ if(!choice.matches('input[name="appointment_payment"][value="pay_at_appointment"]')||!choice.checked)return;
+ const row=customerBookings.find(entry=>entry.id===activeCustomerBookingId);
+ if(!row?.appointmentTime||row.status!=="awaiting_payment")return;
+ choice.disabled=true;
+ try{
+  const client=await getSearchClient();
+  const {error}=await client.rpc("confirm_pay_at_appointment",{p_booking_id:row.id,p_version:row.updatedAt,p_token:row.token||null});
+  if(error)throw error;
+ }catch(error){alert(error.message||"Could not confirm this appointment. Please try again.")}
+ finally{choice.checked=false;choice.disabled=false;await refreshCustomerBookings()}
+});
 $("customerBookingDetailBody").addEventListener("click",async event=>{
  const button=event.target.closest("[data-customer-response]");
  const row=customerBookings.find(r=>r.id===activeCustomerBookingId);
@@ -1728,7 +1754,7 @@ $("customerBookingDetailOverlay").addEventListener("keydown",event=>{
 function bookingCard(row){
  const status=BOOKING_LABELS[row.status]?row.status:"pending",label=customerBookingStatus(row);
  const cls=status==="completed"?" is-finished":status==="declined"?" is-declined":"";
- const message={alternative_proposed:"The business suggested another time. Open the request to respond.",awaiting_payment:"You and the business have agreed on the appointment time.",cancelled:"You cancelled this appointment request.",pending:"Your booking request is waiting for the business to respond.",
+ const message={confirmed:"Your appointment is confirmed. Pay at your appointment.",alternative_proposed:"The business suggested another time. Open the request to respond.",awaiting_payment:"You and the business have agreed on the appointment time.",cancelled:"You cancelled this appointment request.",pending:"Your booking request is waiting for the business to respond.",
  accepted:"Your request was accepted. The service is still in progress.",
  completed:"The business marked this service complete.",
  declined:"The business declined this booking request."}[status];
@@ -1783,7 +1809,7 @@ async function refreshCustomerBookings(showBusy=false){
      .select("id,business_id,item_id,customer_user_id,customer_name,contact_phone,contact_email,event_date,appointment_time,appointment_note,event_location,guest_count,notes,tracking_token,status,created_at,updated_at")
      .eq("customer_user_id",userId).order("created_at",{ascending:false}).limit(50),
     client.from("service_booking_requests").select("id",{count:"exact",head:true})
-     .eq("customer_user_id",userId).in("status",["pending","accepted","alternative_proposed","awaiting_payment"])
+     .eq("customer_user_id",userId).in("status",["pending","accepted","alternative_proposed","awaiting_payment","confirmed"])
    ]);
    const {data,error}=bookingsResult;
    if(error)throw error;
