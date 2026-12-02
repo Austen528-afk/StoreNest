@@ -210,7 +210,8 @@ html[data-theme="dark"] body[data-page-kind="marketplace"] .site-menu .menu-acti
 /* Marketplace business: a single shared border around the business and its latest offerings. */
 .market-business{margin:0 0 20px;min-width:0;overflow:hidden;background:#fff;border:1px solid #dae6df;border-radius:16px;box-shadow:0 2px 14px #1a342309}
 .market-business .result-card{margin:0;padding:15px 17px;background:transparent;border:0;border-radius:0;box-shadow:none}
-.market-business .result-card>.shop-status-badge{align-self:flex-start;flex:none;margin-inline-start:0}
+.market-card-hours{align-self:flex-start;display:grid;justify-items:end;gap:2px;max-width:48%;text-align:right;overflow-wrap:anywhere;font-size:11px}
+.market-card-hours .shop-status-badge{margin-inline-start:0}
 .market-business .result-card:hover{background:#f5faf7;border:0}
 .market-business:has(.market-items) .result-card{border-bottom:1px solid #ebf0ed}
 .market-latest-title{font-size:11px;font-weight:800;color:#708479;margin:14px 16px 10px}
@@ -677,12 +678,25 @@ const categoryThumbnails=new Map([
  ["https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/64707140-e73e-4a3d-88b1-14dd84ac522a/069285a7-3198-431e-b459-9507be573a8d/f5941d4c-2f50-4b83-b214-13388f6d0bf0.png","/assets/category-thumbnails/f5941d4c-2f50-4b83-b214-13388f6d0bf0.webp"],
  ["https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/64707140-e73e-4a3d-88b1-14dd84ac522a/069285a7-3198-431e-b459-9507be573a8d/37a5d9aa-2771-48b7-af4e-c8f7aec666f2.png","/assets/category-thumbnails/37a5d9aa-2771-48b7-af4e-c8f7aec666f2.webp"]
 ]);
+function formalWorkingHours(b){
+ const schedule=StoreNestShopStatus.savedSchedule({shop_schedule:b.shop_schedule,operating_hours:{summary:b.hours_summary}});
+ if(!schedule)return b.hours_summary?.trim()||"No specified working hours";
+ const ranges=[];
+ const week=[1,2,3,4,5,6,0],names=StoreNestShopStatus.days;
+ for(let i=0;i<week.length;i++){
+  if(!schedule.days.includes(week[i]))continue;
+  const first=i;
+  while(i+1<week.length&&schedule.days.includes(week[i+1]))i++;
+  ranges.push(first===i?names[week[i]]:names[week[first]]+" - "+names[week[i]]);
+ }
+ return ranges.join(", ")+": "+schedule.open+" - "+schedule.close;
+}
 function marketplaceBusinessCard(b,items){
  const esc=escapeResult,params=new URLSearchParams({slug:b.slug});
  if(b.section_id)params.set("category",b.section_id);
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
- const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong>'+(b.location?'<span>'+esc(b.location)+'</span>':'')+'</span>'+StoreNestShopStatus.badge(b)+'</a>';
+ const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong>'+(b.location?'<span>'+esc(b.location)+'</span>':'')+'</span><span class="market-card-hours">'+StoreNestShopStatus.badge(b)+'<strong>Formal Working hours:</strong><span>'+esc(formalWorkingHours(b))+'</span></span></a>';
  return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
 }
 function marketplaceItemStrip(b,items){
@@ -707,7 +721,7 @@ function marketplaceItemStrip(b,items){
  }).join("")+'</div>';
 }
 
-const CATEGORY_CACHE_PREFIX="storenest:market-category:v3:";
+const CATEGORY_CACHE_PREFIX="storenest:market-category:v4:";
 const CATEGORY_CACHE_MAX_AGE=90*1000;
 const categoryMemoryCache=new Map();
 const categoryRequests=new Map();
@@ -746,7 +760,7 @@ function loadCategoryRows(id){
  if(prepared&&Date.now()-prepared.savedAt<CATEGORY_CACHE_MAX_AGE)return Promise.resolve(prepared.rows);
  if(categoryRowRequests.has(id))return categoryRowRequests.get(id);
  const request=readPublicCategory("browse_storenest_category",{category_slug:id,include_shop_status:true}).then(businesses=>{
-  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id,shop_status_mode:r.shop_status_mode,shop_schedule:r.shop_schedule})).filter(r=>r.slug);
+  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id,shop_status_mode:r.shop_status_mode,shop_schedule:r.shop_schedule,hours_summary:r.hours_summary})).filter(r=>r.slug);
   preparedCategoryRows.set(id,{rows,savedAt:Date.now()});
   return rows;
  }).finally(()=>categoryRowRequests.delete(id));
