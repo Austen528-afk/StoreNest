@@ -97,6 +97,7 @@ function render(){
    ? '<button type="button" data-appointment-action="approve" data-booking-id="'+esc(r.id)+'">Approve</button>'+noteButton+'<button type="button" data-appointment-action="decline" data-booking-id="'+esc(r.id)+'">Decline</button>'
    :r.status==="pending"?
     '<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="accepted">Accept request</button>'+noteButton+'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="declined">Decline</button>':
+    r.status==="confirmed"&&r.appointment_time?'<form data-verify-appointment="'+esc(r.id)+'" class="owner-order-pin-check"><label>Customer appointment PIN<input name="pin" type="text" inputmode="numeric" required pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 digits"></label><button type="submit">Verify PIN &amp; Complete</button><small role="status"></small></form>':
     r.status==="accepted"?'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="completed">Mark service complete</button>':'';
   card.innerHTML=
    '<div class="booking-request-top"><div><div class="booking-request-title">'+esc(itemName)+'</div><div class="booking-request-meta">Requested by '+esc(r.customer_name)+' · '+esc(submitted)+'</div></div><span class="booking-request-status '+esc(r.status)+'">'+esc(status)+'</span></div>'+
@@ -131,6 +132,22 @@ async function refresh(client,business,products){
 }
 window.addEventListener("pagehide",resetRealtime);
 $("ownerBookingsHistory").addEventListener("click",()=>{ownerBookingsHistoryMode=!ownerBookingsHistoryMode;render()});
+$("ownerBookingsList").addEventListener("submit",async event=>{
+ const form=event.target.closest("[data-verify-appointment]");
+ if(!form)return;
+ event.preventDefault();
+ const button=form.querySelector("button"),message=form.querySelector('[role="status"]');
+ if(button.disabled)return;
+ const pin=form.elements.pin.value;
+ button.disabled=true;form.elements.pin.value="";
+ try{
+  const {data,error}=await activeClient.rpc("verify_appointment_pin",{p_id:form.dataset.verifyAppointment,p_pin:pin});
+  if(error)throw error;
+  if(data==="completed"){await refresh(activeClient,activeBusiness,items);return}
+  message.textContent=data==="locked"?"Too many attempts. Try again in 15 minutes.":"Incorrect PIN. Check the six digits with the customer.";
+ }catch(error){message.textContent=error.message||"Could not verify the appointment PIN."}
+ finally{button.disabled=false}
+});
 $("ownerBookingsList").addEventListener("click",async e=>{
  const note=e.target.closest("[data-booking-chat]");
  if(note){
