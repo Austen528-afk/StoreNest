@@ -210,6 +210,7 @@ html[data-theme="dark"] body[data-page-kind="marketplace"] .site-menu .menu-acti
 /* Marketplace business: a single shared border around the business and its latest offerings. */
 .market-business{margin:0 0 20px;min-width:0;overflow:hidden;background:#fff;border:1px solid #dae6df;border-radius:16px;box-shadow:0 2px 14px #1a342309}
 .market-business .result-card{margin:0;padding:15px 17px;background:transparent;border:0;border-radius:0;box-shadow:none}
+.market-business .result-card>.shop-status-badge{align-self:flex-start;flex:none;margin-inline-start:0}
 .market-business .result-card:hover{background:#f5faf7;border:0}
 .market-business:has(.market-items) .result-card{border-bottom:1px solid #ebf0ed}
 .market-latest-title{font-size:11px;font-weight:800;color:#708479;margin:14px 16px 10px}
@@ -681,7 +682,7 @@ function marketplaceBusinessCard(b,items){
  if(b.section_id)params.set("category",b.section_id);
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
- const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+StoreNestShopStatus.badge(b)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span></a>';
+ const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span>'+StoreNestShopStatus.badge(b)+'</a>';
  return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
 }
 function marketplaceItemStrip(b,items){
