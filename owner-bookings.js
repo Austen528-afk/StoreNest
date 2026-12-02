@@ -157,7 +157,7 @@ $("ownerBookingsList").addEventListener("click",async e=>{
  try{
   const {data,error}=await activeClient.from("service_booking_requests")
     .update({status:next,updated_at:new Date().toISOString()})
-    .eq("business_id",activeBusiness.id).eq("id",row.id).eq("status",row.status).select("id");
+    .eq("business_id",activeBusiness.id).eq("id",row.id).eq("status",row.status).eq("updated_at",row.updated_at).select("id");
   if(error)throw error;
   if(!data?.length)throw Error("This request may have changed. Refresh and try again.");
   await refresh(activeClient,activeBusiness,items);
