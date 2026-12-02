@@ -177,7 +177,7 @@ test("analytics schema restricts event reads and insight state to the owning bus
 });
 
 test("service worker activates a compact essential app shell", () => {
-  assert.match(serviceWorker, /storenest-shell-v80/);
+  assert.match(serviceWorker, /storenest-shell-v81/);
   for (const asset of ["theme.css", "theme.js", "categories.js", "customer-auth.js", "marketplace-activity.js"]) {
     assert.match(serviceWorker, new RegExp("/" + asset.replaceAll(".", "\\.")));
   }
