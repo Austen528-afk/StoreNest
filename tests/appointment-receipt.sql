@@ -7,6 +7,7 @@ begin
  insert into public.businesses(id,owner_id,name,slug) values(b,own,'Test appointment','qa-'||b);
  insert into public.business_items(id,business_id,name,item_type,price) values(i,b,'Test service','service',10);
  foreach guest in array array[false,true] loop
+  update public.business_items set price=case when guest then 75.25 else 120.50 end where id=i;
   r:=gen_random_uuid();tok:=gen_random_uuid();
   insert into public.service_booking_requests(id,business_id,item_id,customer_user_id,tracking_token,customer_name,contact_email,event_location,event_date,appointment_time)
   values(r,b,i,case when not guest then cust end,tok,'Test customer','qa@example.invalid','Test venue',current_date+2,'15:00') returning updated_at into ver;
@@ -30,6 +31,12 @@ begin
   begin perform public.confirm_appointment_payment(r,120.50,ver);raise exception 'foreign receipt';
   exception when raise_exception then if sqlerrm not like 'Payment could not be recorded.%' then raise;end if;end;
   perform set_config('request.jwt.claim.sub',own::text,true);
+  begin
+   perform public.confirm_appointment_payment(r,1.00,ver);
+   raise exception 'Accepted a different amount to the catalogue price';
+  exception when raise_exception then
+   if sqlerrm not like 'The service price has changed.%' then raise;end if;
+  end;
   if not guest then
    perform public.confirm_appointment_payment(r,120.50,ver);
    if not exists(select from public.service_booking_requests where id=r and status='confirmed' and payment_received_zar=120.50 and payment_received_at is not null) then raise exception 'receipt changed completion';end if;
