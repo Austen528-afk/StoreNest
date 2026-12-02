@@ -988,8 +988,9 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
     <div><h3>Payments &amp; Earnings</h3><p>How much has my business sold, and what payment activity has been recorded?</p></div>
     <div class="payments-date-label" aria-label="Selected reporting period"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h3"/></svg><span id="paymentsRangeLabel">This month</span></div>
   </div>
-  <div class="payments-kpi-grid" aria-label="Financial summary from recorded orders">
+  <div class="payments-kpi-grid" aria-label="Financial summary">
     <div class="payments-kpi"><span class="payments-kpi-label">Total Sales</span><span class="payments-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg></span><strong id="paymentsTotalSales" class="payments-kpi-value">—</strong><small class="payments-kpi-note">Completed order value; collection is not verified.</small></div>
+    <div class="payments-kpi"><span class="payments-kpi-label">Appointment payments received</span><strong id="paymentsAppointmentReceipts" class="payments-kpi-value">—</strong><small class="payments-kpi-note">Recorded by the business, by receipt date.</small></div>
     <div class="payments-kpi"><span class="payments-kpi-label">Net Earnings</span><span class="payments-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2V7Z"/><path d="M3 9h18M16 14h2"/></svg></span><strong id="paymentsNetEarnings" class="payments-kpi-value">—</strong><small class="payments-kpi-note" id="paymentsNetEarningsNote">Payment fee data is not connected.</small></div>
     <div class="payments-kpi"><span class="payments-kpi-label">Pending Payments</span><span class="payments-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><strong id="paymentsPendingPayments" class="payments-kpi-value">—</strong><small class="payments-kpi-note" id="paymentsPendingPaymentsNote">Provider-confirmed payments are not connected.</small></div>
     <div class="payments-kpi"><span class="payments-kpi-label">Available Balance</span><span class="payments-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg></span><strong id="paymentsAvailableBalance" class="payments-kpi-value">—</strong><small class="payments-kpi-note" id="paymentsAvailableBalanceNote">No settlement balance is available.</small></div>
@@ -1011,8 +1012,8 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
     </article>
     <article class="payments-panel payments-transactions-panel" aria-labelledby="paymentsTransactionsHeading">
       <div class="payments-panel-heading"><h4 id="paymentsTransactionsHeading">Recent Transactions</h4></div>
-      <label class="sr-only" for="paymentsTransactionSearch">Search order records by date or order ID</label>
-      <input class="payments-search" id="paymentsTransactionSearch" type="search" placeholder="Search date or order ID…" autocomplete="off">
+      <label class="sr-only" for="paymentsTransactionSearch">Search transactions by date or reference</label>
+      <input class="payments-search" id="paymentsTransactionSearch" type="search" placeholder="Search date or reference…" autocomplete="off">
       <div class="payments-transactions" id="paymentsTransactions" aria-live="polite"></div>
     </article>
   </div>
@@ -2288,7 +2289,9 @@ async function verifyStorefrontOrderCollectionPin(orderId,button){
   if(button){button.disabled=false;button.textContent="Verify PIN & mark collected"}
  }
 }
+let paymentsLoadSequence=0;
 async function loadBusinessPayments(){
+ const sequence=++paymentsLoadSequence;
  const businessId=String(currentBusiness?.id||"");
  if(!businessId){window.dispatchEvent(new CustomEvent("storenest:owner-payments-data",{detail:{businessId:null,businessName:"",orders:[]}}));return}
  window.dispatchEvent(new CustomEvent("storenest:owner-payments-loading",{detail:{businessId:businessId}}));
@@ -2304,10 +2307,20 @@ async function loadBusinessPayments(){
    const page=data||[];fetched.push(...page);
    if(page.length<pageSize)break;
   }
-  if(String(currentBusiness?.id||"")!==businessId)return;
-  window.dispatchEvent(new CustomEvent("storenest:owner-payments-data",{detail:{businessId:businessId,businessName:currentBusiness?.name||"",orders:fetched}}));
+  const receipts=[];
+  for(let offset=0;;offset+=pageSize){
+   const {data,error}=await client.from("service_booking_requests")
+    .select("id,business_id,payment_received_zar,payment_received_at").eq("business_id",businessId)
+    .not("payment_received_zar","is",null).order("payment_received_at",{ascending:false}).order("id")
+    .range(offset,offset+pageSize-1);
+   if(error)throw error;
+   receipts.push(...data);
+   if(data.length<pageSize)break;
+  }
+  if(sequence!==paymentsLoadSequence||String(currentBusiness?.id||"")!==businessId)return;
+  window.dispatchEvent(new CustomEvent("storenest:owner-payments-data",{detail:{businessId:businessId,businessName:currentBusiness?.name||"",orders:fetched,receipts}}));
  }catch(error){
-  if(String(currentBusiness?.id||"")!==businessId)return;
+  if(sequence!==paymentsLoadSequence||String(currentBusiness?.id||"")!==businessId)return;
   console.error("StoreNest payment dashboard could not load order history:",error);
   window.dispatchEvent(new CustomEvent("storenest:owner-payments-error",{detail:{businessId:businessId}}));
  }

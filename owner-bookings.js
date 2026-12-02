@@ -31,6 +31,7 @@ function ensureRealtime(client,businessId){
   .on("postgres_changes",{event:"*",schema:"public",table:"service_booking_requests",filter:"business_id=eq."+id},payload=>{
    if(String(activeBusiness?.id||"")!==id||!activeClient)return;
    refresh(activeClient,activeBusiness,items).catch(error=>console.warn("Unable to refresh live booking requests",error));
+   if(payload.new?.payment_received_zar!=null)window.dispatchEvent(new CustomEvent("storenest:owner-payments-reload",{detail:{businessId:id}}));
   })
   .subscribe(status=>{
    if(status==="SUBSCRIBED"){
@@ -107,11 +108,14 @@ function render(){
    '<div><small>Customer</small><strong>'+esc(r.customer_name)+'</strong></div>'+
    '<div><small>Contact</small><strong>'+contact.join(" · ")+'</strong></div>'+
    (r.payment_method==="pay_at_appointment"?'<div><small>Payment method</small><strong>Pay at appointment</strong></div>':'')+
+   (r.payment_received_at?'<div><small>Payment received</small><strong>'+esc(r.payment_received_zar==null?"Recorded":money(r.payment_received_zar))+'</strong></div>':'')+
    (pricing.length?'<div><small>Booking pricing</small><strong>'+esc(pricing.join(" · "))+'</strong></div>':'')+
    (r.guest_count?'<div><small>'+(localServiceBusiness?"Quantity":"Estimated guests")+'</small><strong>'+esc(r.guest_count)+'</strong></div>':'')+
    '</div>'+
    (r.appointment_note?'<div class="booking-request-notes"><small>Business note</small><p>'+esc(r.appointment_note)+'</p></div>':"")+
    (r.notes?'<div class="booking-request-notes"><small>Selections &amp; requirements</small><p>'+esc(r.notes)+'</p></div>':'')+
+   (r.appointment_time&&r.payment_method==="pay_at_appointment"&&["confirmed","completed"].includes(r.status)&&!r.payment_received_at?
+    '<form class="owner-order-pin-check" data-appointment-receipt="'+esc(r.id)+'" data-version="'+esc(r.updated_at)+'"><label>Amount received (ZAR)<input type="number" name="amount" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required></label><button type="submit">Confirm payment</button><small role="status"></small></form>':'')+
    (actions?'<div class="booking-request-actions">'+actions+'</div>':'');
   list.append(card);
  }
@@ -132,6 +136,22 @@ async function refresh(client,business,products){
 }
 window.addEventListener("pagehide",resetRealtime);
 $("ownerBookingsHistory").addEventListener("click",()=>{ownerBookingsHistoryMode=!ownerBookingsHistoryMode;render()});
+$("ownerBookingsList").addEventListener("submit",async event=>{
+ const form=event.target.closest("[data-appointment-receipt]");
+ if(!form)return;
+ event.preventDefault();
+ const button=form.querySelector("button");
+ if(button.disabled)return;
+ const amount=form.elements.amount.value;
+ if(!confirm("Confirm that you received "+money(amount)+" for this appointment?"))return;
+ button.disabled=true;
+ try{
+  const {error}=await activeClient.rpc("confirm_appointment_payment",{p_id:form.dataset.appointmentReceipt,p_amount:amount,p_version:form.dataset.version});
+  if(error)throw error;
+  await refresh(activeClient,activeBusiness,items);
+ }catch(error){form.querySelector('[role="status"]').textContent=error.message||"Could not record payment."}
+ finally{button.disabled=false}
+});
 $("ownerBookingsList").addEventListener("submit",async event=>{
  const form=event.target.closest("[data-verify-appointment]");
  if(!form)return;

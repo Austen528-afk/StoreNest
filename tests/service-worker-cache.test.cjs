@@ -99,7 +99,7 @@ test("pre-caches only the compact app shell without forcing an active update", a
   const install = worker.dispatch("install");
   await Promise.all(install.waits);
 
-  const shell = [...worker.stores.get("storenest-shell-v88").keys()];
+  const shell = [...worker.stores.get("storenest-shell-v89").keys()];
   assert.equal(shell.length, 12);
   assert.ok(shell.includes(ORIGIN + "/"));
   assert.ok(shell.includes(ORIGIN + "/theme.css"));
@@ -113,7 +113,7 @@ test("failed shell installation removes its partial cache and keeps the old work
     : new Response("asset", { status: 200, headers: { "cache-control": "public, max-age=0" } }));
   const install = worker.dispatch("install");
   await assert.rejects(Promise.all(install.waits), /Unsafe or unsuccessful app-shell response/);
-  assert.equal(worker.stores.has("storenest-shell-v88"), false);
+  assert.equal(worker.stores.has("storenest-shell-v89"), false);
   assert.equal(worker.state.skippedWaiting, false);
 });
 
@@ -130,7 +130,7 @@ test("activation removes obsolete StoreNest shells but preserves unrelated cache
 
 test("serves a cached static asset without a background network request", async () => {
   const worker = createWorker();
-  const cache = await worker.storage.open("storenest-shell-v88");
+  const cache = await worker.storage.open("storenest-shell-v89");
   await cache.put(ORIGIN + "/theme.css", new Response("cached css"));
 
   const event = worker.dispatch("fetch", { request: request("/theme.css") });
@@ -143,8 +143,8 @@ test("caches a visited public document shell without retaining query values", as
   const worker = createWorker();
   const first = worker.dispatch("fetch", { request: request("/storefront.html?slug=first-store", { mode: "navigate" }) });
   assert.equal(await (await first.responsePromise).text(), "network");
-  assert.equal(worker.stores.get("storenest-shell-v88").has(ORIGIN + "/storefront.html"), true);
-  assert.equal(worker.stores.get("storenest-shell-v88").has(ORIGIN + "/storefront.html?slug=first-store"), false);
+  assert.equal(worker.stores.get("storenest-shell-v89").has(ORIGIN + "/storefront.html"), true);
+  assert.equal(worker.stores.get("storenest-shell-v89").has(ORIGIN + "/storefront.html?slug=first-store"), false);
 
   const second = worker.dispatch("fetch", { request: request("/storefront.html?slug=second-store", { mode: "navigate" }) });
   assert.equal(await (await second.responsePromise).text(), "network");
@@ -166,7 +166,7 @@ test("leaves API, authorized, and cross-origin requests outside the cache", asyn
 
 test("does not serve the homepage as an offline fallback for an uncached page", async () => {
   const worker = createWorker(() => Promise.reject(new Error("offline")));
-  const homeCache = await worker.storage.open("storenest-shell-v88");
+  const homeCache = await worker.storage.open("storenest-shell-v89");
   await homeCache.put(ORIGIN + "/", new Response("home shell"));
 
   const event = worker.dispatch("fetch", { request: request("/publisher.html", { mode: "navigate" }) });
@@ -180,7 +180,7 @@ test("does not cache responses marked private or no-store", async () => {
   }));
   const event = worker.dispatch("fetch", { request: request("/theme.css") });
   await event.responsePromise;
-  assert.equal(worker.stores.get("storenest-shell-v88").has(ORIGIN + "/theme.css"), false);
+  assert.equal(worker.stores.get("storenest-shell-v89").has(ORIGIN + "/theme.css"), false);
 });
 
 test("does not cache responses with authorization or cookie variation, no-cache, or errors", async () => {
@@ -191,7 +191,7 @@ test("does not cache responses with authorization or cookie variation, no-cache,
     if (url.endsWith("/error.js")) return new Response("error", { status: 503 });
     return new Response("ok", { headers: { "cache-control": "public, max-age=0" } });
   });
-  const cache = await worker.storage.open("storenest-shell-v88");
+  const cache = await worker.storage.open("storenest-shell-v89");
   for (const path of ["/varies-auth.js", "/varies-cookie.js", "/revalidate.js", "/error.js"]) {
     const event = worker.dispatch("fetch", { request: request(path) });
     await event.responsePromise;
