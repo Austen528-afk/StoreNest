@@ -424,6 +424,7 @@ html[data-theme="dark"] .marketplace-category-menu [data-tag-category] svg circl
 <script src="/theme.js"></script>
 <script src="/categories.js"></script>
 <script src="/customer-auth.js"></script>
+<script src="/appointment-responses.js"></script>
 <script src="/marketplace-activity.js"></script>
 </head>
 <body data-page-kind="marketplace">
@@ -1618,7 +1619,7 @@ const overallBookingsClose=document.getElementById("overallBookingsClose");
 const overallBookingsList=document.getElementById("overallBookingsList");
 const overallBookingsRefresh=document.getElementById("overallBookingsRefresh");
 const BOOKING_STORAGE_PREFIX="storenest_booking_tracking:";
-const BOOKING_LABELS={pending:"Awaiting response",accepted:"Accepted · In progress",declined:"Declined",completed:"Completed"};
+const BOOKING_LABELS={alternative_proposed:"Review alternative",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",pending:"Awaiting response",accepted:"Accepted · In progress",declined:"Declined",completed:"Completed"};
 let customerBookings=[],bookingLoadVersion=0,customerBookingsServerActiveCount=null;
 let customerBookingsRealtimeChannel=null,customerBookingsRealtimeClient=null,customerBookingsRealtimeUserId="",customerBookingsRealtimeTimer=null;
 function stopCustomerBookingsRealtime(){
@@ -1647,7 +1648,7 @@ function savedBookingsFor(userId){
 }
 function updateBookingsBadge(rows=customerBookings){
  const count=marketplaceIdentityReady&&marketplaceCurrentUserId&&Number.isFinite(customerBookingsServerActiveCount)
-  ?customerBookingsServerActiveCount:rows.filter(x=>x.status==="pending"||x.status==="accepted").length;
+  ?customerBookingsServerActiveCount:rows.filter(x=>["pending","accepted","alternative_proposed","awaiting_payment"].includes(x.status)).length;
  overallBookingsBadge.hidden=!count;overallBookingsBadge.textContent=count>9?"9+":String(count);
  const label=count?"My bookings, "+count+" active request"+(count===1?"":"s"):"My bookings";
  overallBookingsButton.setAttribute("aria-label",label);overallBookingsButton.title=label;
@@ -1671,12 +1672,22 @@ function renderCustomerBookingModal(row){
   '<div class="customer-order-detail-status"><span>'+escapeResult(customerBookingStatus(row))+'</span><span>'+escapeResult(row.businessName||"Business")+'</span></div>'+
   '<div class="customer-booking-detail-fields">'+
   field("Booking reference","#"+ref)+field("Service",row.itemName||"Service booking")+
-  field("Event date",row.eventDate)+field("Venue / location",row.eventLocation)+
+  field(row.appointmentTime?(row.status==="awaiting_payment"?"Agreed appointment (SAST)":"Proposed appointment (SAST)"):"Event date",row.appointmentTime?row.eventDate+" at "+row.appointmentTime.slice(0,5):row.eventDate)+field("Business note",row.appointmentNote)+field("Venue / location",row.eventLocation)+
   field("Estimated guests",row.guestCount)+field("Requested by",row.customerName)+
   contactPhone+contactEmail+field("Requested",requested)+
   (row.notes?'<div class="customer-booking-detail-notes"><small>Requirements or special requests</small><p>'+escapeResult(row.notes)+'</p></div>':"")+
-  '</div>';
+  '</div>'+
+  (row.status==="alternative_proposed"&&row.appointmentTime?'<div class="booking-response-actions"><button type="button" data-customer-response="accept">Accept alternative</button> <button type="button" data-customer-response="counter">Suggest another time</button> <button type="button" data-customer-response="cancel">Cancel appointment</button></div>':"");
 }
+$("customerBookingDetailBody").addEventListener("click",async event=>{
+ const button=event.target.closest("[data-customer-response]");
+ const row=customerBookings.find(r=>r.id===activeCustomerBookingId);
+ if(!button||row?.status!=="alternative_proposed")return;
+ try{
+  const client=await getSearchClient();
+  window.StoreNestAppointmentResponse(client,{id:row.id,date:row.eventDate,time:row.appointmentTime,version:row.updatedAt,token:row.token},button.dataset.customerResponse,()=>refreshCustomerBookings());
+ }catch{alert("Could not open the appointment response. Please try again.")}
+});
 function closeCustomerBookingModal(){
  const overlay=$("customerBookingDetailOverlay");
  if(overlay.hidden)return;
@@ -1710,7 +1721,7 @@ $("customerBookingDetailOverlay").addEventListener("keydown",event=>{
 function bookingCard(row){
  const status=BOOKING_LABELS[row.status]?row.status:"pending",label=customerBookingStatus(row);
  const cls=status==="completed"?" is-finished":status==="declined"?" is-declined":"";
- const message={pending:"Your booking request is waiting for the business to respond.",
+ const message={alternative_proposed:"The business suggested another time. Open the request to respond.",awaiting_payment:"You and the business have agreed on the appointment time.",cancelled:"You cancelled this appointment request.",pending:"Your booking request is waiting for the business to respond.",
  accepted:"Your request was accepted. The service is still in progress.",
  completed:"The business marked this service complete.",
  declined:"The business declined this booking request."}[status];
@@ -1720,7 +1731,7 @@ function bookingCard(row){
  return '<article class="overall-order-card overall-booking-card" role="button" tabindex="0" data-booking-open="'+escapeResult(row.id)+'" aria-haspopup="dialog" aria-label="Booking '+escapeResult(ref)+', '+escapeResult(label)+'. View request details"><div class="overall-order-head"><div class="overall-order-store"><span>'+
  escapeResult(row.itemName||"Service booking")+'</span><small>'+escapeResult(row.businessName||"Business")+
  ' · Booking #'+escapeResult(ref)+'</small></div><span class="overall-order-status'+cls+'">'+escapeResult(label)+'</span></div>'+
- '<div class="overall-booking-meta">'+(row.eventDate?'<span>Service date: '+escapeResult(row.eventDate)+'</span>':"")+
+ '<div class="overall-booking-meta">'+(row.eventDate?'<span>Service date: '+escapeResult(row.eventDate)+(row.appointmentTime?" at "+escapeResult(row.appointmentTime.slice(0,5))+" SAST":"")+'</span>':"")+
  (date?'<span>Requested: '+escapeResult(date)+'</span>':"")+'</div>'+
  '<p class="overall-booking-progress'+cls+'">'+escapeResult(message)+'</p>'+
  '<div class="overall-order-hint"><span>View booking details</span><span aria-hidden="true">›</span></div></article>';
@@ -1762,10 +1773,10 @@ async function refreshCustomerBookings(showBusy=false){
    ensureCustomerBookingsRealtime(client,userId);
    const [bookingsResult,badgeResult]=await Promise.all([
     client.from("service_booking_requests")
-     .select("id,business_id,item_id,customer_user_id,customer_name,contact_phone,contact_email,event_date,event_location,guest_count,notes,tracking_token,status,created_at,updated_at")
+     .select("id,business_id,item_id,customer_user_id,customer_name,contact_phone,contact_email,event_date,appointment_time,appointment_note,event_location,guest_count,notes,tracking_token,status,created_at,updated_at")
      .eq("customer_user_id",userId).order("created_at",{ascending:false}).limit(50),
     client.from("service_booking_requests").select("id",{count:"exact",head:true})
-     .eq("customer_user_id",userId).in("status",["pending","accepted"])
+     .eq("customer_user_id",userId).in("status",["pending","accepted","alternative_proposed","awaiting_payment"])
    ]);
    const {data,error}=bookingsResult;
    if(error)throw error;
@@ -1778,7 +1789,7 @@ async function refreshCustomerBookings(showBusy=false){
      customerName:row.customer_name,contactPhone:row.contact_phone,contactEmail:row.contact_email,
      eventLocation:row.event_location,guestCount:row.guest_count,notes:row.notes,
      token:row.tracking_token||old.token||"",customerUserId:userId,status:row.status,
-     eventDate:row.event_date,createdAt:row.created_at,updatedAt:row.updated_at});
+     eventDate:row.event_date,appointmentTime:row.appointment_time,appointmentNote:row.appointment_note,createdAt:row.created_at,updatedAt:row.updated_at});
    }
   }else{
    customerBookingsServerActiveCount=null;stopCustomerBookingsRealtime();
@@ -1788,11 +1799,11 @@ async function refreshCustomerBookings(showBusy=false){
   requests=await Promise.all(requests.map(async row=>{
    if(!row.token||(userId&&row.itemName&&row.businessName))return row;
    try{
-    const {data,error}=await client.rpc("get_service_booking_progress",{p_booking_id:row.id,p_tracking_token:row.token});
+    const {data,error}=await client.rpc("get_service_booking_progress_v2",{p_booking_id:row.id,p_tracking_token:row.token});
     if(error)throw error;
     const result=Array.isArray(data)?data[0]:data;if(!result)return row;
     return {...row,status:result.booking_status||row.status,businessName:result.business_name||row.businessName,
-     itemName:result.service_name||row.itemName,eventDate:result.event_date||row.eventDate,createdAt:result.created_at||row.createdAt};
+     appointmentTime:result.appointment_time,appointmentNote:result.appointment_note,updatedAt:result.updated_at,itemName:result.service_name||row.itemName,eventDate:result.event_date||row.eventDate,createdAt:result.created_at||row.createdAt};
    }catch{failures++;return row}
   }));
   if(version!==bookingLoadVersion||userId!==marketplaceCurrentUserId)return;

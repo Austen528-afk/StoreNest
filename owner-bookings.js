@@ -5,10 +5,10 @@ const $=id=>document.getElementById(id);
 let activeClient=null,activeBusiness=null,items=[],requests=[];
 let bookingChannel=null,bookingChannelClient=null,bookingChannelBusinessId=null,refreshSequence=0,ownerBookingsHistoryMode=false;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const labels={pending:"Pending",accepted:"Accepted",declined:"Declined",completed:"Completed"};
+const labels={pending:"Pending",accepted:"Accepted",alternative_proposed:"Awaiting customer response",awaiting_payment:"Awaiting payment",cancelled:"Cancelled",declined:"Declined",completed:"Completed"};
 const money=value=>"R"+Number(value||0).toFixed(2);
 function updateBookingNavigationBadge(){
- const count=requests.filter(row=>row.status==="pending"||row.status==="accepted").length;
+ const count=requests.filter(row=>["pending","accepted","alternative_proposed","awaiting_payment"].includes(row.status)).length;
  document.querySelectorAll('[data-owner-nav-badge="bookings"]').forEach(badge=>{
   badge.textContent=count>99?"99+":String(count);badge.hidden=count===0;
  });
@@ -43,8 +43,8 @@ function render(){
  const list=$("ownerBookingsList"),empty=$("ownerBookingsEmpty"),summary=$("ownerBookingsSummary");
  const heading=$("ownerBookingsHeading"),description=$("ownerBookingsDescription"),historyButton=$("ownerBookingsHistory");
  list.replaceChildren();
- const historyRows=requests.filter(r=>r.status==="completed"||r.status==="declined");
- const activeRows=requests.filter(r=>r.status!=="completed"&&r.status!=="declined");
+ const historyRows=requests.filter(r=>["completed","declined","cancelled"].includes(r.status));
+ const activeRows=requests.filter(r=>!["completed","declined","cancelled"].includes(r.status));
  const visibleRows=ownerBookingsHistoryMode?historyRows:activeRows;
  const pending=activeRows.filter(r=>r.status==="pending").length;
  if(heading)heading.textContent=ownerBookingsHistoryMode?"Booking history":"Bookings & enquiries";
@@ -92,19 +92,22 @@ function render(){
   const contact=[];
   if(r.contact_phone){const tel=r.contact_phone.replace(/[^\d+]/g,"");contact.push('<a href="tel:'+esc(tel)+'">'+esc(r.contact_phone)+'</a>')}
   if(r.contact_email)contact.push('<a href="mailto:'+encodeURIComponent(r.contact_email)+'">'+esc(r.contact_email)+'</a>');
-  const actions=r.status==="pending"?
+  const actions=r.appointment_time&&r.status==="pending"
+   ? [["approve","Approve"],["offer","Send back note"],["decline","Decline"]].map(([action,label])=>'<button type="button" data-appointment-action="'+action+'" data-booking-id="'+esc(r.id)+'">'+label+'</button>').join("")
+   :r.status==="pending"?
     '<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="accepted">Accept request</button><button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="declined">Decline</button>':
     r.status==="accepted"?'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="completed">Mark service complete</button>':'';
   card.innerHTML=
    '<div class="booking-request-top"><div><div class="booking-request-title">'+esc(itemName)+'</div><div class="booking-request-meta">Requested by '+esc(r.customer_name)+' · '+esc(submitted)+'</div></div><span class="booking-request-status '+esc(r.status)+'">'+esc(status)+'</span></div>'+
    '<div class="booking-request-details">'+
-   '<div><small>'+(r.appointment_time?"Preferred appointment":localServiceBusiness?"Preferred date":"Event date")+'</small><strong>'+esc(r.event_date)+(r.appointment_time?" at "+esc(r.appointment_time.slice(0,5))+" SAST":"")+'</strong></div>'+
+   '<div><small>'+(r.appointment_time?(r.status==="awaiting_payment"?"Agreed appointment":"Preferred appointment"):localServiceBusiness?"Preferred date":"Event date")+'</small><strong>'+esc(r.event_date)+(r.appointment_time?" at "+esc(r.appointment_time.slice(0,5))+" SAST":"")+'</strong></div>'+
    '<div><small>'+(r.appointment_time?"Appointment location":localServiceBusiness?"Service location":"Venue / location")+'</small><strong>'+esc(r.event_location)+'</strong></div>'+
    '<div><small>Customer</small><strong>'+esc(r.customer_name)+'</strong></div>'+
    '<div><small>Contact</small><strong>'+contact.join(" · ")+'</strong></div>'+
    (pricing.length?'<div><small>Booking pricing</small><strong>'+esc(pricing.join(" · "))+'</strong></div>':'')+
    (r.guest_count?'<div><small>'+(localServiceBusiness?"Quantity":"Estimated guests")+'</small><strong>'+esc(r.guest_count)+'</strong></div>':'')+
    '</div>'+
+   (r.appointment_note?'<div class="booking-request-notes"><small>Business note</small><p>'+esc(r.appointment_note)+'</p></div>':"")+
    (r.notes?'<div class="booking-request-notes"><small>Selections &amp; requirements</small><p>'+esc(r.notes)+'</p></div>':'')+
    (actions?'<div class="booking-request-actions">'+actions+'</div>':'');
   list.append(card);
@@ -127,6 +130,12 @@ async function refresh(client,business,products){
 window.addEventListener("pagehide",resetRealtime);
 $("ownerBookingsHistory").addEventListener("click",()=>{ownerBookingsHistoryMode=!ownerBookingsHistoryMode;render()});
 $("ownerBookingsList").addEventListener("click",async e=>{
+ const appointment=e.target.closest("[data-appointment-action]");
+ if(appointment){
+  const row=requests.find(r=>r.id===appointment.dataset.bookingId);
+  if(row&&activeClient)window.StoreNestAppointmentResponse(activeClient,{id:row.id,date:row.event_date,time:row.appointment_time,version:row.updated_at},appointment.dataset.appointmentAction,()=>refresh(activeClient,activeBusiness,items));
+  return;
+ }
  const button=e.target.closest("[data-booking-id][data-booking-status]");
  if(!button||!activeClient||!activeBusiness)return;
  const row=requests.find(r=>r.id===button.dataset.bookingId),next=button.dataset.bookingStatus;
