@@ -39,6 +39,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
 .hero-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .hero:has(.hero-cover):before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#1e1817ed 0%,#1e1817a1 66%,#1e181785 100%)}
 .hero-top{display:flex;align-items:start;justify-content:space-between;gap:16px}
+.brand-details{min-width:0}.brand-heading{display:flex;align-items:center;gap:10px}.brand-location>span{display:block;font-size:.875rem;overflow-wrap:anywhere}
 .store-identity{display:flex;align-items:center;gap:10px;min-width:0}
 .store-logo{width:35px;height:35px;border-radius:9px;object-fit:cover}
 .brand-name{font-size:clamp(20px,2.4vw,27px);font-weight:850;letter-spacing:-.035em;overflow-wrap:anywhere}
@@ -2727,6 +2728,9 @@ $("main").addEventListener("click",e=>{
   
 });
 /* One hero renderer used for published storefronts and unsaved owner previews. */
+function storefrontLocationLines(b){
+ return [b.province,b.location].filter(Boolean).map(value=>'<span>'+esc(value)+'</span>').join("");
+}
 function renderStorefrontHero(business,cfg,options={}){
  const featuredImage=String(options.featuredImage||"");
  const preview=options.preview===true;
@@ -2746,10 +2750,11 @@ function renderStorefrontHero(business,cfg,options={}){
  const cover=resolveAsset(cfg.hero);
  const videoCover=/\.(mp4|webm)(?:[?#]|$)/i.test(cover)||Boolean(options.preview&&cfg.heroIsVideo);
  const logo=resolveAsset(preview?(cfg.logo||business.logo_url):business.logo_url);
+   const identity='<div class="brand-details"><div class="brand-heading"><span class="brand-name">'+esc(business.name)+'<span class="brand-dot">.</span></span>'+StoreNestShopStatus.badge(business)+'</div><div class="brand-location">'+storefrontLocationLines(business)+'</div></div>';
    const standardHero=
      '<section class="hero layout-'+layout+'">'+(cover?(videoCover?'<video class="hero-cover-video" src="'+esc(cover)+'" autoplay muted loop playsinline webkit-playsinline preload="auto" aria-hidden="true"></video>':'<img class="hero-cover" src="'+esc(cover)+'" alt="" fetchpriority="high" decoding="async">'):'')+
      '<div class="hero-top"><div class="store-identity">'+(logo?'<img class="store-logo" src="'+esc(logo)+'" alt="">':'')+
-     '<span class="brand-name">'+esc(business.name)+'<span class="brand-dot">.</span></span>'+StoreNestShopStatus.badge(business)+'</div>'+
+     identity+'</div>'+
      '</div>'+
      '<div class="hero-copy"><h1>'+esc(cfg.headline||"Welcome to "+business.name)+'</h1>'+
      (cfg.tagline?'<p class="hero-tag">'+esc(cfg.tagline)+'</p>':'')+
@@ -2759,7 +2764,7 @@ function renderStorefrontHero(business,cfg,options={}){
    const decorHero=
      '<section class="decor-hero"><div class="decor-copy"><div class="store-identity">'+
      (logo?'<img class="store-logo" src="'+esc(logo)+'" alt="">':'')+
-     '<span class="brand-name">'+esc(business.name)+'<span class="brand-dot">.</span></span>'+StoreNestShopStatus.badge(business)+'</div>'+
+     identity+'</div>'+
      '<div><span class="decor-eyebrow">'+(isLocalServices?"LOCAL SERVICES":"HOME &amp; DECOR")+'</span><h1>'+esc(cfg.headline||(isLocalServices?"Local expertise, close to home":"Made for the spaces you love"))+'</h1>'+
      (cfg.tagline?'<p class="decor-tag">'+esc(cfg.tagline)+'</p>':'')+
      '<p class="decor-summary">'+esc(business.description||(isLocalServices?"Explore helpful services for everyday needs.":"Explore pieces for the home and everyday spaces."))+'</p></div>'+
@@ -3065,7 +3070,6 @@ function renderPublishedStorefront(root,client,business,items,storefrontSections
    document.body.dataset.localServicesLayout=String(isDecor&&isLocalServices);
    if(isDecor&&(!cfg.accent||/^#60d6bd$/i.test(cfg.accent)))document.documentElement.style.setProperty("--accent",isLocalServices?"#27856d":"#98836a");
    const contacts=[];
-   if(business.location)contacts.push('<span>⌖ '+esc(business.location)+'</span>');
    if(business.phone)contacts.push('<a href="tel:'+esc(business.phone)+'">☎ '+esc(business.phone)+'</a>');
    if(business.email)contacts.push('<a href="mailto:'+esc(business.email)+'">✉ '+esc(business.email)+'</a>');
    const website=safeUrl(business.website&&business.website.includes("://")?business.website:"https://"+business.website);
@@ -3248,7 +3252,7 @@ async function loadOwnerCataloguePreview(root,slug){
   const {data:{user},error:authError}=await client.auth.getUser();
   const {data:{session},error:sessionError}=await client.auth.getSession();
   if(authError||sessionError||!user||!session?.access_token)throw Error("Sign in to the business owner dashboard on this Preview first.");
-  const b=await client.from("businesses").select("id,owner_id,name,slug,category,description,logo_url,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config").eq("slug",slug).eq("owner_id",user.id).maybeSingle();
+  const b=await client.from("businesses").select("id,owner_id,name,slug,category,description,logo_url,province,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config").eq("slug",slug).eq("owner_id",user.id).maybeSingle();
   if(b.error||!b.data||b.data.owner_id!==user.id)throw Error("Business ownership required.");
   const business=b.data;
   const [catalog,sections]=await Promise.all([
@@ -3274,8 +3278,14 @@ function watchShopStatus(root,client,businessId){
   if(document.hidden||pending||activePublicBusiness?.id!==businessId)return;
   pending=true;
   try{
-   const {data}=await client.from("businesses").select("shop_status_mode,shop_schedule").eq("id",businessId).eq("is_published",true).maybeSingle();
+   const {data}=await client.from("businesses").select("shop_status_mode,shop_schedule,province,location").eq("id",businessId).eq("is_published",true).maybeSingle();
    if(activePublicBusiness?.id!==businessId||!data)return;
+   if(activePublicBusiness.province!==data.province||activePublicBusiness.location!==data.location){
+    activePublicBusiness.province=data.province;
+    activePublicBusiness.location=data.location;
+    const lines=root.querySelector(".brand-location");
+    if(lines)lines.innerHTML=storefrontLocationLines(data);
+   }
    if(activePublicBusiness.shop_status_mode===data.shop_status_mode&&
       JSON.stringify(activePublicBusiness.shop_schedule)===JSON.stringify(data.shop_schedule))return;
    Object.assign(activePublicBusiness,data);
@@ -3317,7 +3327,7 @@ async function load(){
     if(!window.supabase)await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0";s.onload=resolve;s.onerror=reject;document.head.append(s)});
     const client=storefrontClient=await window.StoreNestCustomerAuth.getClient();
     if(cached)window.StoreNestBookings.setContext(client,cached.business,availableItems,cached.sections);
-    const response=await client.from("businesses").select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)").eq("slug",slug).eq("is_published",true).maybeSingle();
+    const response=await client.from("businesses").select("id,name,slug,category,description,logo_url,province,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)").eq("slug",slug).eq("is_published",true).maybeSingle();
     if(response.error)throw response.error;
     const storefront=response.data;
     if(!storefront){

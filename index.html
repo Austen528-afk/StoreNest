@@ -210,6 +210,7 @@ html[data-theme="dark"] body[data-page-kind="marketplace"] .site-menu .menu-acti
 /* Marketplace business: a single shared border around the business and its latest offerings. */
 .market-business{margin:0 0 20px;min-width:0;overflow:hidden;background:#fff;border:1px solid #dae6df;border-radius:16px;box-shadow:0 2px 14px #1a342309}
 .market-business .result-card{margin:0;padding:15px 17px;background:transparent;border:0;border-radius:0;box-shadow:none}
+.result-content .market-location{display:contents}
 .market-card-hours{align-self:flex-start;display:grid;justify-items:end;gap:2px;max-width:48%;text-align:right;overflow-wrap:anywhere;font-size:11px}
 .market-card-hours .shop-status-badge{margin-inline-start:0}
 .market-business .result-card:hover{background:#f5faf7;border:0}
@@ -637,7 +638,7 @@ function prefetchStorefrontSnapshot(slug){
  const request=(async()=>{
   const client=await getSearchClient();
   const {data:storefront,error:storefrontError}=await client.from("businesses")
-   .select("id,name,slug,category,description,logo_url,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)")
+   .select("id,name,slug,category,description,logo_url,province,location,phone,email,website,is_published,shop_status_mode,shop_schedule,storefront_config,items:business_items(id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available,display_order,created_at),sections:business_categories(id,name,description,display_style,display_order,section_item_type)")
    .eq("slug",slug).eq("is_published",true).maybeSingle();
   if(storefrontError)throw storefrontError;
   if(!storefront){
@@ -691,12 +692,15 @@ function formalWorkingHours(b){
  }
  return ranges.join(", ")+": "+schedule.open+" - "+schedule.close;
 }
+function marketplaceLocationLines(b){
+ return [b.province,b.location].filter(Boolean).map(value=>'<span>'+escapeResult(value)+'</span>').join("");
+}
 function marketplaceBusinessCard(b,items){
  const esc=escapeResult,params=new URLSearchParams({slug:b.slug});
  if(b.section_id)params.set("category",b.section_id);
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
- const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong>'+(b.location?'<span>'+esc(b.location)+'</span>':'')+'</span><span class="market-card-hours">'+StoreNestShopStatus.badge(b)+'<strong>Formal Working hours:</strong><span>'+esc(formalWorkingHours(b))+'</span></span></a>';
+ const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong><span class="market-location">'+marketplaceLocationLines(b)+'</span></span><span class="market-card-hours">'+StoreNestShopStatus.badge(b)+'<strong>Formal Working hours:</strong><span>'+esc(formalWorkingHours(b))+'</span></span></a>';
  return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
 }
 function marketplaceItemStrip(b,items){
@@ -721,7 +725,7 @@ function marketplaceItemStrip(b,items){
  }).join("")+'</div>';
 }
 
-const CATEGORY_CACHE_PREFIX="storenest:market-category:v4:";
+const CATEGORY_CACHE_PREFIX="storenest:market-category:v5:";
 const CATEGORY_CACHE_MAX_AGE=90*1000;
 const categoryMemoryCache=new Map();
 const categoryRequests=new Map();
@@ -760,7 +764,7 @@ function loadCategoryRows(id){
  if(prepared&&Date.now()-prepared.savedAt<CATEGORY_CACHE_MAX_AGE)return Promise.resolve(prepared.rows);
  if(categoryRowRequests.has(id))return categoryRowRequests.get(id);
  const request=readPublicCategory("browse_storenest_category",{category_slug:id,include_shop_status:true}).then(businesses=>{
-  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id,shop_status_mode:r.shop_status_mode,shop_schedule:r.shop_schedule,hours_summary:r.hours_summary})).filter(r=>r.slug);
+  const rows=businesses.map(r=>({...safeBusiness(r),id:r.id,section_id:r.section_id,shop_status_mode:r.shop_status_mode,shop_schedule:r.shop_schedule,hours_summary:r.hours_summary,province:r.province,location:r.location})).filter(r=>r.slug);
   preparedCategoryRows.set(id,{rows,savedAt:Date.now()});
   return rows;
  }).finally(()=>categoryRowRequests.delete(id));
@@ -853,6 +857,24 @@ async function browseMarketplaceCategory(id,{historyMode="push"}={}){
   console.error("Marketplace browse failed",error);
  }
 }
+async function refreshCategoryLocations(){
+ const id=activeMarketplaceCategory;
+ if(!id||document.hidden)return;
+ const rows=await loadCategoryRows(id);
+ if(activeMarketplaceCategory!==id)return;
+ const bySlug=new Map(rows.map(b=>[b.slug,b]));
+ for(const card of resultRoot.querySelectorAll(".result-card[data-business-slug]")){
+  const b=bySlug.get(card.dataset.businessSlug),lines=card.querySelector(".market-location");
+  if(!b||!lines)continue;
+  const values=[b.province,b.location].filter(Boolean);
+  if(values.length!==lines.children.length||values.some((value,i)=>value!==lines.children[i].textContent)){
+   lines.innerHTML=marketplaceLocationLines(b);
+  }
+ }
+}
+const checkCategoryLocations=()=>refreshCategoryLocations().catch(()=>{});
+setInterval(checkCategoryLocations,CATEGORY_CACHE_MAX_AGE);
+document.addEventListener("visibilitychange",checkCategoryLocations);
 // Start the next likely category request before a click, without fetching all categories.
 function prefetchMarketplaceCategory(event){
  if(!allowOptionalPrefetch())return;
