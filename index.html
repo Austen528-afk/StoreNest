@@ -857,7 +857,7 @@ async function browseMarketplaceCategory(id,{historyMode="push"}={}){
   console.error("Marketplace browse failed",error);
  }
 }
-async function refreshCategoryLocations(){
+async function refreshCategoryDetails(){
  const id=activeMarketplaceCategory;
  if(!id||document.hidden)return;
  const rows=await loadCategoryRows(id);
@@ -866,15 +866,17 @@ async function refreshCategoryLocations(){
  for(const card of resultRoot.querySelectorAll(".result-card[data-business-slug]")){
   const b=bySlug.get(card.dataset.businessSlug),lines=card.querySelector(".market-location");
   if(!b||!lines)continue;
+  const badge=card.querySelector(".shop-status-badge"),markup=StoreNestShopStatus.badge(b);
+  if(badge&&markup&&badge.outerHTML!==markup)badge.outerHTML=markup;
   const values=StoreNestLocationLines(b);
   if(values.length!==lines.children.length||values.some((value,i)=>value!==lines.children[i].textContent)){
    lines.innerHTML=marketplaceLocationLines(b);
   }
  }
 }
-const checkCategoryLocations=()=>refreshCategoryLocations().catch(()=>{});
-setInterval(checkCategoryLocations,CATEGORY_CACHE_MAX_AGE);
-document.addEventListener("visibilitychange",checkCategoryLocations);
+const checkCategoryDetails=()=>refreshCategoryDetails().catch(()=>{});
+setInterval(checkCategoryDetails,CATEGORY_CACHE_MAX_AGE);
+document.addEventListener("visibilitychange",checkCategoryDetails);
 // Start the next likely category request before a click, without fetching all categories.
 function prefetchMarketplaceCategory(event){
  if(!allowOptionalPrefetch())return;
