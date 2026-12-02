@@ -4,7 +4,7 @@
 const PERIODS=Object.freeze({today:"Today",week:"This week",month:"This month",year:"This year",custom:"Custom range"});
 const DAY=86400000;
 const PAGE_SIZE=10;
-const state={businessId:null,businessName:"",orders:[],loaded:false,loading:false,error:"",transactionLimit:PAGE_SIZE};
+const state={businessId:null,businessName:"",orders:[],receipts:[],loaded:false,loading:false,error:"",transactionLimit:PAGE_SIZE};
 const byId=(doc,id)=>doc&&doc.getElementById(id);
 
 function normalizeOrder(row){
@@ -122,6 +122,7 @@ function buildChartSvg(period,orders,now,custom){
  return out+'</svg>';
 }
 function paymentStatusLabel(order){
+ if(order.payment_method==="pay_at_appointment")return "Payment received · Business recorded";
  if(order.payment_status==="refunded")return "Refund recorded";
  if(order.payment_status==="failed")return "Payment failed";
  if(order.payment_status==="paid")return "Marked paid (not provider-verified)";
@@ -146,11 +147,13 @@ function renderTransactions(container,query,rows,limit){
  if(!container)return;
  const sorted=(Array.isArray(rows)?rows:[]).map(normalizeOrder).filter(Boolean).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))||b.id.localeCompare(a.id));
  const filtered=filterOrders(query,sorted);
- if(!filtered.length){container.innerHTML='<p class="payments-transactions-empty">'+(String(query||"").trim()?"No orders match that search.":"No order records are available for this business yet.")+'</p>';return}
+ if(!filtered.length){container.innerHTML='<p class="payments-transactions-empty">'+(String(query||"").trim()?"No transactions match that search.":"No transactions are recorded for this business yet.")+'</p>';return}
  const visible=filtered.slice(0,Math.max(PAGE_SIZE,Number(limit)||PAGE_SIZE)),groups=new Map();
  visible.forEach(order=>{const date=parseDate(order.created_at),label=date?dateLabel(date,{day:"numeric",month:"long",year:"numeric"}):"Date unavailable";if(!groups.has(label))groups.set(label,[]);groups.get(label).push(order)});
  let html="";
- groups.forEach((items,date)=>{html+='<div class="payments-date-group"><h5>'+esc(date)+'</h5>';items.forEach(order=>{const ref=shortOrderRef(order.id),status=paymentStatusLabel(order),method=order.payment_method==="card"?"Card selection":"Pay on collection";html+='<button type="button" class="payments-transaction" data-payment-order-id="'+esc(order.id)+'" aria-label="Open order '+esc(ref)+', '+esc(formatCurrency(order.subtotal))+', '+esc(status)+'"><span class="payments-transaction-id">Order #'+esc(ref)+'</span><strong class="payments-transaction-amount">'+formatCurrency(order.subtotal)+'</strong><span class="payments-transaction-status '+paymentStatusClass(order)+'">'+esc(status)+' · '+esc(method)+'</span></button>'});html+='</div>'});
+ groups.forEach((items,date)=>{html+='<div class="payments-date-group"><h5>'+esc(date)+'</h5>';items.forEach(order=>{const ref=shortOrderRef(order.id),status=paymentStatusLabel(order),method=order.payment_method==="card"?"Card selection":"Pay on collection";if(order.payment_method==="pay_at_appointment"){
+  html+='<div class="payments-transaction"><span class="payments-transaction-id">Booking #'+esc(ref)+'</span><strong class="payments-transaction-amount">'+formatCurrency(order.subtotal)+'</strong><span class="payments-transaction-status is-paid">'+esc(status)+'</span></div>';return
+ }html+='<button type="button" class="payments-transaction" data-payment-order-id="'+esc(order.id)+'" aria-label="Open order '+esc(ref)+', '+esc(formatCurrency(order.subtotal))+', '+esc(status)+'"><span class="payments-transaction-id">Order #'+esc(ref)+'</span><strong class="payments-transaction-amount">'+formatCurrency(order.subtotal)+'</strong><span class="payments-transaction-status '+paymentStatusClass(order)+'">'+esc(status)+' · '+esc(method)+'</span></button>'});html+='</div>'});
  if(filtered.length>visible.length)html+='<button type="button" class="payments-load-older" data-payments-load-older>Load older transactions ('+(filtered.length-visible.length)+')</button>';
  container.innerHTML=html;
 }
@@ -161,8 +164,10 @@ function render(doc){
  const key=period&&PERIODS[period.value]?period.value:"week",custom={start:customStart&&customStart.value,end:customEnd&&customEnd.value};
  if(customFields)customFields.hidden=key!=="custom";
  text(d,"paymentsRangeLabel",key==="custom"?periodDateLabel(key,custom,new Date()):PERIODS[key]+" · "+periodDateLabel(key,custom,new Date()));
+
  if(!state.loaded){
   const display=state.loading?"Loading…":"—";
+  text(d,"paymentsAppointmentReceipts",display);
   ["paymentsTotalSales","paymentsNetEarnings","paymentsPendingPayments","paymentsAvailableBalance","paymentsAwaitingBalance","paymentsPayoutBalance","paymentsPaidOut","paymentsCompletedOrders","paymentsAverageOrderValue","paymentsSalesGrowth","paymentsRefundedAmount"].forEach(id=>text(d,id,display));
   text(d,"paymentsNetEarningsNote","Payment fee data is not connected.");text(d,"paymentsPendingPaymentsNote","Provider-confirmed payments are not connected.");text(d,"paymentsAvailableBalanceNote","No settlement balance is available.");
   text(d,"paymentsAwaitingBalanceNote","StoreNest release tracking is not enabled.");text(d,"paymentsPayoutBalanceNote","No settlement account is connected.");text(d,"paymentsPaidOutNote","Payout records are not available.");
@@ -171,6 +176,7 @@ function render(doc){
   if(list)list.innerHTML="";return;
  }
  const data=summarizeOrders(state.orders,key,new Date(),custom);
+ text(d,"paymentsAppointmentReceipts",data.valid?formatCurrency(sum(rangeRows(state.receipts,data.range))):"—");
  if(!data.valid){
   ["paymentsTotalSales","paymentsNetEarnings","paymentsPendingPayments","paymentsCompletedOrders","paymentsAverageOrderValue","paymentsSalesGrowth","paymentsRefundedAmount"].forEach(id=>text(d,id,"—"));
   ["paymentsAvailableBalance","paymentsAwaitingBalance","paymentsPayoutBalance","paymentsPaidOut"].forEach(id=>text(d,id,"—"));
@@ -197,12 +203,12 @@ function render(doc){
   if(chart)chart.innerHTML=buildChartSvg(key,state.orders,new Date(),custom);
  }
  text(d,"paymentsAwaitingBalanceLabel","Awaiting Release");text(d,"paymentsPayoutBalanceLabel","Available");text(d,"paymentsPaidOutLabel","Paid Out");
- renderTransactions(list,search&&search.value,state.orders,state.transactionLimit);
+ renderTransactions(list,search&&search.value,state.orders.concat(state.receipts),state.transactionLimit);
 }
 function setBusiness(detail){
  const id=detail&&detail.businessId?String(detail.businessId):null;
  if(id===state.businessId){state.businessName=String(detail&&detail.businessName||state.businessName);render();return}
- state.businessId=id;state.businessName=String(detail&&detail.businessName||"");state.orders=[];state.loaded=false;state.loading=false;state.error="";state.transactionLimit=PAGE_SIZE;render();
+ state.businessId=id;state.businessName=String(detail&&detail.businessName||"");state.orders=[];state.receipts=[];state.loaded=false;state.loading=false;state.error="";state.transactionLimit=PAGE_SIZE;render();
  const section=root.document&&root.document.getElementById("paymentsDashboard");
  if(section&&!section.hidden)root.dispatchEvent(new CustomEvent("storenest:owner-payments-reload",{detail:{businessId:id}}));
 }
@@ -210,6 +216,8 @@ function setData(detail){
  const id=detail&&detail.businessId?String(detail.businessId):null;if(id!==state.businessId)return;
  state.businessName=String(detail&&detail.businessName||state.businessName||"");
  state.orders=(Array.isArray(detail&&detail.orders)?detail.orders:[]).map(normalizeOrder).filter(Boolean).filter(order=>order.business_id===state.businessId).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))||b.id.localeCompare(a.id));
+ state.receipts=(detail.receipts||[]).filter(row=>String(row.business_id)===id&&Number(row.payment_received_zar)>0)
+  .map(row=>({id:row.id,business_id:id,subtotal:row.payment_received_zar,created_at:row.payment_received_at,payment_method:"pay_at_appointment",payment_status:"paid"}));
  state.loaded=true;state.loading=false;state.error="";state.transactionLimit=PAGE_SIZE;render();
 }
 function upsertOrder(raw,businessId){
@@ -229,9 +237,9 @@ function init(doc){
  root.addEventListener("storenest:owner-orders-updated",event=>{const detail=event.detail||{};upsertOrder(detail.order,detail.businessId)});
  period.addEventListener("change",()=>render(d));
  [customStart,customEnd].forEach(input=>input&&input.addEventListener("change",()=>render(d)));
- search.addEventListener("input",()=>{state.transactionLimit=PAGE_SIZE;renderTransactions(list,search.value,state.orders,state.transactionLimit)});
+ search.addEventListener("input",()=>{state.transactionLimit=PAGE_SIZE;renderTransactions(list,search.value,state.orders.concat(state.receipts),state.transactionLimit)});
  list.addEventListener("click",event=>{
-  const older=event.target.closest("[data-payments-load-older]");if(older){state.transactionLimit+=PAGE_SIZE;renderTransactions(list,search.value,state.orders,state.transactionLimit);return}
+  const older=event.target.closest("[data-payments-load-older]");if(older){state.transactionLimit+=PAGE_SIZE;renderTransactions(list,search.value,state.orders.concat(state.receipts),state.transactionLimit);return}
   const order=event.target.closest("[data-payment-order-id]");if(order)root.dispatchEvent(new CustomEvent("storenest:owner-open-order",{detail:{businessId:state.businessId,orderId:order.dataset.paymentOrderId}}));
  });
 }
