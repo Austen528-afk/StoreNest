@@ -682,7 +682,7 @@ function marketplaceBusinessCard(b,items){
  if(b.section_id)params.set("category",b.section_id);
  if(activeMarketplaceCategory)params.set("returnCategory",activeMarketplaceCategory);
  const href="/storefront.html?"+params.toString();
- const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong><span>'+esc([b.category,b.location].filter(Boolean).join(" · "))+'</span></span>'+StoreNestShopStatus.badge(b)+'</a>';
+ const header='<a class="result-card" data-business-slug="'+esc(b.slug)+'" href="'+href+'"><span class="result-avatar">'+(b.logo_url?'<img src="'+esc(categoryThumbnails.get(b.logo_url)||b.logo_url)+'" alt="" loading="lazy" decoding="async">':esc(b.name.slice(0,1).toUpperCase()))+'</span><span class="result-content"><strong>'+esc(b.name)+'</strong>'+(b.location?'<span>'+esc(b.location)+'</span>':'')+'</span>'+StoreNestShopStatus.badge(b)+'</a>';
  return '<div class="market-business">'+header+marketplaceItemStrip(b,items)+'</div>';
 }
 function marketplaceItemStrip(b,items){
