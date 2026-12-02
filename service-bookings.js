@@ -6,7 +6,10 @@ const $=id=>document.getElementById(id);
 const money=value=>"R"+Number(value||0).toFixed(2);
 const isService=item=>item?.item_type==="service";
 const BOOKING_TRACKING_PREFIX="storenest_booking_tracking:";
-let bookingPrefillRequest=0;
+let bookingPrefillRequest=0,sections=[];
+function appointmentToday(){
+ return new Intl.DateTimeFormat("sv-SE",{timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+}
 function rememberCustomerBooking(request,userId){
  const key=BOOKING_TRACKING_PREFIX+(userId||"guest");
  try{
@@ -50,7 +53,8 @@ function bookingFeeLabel(item,context=business){
  if(min!=null&&max!=null&&Number(min)!==Number(max))return "Booking fee: "+money(min)+" – "+money(max);
  return "Booking fee: "+money(min??max);
 }
-function setContext(nextClient,nextBusiness,items){
+function setContext(nextClient,nextBusiness,items,nextSections=[]){
+ sections=nextSections;
  client=nextClient;business=nextBusiness;
  const serviceOnly=window.StoreNestCategoryId?.(business?.category)==="events-decor"||(items.length>0&&items.every(isService));
  document.body.dataset.catalogMode=serviceOnly?"services":"mixed";
@@ -129,9 +133,24 @@ function open(item,trigger,options={}){
   ? "Estimated from "+money(activeBookingEstimatedPrice)+" · "+baseLabel+" base"
   : baseLabel;
  form.elements.namedItem("notes").value=String(options?.specialInstructions||"").slice(0,1500);
+ const appointment=isService(item)&&sections.some(section=>section.id===item.category_id&&section.section_item_type==="appointment");
+ const time=form.elements.namedItem("appointment_time");
+ $("appointmentTimeField").hidden=!appointment;time.disabled=!appointment;time.required=appointment;
+ form.elements.namedItem("guest_count").closest("label").hidden=appointment;
+ if(appointment){
+  $("bookingEyebrow").textContent="APPOINTMENT REQUEST";
+  $("bookingTitle").textContent="Request an appointment";
+  $("bookingIntro").textContent="Choose your preferred date and time. No payment is required.";
+  $("bookingDateFieldText").textContent="Preferred appointment date";
+  $("bookingLocationFieldText").textContent="Appointment location";
+  form.elements.namedItem("event_location").placeholder="Town, area or appointment location";
+  $("bookingNotesFieldText").textContent="Appointment notes (optional)";
+  form.elements.namedItem("notes").placeholder="Anything the business should know?";
+  $("bookingHelp").textContent="Provide a phone number or email. Your request stays pending until the business responds.";
+ }
  const feeText=bookingFeeLabel(item),fee=$("bookingPackageFee");fee.textContent=feeText;fee.hidden=!feeText;
  const date=form.elements.namedItem("event_date");
- date.min=todayLocalDate();date.value="";
+ date.min=appointment?appointmentToday():todayLocalDate();date.value="";
  $("bookingBackdrop").hidden=false;document.body.style.overflow="hidden";
  void prefillBookingCustomerDetails(form,requestId);
  if(!window.matchMedia("(pointer: coarse)").matches)form.elements.namedItem("customer_name").focus();
@@ -151,7 +170,12 @@ $("bookingRequestForm").addEventListener("submit",async e=>{
  const d=new FormData(form);
  const phone=String(d.get("contact_phone")||"").trim(),email=String(d.get("contact_email")||"").trim();
  if(!phone&&!email){errorBox.textContent="Enter a phone number or email so the business can reach you.";errorBox.hidden=false;return}
- if(String(d.get("event_date")||"")<todayLocalDate()){errorBox.textContent="Please choose today or a future date.";errorBox.hidden=false;return}
+ const appointment=!form.elements.namedItem("appointment_time").disabled;
+ const preferredTime=String(d.get("appointment_time")||"");
+ if(appointment&&(!preferredTime||!(Date.parse(d.get("event_date")+"T"+preferredTime+":00+02:00")>Date.now()))){
+  errorBox.textContent="Choose a future appointment date and time (SAST).";errorBox.hidden=false;return;
+ }
+ if(String(d.get("event_date")||"")<(appointment?appointmentToday():todayLocalDate())){errorBox.textContent="Please choose today or a future date.";errorBox.hidden=false;return}
  submit.disabled=true;submit.textContent="Sending…";errorBox.hidden=true;
  try{
   const payload={
@@ -171,6 +195,7 @@ $("bookingRequestForm").addEventListener("submit",async e=>{
     return (prefix+(prefix&&customerNotes?"\n\n":"")+customerNotes.slice(0,Math.max(0,1500-prefix.length-(prefix&&customerNotes?2:0)))).slice(0,1500);
    })()
   };
+  if(appointment)payload.appointment_time=preferredTime;
   // The account ID is verified by Supabase RLS; guests retain a private tracking token on this device.
   let userId=null;
   try{
@@ -201,7 +226,9 @@ $("bookingRequestForm").addEventListener("submit",async e=>{
   window.dispatchEvent(new Event("storenest:booking-created"));
   form.hidden=true;$("bookingSuccess").hidden=false;
   const message=$("bookingSuccess").querySelector("p");
-  if(message)message.textContent=isLocalServiceOffer(activeItem,business)
+  if(message)message.textContent=appointment
+   ?"Your appointment request is pending. The business will respond to your preferred date and time. Track the request under My Bookings."
+   :isLocalServiceOffer(activeItem,business)
    ?"Your service request was sent to the business. Track its progress under My Bookings on the StoreNest home page. The business will confirm the appointment."
    :"Your request was sent to the business. Track its progress under My Bookings on the StoreNest home page. A request is not a confirmed reservation.";
   $("bookingDone").focus();
