@@ -20,8 +20,9 @@ window.StoreNestAppointmentResponse = function(client, request, action, refresh,
   dialog.setAttribute("aria-labelledby","appointmentResponseTitle");
  }
  dialog.innerHTML='<form style="display:grid;gap:'+ (card?'.5rem;max-width:24rem;margin-top:.75rem':'.85rem')+'">'+(card?'':'<h3 id="appointmentResponseTitle"></h3><p data-current></p>')+
-  (proposes?'<label>Suggested date <input required type="date" name="date"></label><label>Suggested time (SAST) <input required type="time" name="time"></label>':'')+
-  (editing?'<label>Appointment requirements <textarea name="requirements" maxlength="1500"></textarea></label>':'')+
+  (proposes?'<label>Suggested date <input required type="date" name="date"></label>':'')+
+  (proposes&&request.time?'<label>Suggested time (SAST) <input required type="time" name="time"></label>':'')+
+  (editing?'<label>Booking requirements <textarea name="requirements" maxlength="1500"></textarea></label>':'')+
   (action==="offer"?'<label>Message (optional) <textarea name="note" maxlength="500"></textarea></label>':'')+
   '<p role="alert" hidden></p><div><button type="button">Back</button> <button type="submit"></button></div></form>';
  (card||document.body).append(dialog);
@@ -29,9 +30,10 @@ window.StoreNestAppointmentResponse = function(client, request, action, refresh,
  send.textContent=editing?"Save changes":card?"Send note":titles[action];
  if(!card){
   dialog.querySelector("h3").textContent=titles[action];
-  dialog.querySelector("[data-current]").textContent="Current proposal: "+request.date+" at "+request.time.slice(0,5)+" SAST";
+  dialog.querySelector("[data-current]").textContent="Current proposal: "+request.date+(request.time?" at "+request.time.slice(0,5)+" SAST":"")+
+   (editing&&request.status==="awaiting_payment"?". Saving changes sends this booking back to the business for approval.":"");
  }
- if(proposes){form.elements.date.value=request.date;form.elements.time.value=request.time.slice(0,5)}
+ if(proposes){form.elements.date.value=request.date;if(request.time)form.elements.time.value=request.time.slice(0,5)}
  if(editing)form.elements.requirements.value=request.notes||"";
  function close(){
   if(!card){dialog.close();return}
@@ -44,7 +46,7 @@ window.StoreNestAppointmentResponse = function(client, request, action, refresh,
  form.onsubmit=async e=>{
   e.preventDefault();if(send.disabled)return;
   const params={p_booking_id:request.id,p_version:request.version,p_action:action,p_token:request.token||null};
-  if(proposes){params.p_date=form.elements.date.value;params.p_time=form.elements.time.value}
+  if(proposes){params.p_date=form.elements.date.value;params.p_time=form.elements.time?.value||null}
   if(action==="offer")params.p_note=form.elements.note.value.trim();
   send.disabled=back.disabled=true;
   try{
