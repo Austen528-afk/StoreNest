@@ -23,7 +23,11 @@ function todayLocalDate(){
  const d=new Date(),pad=n=>String(n).padStart(2,"0");
  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 }
-function isBookingOffer(item,context=business){return isService(item)||window.StoreNestCategoryId?.(context?.category)==="events-decor"}
+function isBookingOffer(item,context=business){
+ if(isService(item))return true;
+ return window.StoreNestCategoryId?.(context?.category)==="events-decor"
+  && !sections.some(section=>section.id===item?.category_id&&section.section_item_type==="product");
+}
 function isLocalServiceOffer(item,context=business){return window.StoreNestCategoryId?.(context?.category)==="local-services"&&isService(item)}
 function usesOptionalBookingPricing(item,context=business){const category=window.StoreNestCategoryId?.(context?.category);return category==="events-decor"||(category==="local-services"&&isService(item))}
 function priceLabel(item,context=business){
@@ -56,7 +60,7 @@ function bookingFeeLabel(item,context=business){
 function setContext(nextClient,nextBusiness,items,nextSections=[]){
  sections=nextSections;
  client=nextClient;business=nextBusiness;
- const serviceOnly=window.StoreNestCategoryId?.(business?.category)==="events-decor"||(items.length>0&&items.every(isService));
+ const serviceOnly=items.length>0&&items.every(item=>isBookingOffer(item,business));
  document.body.dataset.catalogMode=serviceOnly?"services":"mixed";
  if(serviceOnly){
   const footer=document.querySelector(".footer span:last-child");

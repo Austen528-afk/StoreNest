@@ -3035,7 +3035,7 @@ function renderPublishedStorefront(root,client,business,items,storefrontSections
    activePublicBusiness=business;activePublicSections=storefrontSections||[];
    availableItems=items.filter(item=>item?.is_available!==false).map(item=>readOnly?item:mapPublishedR2Media(item));
    if(!readOnly)restoreCurrentStoreBasket(business);
-   if(client&&!readOnly)window.StoreNestBookings.setContext(client,business,availableItems,activePublicSections);
+   window.StoreNestBookings.setContext(client,business,availableItems,activePublicSections);
    // Do not add dashboard preview frames to customer browsing history.
    if(!readOnly)try{
      const key="storenest:recent-businesses:v1";
@@ -3248,7 +3248,7 @@ async function loadOwnerCataloguePreview(root,slug){
   const business=b.data;
   const [catalog,sections]=await Promise.all([
    client.from("business_items").select("id,name,item_type,description,price,price_range_min,price_range_max,booking_fee,booking_fee_min,booking_fee_max,image_url,media_urls,decor_color_sets,fashion_color_sets,category_id,customization_options,is_available").eq("business_id",business.id).order("display_order").order("created_at",{ascending:false}),
-   client.from("business_categories").select("id,name,description,display_style,display_order").eq("business_id",business.id).order("display_order").order("name")
+   client.from("business_categories").select("id,name,description,display_style,display_order,section_item_type").eq("business_id",business.id).order("display_order").order("name")
   ]);
   if(catalog.error||sections.error)throw Error("Catalogue could not load.");
   const items=[];
