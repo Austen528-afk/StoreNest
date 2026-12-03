@@ -61,3 +61,19 @@ test("legacy diagnostic pages use deployment-scoped database configuration", () 
   assert.match(hq, /StoreNestSupabaseRuntime/);
   assert.match(r2, /StoreNestSupabaseRuntime/);
 });
+
+test("provider verification logs only safe error categories", async (t) => {
+  const { createPaystackTestClient } = require("../server/paystack/client.cjs");
+  const warning = t.mock.method(console, "warn", () => {});
+  const env = {
+    PAYSTACK_TEST_MODE: "true", PAYSTACK_SECRET_KEY: "sk_test_fixture",
+    PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE: "fixture",
+    VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feat/paystack-card-payments",
+  };
+  const client = createPaystackTestClient({ env, fetchImpl: async () =>
+    Response.json({status: false, message: "Transaction reference not found: private fixture text"}, {status: 404}) });
+  await assert.rejects(client.verifyPreauthorization({reference: "fixture-reference"}), /Paystack request failed/);
+  assert.deepEqual(warning.mock.calls[0].arguments, ["Paystack Test Mode response", {
+    operation: "verify", httpStatus: 404, reason: "reference_not_found",
+  }]);
+});

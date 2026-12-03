@@ -113,6 +113,20 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
       try { payload = parsePaystackJson(await response.text()); }
       catch { throw new Error(`Paystack returned an unreadable response (${response.status})`); }
       if (!response.ok || payload?.status !== true) {
+        // Log fixed categories only. Provider text can contain customer data.
+        if (path === "/preauthorization/initialize" || path.startsWith("/preauthorization/verify/")) {
+          const message = typeof payload?.message === "string" ? payload.message : "";
+          let reason = "provider_rejected";
+          if (/invalid (?:api |secret )?key|invalid authorization|unauthorized/i.test(message)) reason = "authentication_rejected";
+          else if (/not enabled|not allowed|not available for|not permitted|access denied/i.test(message)) reason = "access_restricted";
+          else if (/(reference|transaction|preauthorization|pre-authorization).*(not found|does not exist)|no (transaction|preauthorization) (was )?found/i.test(message)) reason = "reference_not_found";
+          else if (/split|subaccount|bearer/i.test(message)) reason = "split_rejected";
+          console.warn("Paystack Test Mode response", {
+            operation: method === "GET" ? "verify" : "initialize",
+            httpStatus: response.status,
+            reason,
+          });
+        }
         throw new Error(`Paystack request failed (${response.status})`);
       }
       return payload;
