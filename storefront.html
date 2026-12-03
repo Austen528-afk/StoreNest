@@ -39,7 +39,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
 .hero-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .hero:has(.hero-cover):before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#1e1817ed 0%,#1e1817a1 66%,#1e181785 100%)}
 .hero-top{display:flex;align-items:start;justify-content:space-between;gap:16px}
-.brand-details{min-width:0}.brand-heading{display:flex;align-items:center;gap:10px}.brand-location>span{display:block;font-size:.875rem;overflow-wrap:anywhere}
+.brand-details{min-width:0}.brand-heading{display:flex;align-items:center;gap:10px}
 .store-identity{display:flex;align-items:center;gap:10px;min-width:0}
 .store-logo{width:35px;height:35px;border-radius:9px;object-fit:cover}
 .brand-name{font-size:clamp(20px,2.4vw,27px);font-weight:850;letter-spacing:-.035em;overflow-wrap:anywhere}
@@ -53,7 +53,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
 .layout-showcase{min-height:330px}.layout-compact{min-height:170px}
 .welcome{margin:16px 0 0;background:#fff;border:1px solid #e9e9e9;border-radius:12px;padding:15px 17px;color:#444;font-size:13px;line-height:1.6}
 .contacts{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:13px}
-.contacts:empty{display:none}
+.contacts .brand-location{display:contents}
+.contacts .brand-location>span{max-width:100%;overflow-wrap:anywhere}
+.contacts:has(>.brand-location:only-child:empty){display:none}
 .contacts a,.contacts span{font-size:11px;text-decoration:none;color:#555;background:#eee;padding:7px 11px;border-radius:100px}
 .contacts a:hover{background:#e1e1e1;color:#111}
 .catalog-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:23px 0 17px}
@@ -2750,7 +2752,7 @@ function renderStorefrontHero(business,cfg,options={}){
  const cover=resolveAsset(cfg.hero);
  const videoCover=/\.(mp4|webm)(?:[?#]|$)/i.test(cover)||Boolean(options.preview&&cfg.heroIsVideo);
  const logo=resolveAsset(preview?(cfg.logo||business.logo_url):business.logo_url);
-   const identity='<div class="brand-details"><div class="brand-heading"><span class="brand-name">'+esc(business.name)+'<span class="brand-dot">.</span></span>'+StoreNestShopStatus.badge(business)+'</div><div class="brand-location">'+storefrontLocationLines(business)+'</div></div>';
+   const identity='<div class="brand-details"><div class="brand-heading"><span class="brand-name">'+esc(business.name)+'<span class="brand-dot">.</span></span>'+StoreNestShopStatus.badge(business)+'</div></div>';
    const standardHero=
      '<section class="hero layout-'+layout+'">'+(cover?(videoCover?'<video class="hero-cover-video" src="'+esc(cover)+'" autoplay muted loop playsinline webkit-playsinline preload="auto" aria-hidden="true"></video>':'<img class="hero-cover" src="'+esc(cover)+'" alt="" fetchpriority="high" decoding="async">'):'')+
      '<div class="hero-top"><div class="store-identity">'+(logo?'<img class="store-logo" src="'+esc(logo)+'" alt="">':'')+
@@ -3190,7 +3192,7 @@ const cardForItem=item=>{
    const renderedHero=renderStorefrontHero(business,cfg,{featuredImage:galleryPhotos(availableItems.find(item=>galleryPhotos(item).length)||availableItems[0])[0]||""});
    root.innerHTML=renderedHero+
      (cfg.welcome?'<div class="welcome">'+esc(cfg.welcome)+'</div>':'')+
-     '<div class="contacts">'+contacts.join("")+'</div>'+
+     '<div class="contacts">'+contacts.join("")+'<div class="brand-location">'+storefrontLocationLines(business)+'</div></div>'+
      '<div id="catalog" class="catalog-area">'+catalogueMarkup+'</div>';
    root.querySelectorAll("[data-decor-photo-track]").forEach(wireDecorPhotoTrack);
    root.querySelectorAll("[data-fashion-photo-track]").forEach(wireFashionPhotoTrack);
