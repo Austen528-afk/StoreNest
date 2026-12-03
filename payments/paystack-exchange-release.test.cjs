@@ -18,6 +18,8 @@ function orderAllocation(overrides = {}) {
   });
 }
 
+const captureTestTime = Date.parse("2026-11-28T12:00:00.000Z");
+
 function captureSnapshot(overrides = {}) {
   return {
     paymentMethod: "card",
@@ -162,14 +164,14 @@ test("unverified bank mapping, invalid order values, and insecure callback URLs 
 });
 
 test("authorization, ready status, expiry, and duplicate capture requests cannot release funds", () => {
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentMethod: "pay_on_collection" })), /Only a card order/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ orderStatus: "ready" })), /not been completed/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ collectionPinConsumedAt: null })), /PIN verification/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentState: "payment_captured" })), /funds are not reserved/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAttemptExists: true })), /already been requested/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentMethod: "pay_on_collection" }), captureTestTime), /Only a card order/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ orderStatus: "ready" }), captureTestTime), /not been completed/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ collectionPinConsumedAt: null }), captureTestTime), /PIN verification/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ paymentState: "payment_captured" }), captureTestTime), /funds are not reserved/);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAttemptExists: true }), captureTestTime), /already been requested/);
   assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ authorizationExpiresAt: "2026-11-27T00:00:00.000Z" }), Date.parse("2026-11-28T00:00:00.000Z")), /expired/);
-  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAmountCents: 10565 })), /exceeds/);
-  assert.equal(exchange.assertCaptureEligible(captureSnapshot(), Date.parse("2026-11-28T12:00:00.000Z")), true);
+  assert.throws(() => exchange.assertCaptureEligible(captureSnapshot({ captureAmountCents: 10565 }), captureTestTime), /exceeds/);
+  assert.equal(exchange.assertCaptureEligible(captureSnapshot(), captureTestTime), true);
   assert.throws(() => exchange.transitionPaymentState("authorized", "capture_requested"), /not allowed/);
 });
 
@@ -190,7 +192,7 @@ test("capture orchestration calls the trusted database claim before Paystack and
     },
   };
 
-  const result = await exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider });
+  const result = await exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider, now: captureTestTime });
   assert.deepEqual(calls, [
     ["claim", "order-1"],
     ["capture", "sn-pre-test-order-001", 10564],
@@ -242,8 +244,8 @@ test("parallel calls are serialized by the required atomic repository claim", as
   };
   const provider = { async capturePreauthorization() { captureCalls += 1; return { data: { status: "ongoing" } }; } };
   const results = await Promise.all([
-    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider }),
-    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider }),
+    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider, now: captureTestTime }),
+    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider, now: captureTestTime }),
   ]);
   assert.equal(captureCalls, 1);
   assert.equal(results.filter(result => result.requested).length, 1);
@@ -258,7 +260,7 @@ test("ambiguous network outcomes are not retried as a second capture", async () 
   };
   const provider = { async capturePreauthorization() { throw new Error("temporary failure"); } };
   await assert.rejects(
-    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider }),
+    exchange.requestCaptureAfterVerifiedCollection({ orderId: "order-1", repository, provider, now: captureTestTime }),
     /outcome is uncertain/,
   );
   assert.equal(uncertaintyRecorded, true);
