@@ -1,7 +1,7 @@
 /* Both sides review the same SAST slot before sending a versioned response. */
 window.StoreNestAppointmentResponse = function(client, request, action, refresh, offerButton){
  const editing=action==="edit";
- const titles={edit:"Edit booking",approve:"Approve appointment",offer:"Send back note",decline:"Decline appointment",accept:"Accept alternative",counter:"Suggest another time",cancel:"Cancel appointment"};
+ const titles={edit:"Edit booking",approve:request.time?"Approve appointment":"Approve booking",offer:request.time?"Send back note":"Suggest another date",decline:request.time?"Decline appointment":"Decline booking",accept:"Accept alternative",counter:request.time?"Suggest another time":"Suggest another date",cancel:request.time?"Cancel appointment":"Cancel booking"};
  const proposes=editing||action==="offer"||action==="counter";
  const card=offerButton?.closest(".booking-request-card");
  const existing=card?.querySelector("[data-offer-form]");

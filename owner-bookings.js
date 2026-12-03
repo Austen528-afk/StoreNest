@@ -104,11 +104,13 @@ function render(){
   if(r.contact_phone){const tel=r.contact_phone.replace(/[^\d+]/g,"");contact.push('<a href="tel:'+esc(tel)+'">'+esc(r.contact_phone)+'</a>')}
   if(r.contact_email)contact.push('<a href="mailto:'+encodeURIComponent(r.contact_email)+'">'+esc(r.contact_email)+'</a>');
   const noteButton=r.status==="pending"&&r.customer_user_id?'<button type="button" data-booking-chat="'+esc(r.id)+'">Send back note</button>':"";
-  const actions=r.appointment_time&&r.status==="pending"
-   ? '<button type="button" data-appointment-action="approve" data-booking-id="'+esc(r.id)+'">Approve</button>'+noteButton+'<button type="button" data-appointment-action="decline" data-booking-id="'+esc(r.id)+'">Decline</button>'
+  const sharedFlow=r.appointment_time||r.is_consultation;
+  const dateOffer=r.is_consultation?'<button type="button" data-appointment-action="offer" data-booking-id="'+esc(r.id)+'">Suggest another date</button>':"";
+  const actions=sharedFlow&&r.status==="pending"
+   ? '<button type="button" data-appointment-action="approve" data-booking-id="'+esc(r.id)+'">Approve</button>'+noteButton+dateOffer+'<button type="button" data-appointment-action="decline" data-booking-id="'+esc(r.id)+'">Decline</button>'
    :r.status==="pending"?
     '<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="accepted">Accept request</button>'+noteButton+'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="declined">Decline</button>':
-    r.status==="confirmed"&&r.appointment_time?'<form data-verify-appointment="'+esc(r.id)+'" class="owner-order-pin-check"><label>Customer appointment PIN<input name="pin" type="text" inputmode="numeric" required pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 digits"></label><button type="submit">Verify PIN &amp; Complete</button><small role="status"></small></form>':
+    r.status==="confirmed"&&sharedFlow?'<form data-verify-appointment="'+esc(r.id)+'" class="owner-order-pin-check"><label>Customer '+(r.is_consultation?"booking":"appointment")+' PIN<input name="pin" type="text" inputmode="numeric" required pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 digits"></label><button type="submit">Verify PIN &amp; Complete</button><small role="status"></small></form>':
     r.status==="accepted"?'<button type="button" data-booking-id="'+esc(r.id)+'" data-booking-status="completed">Mark service complete</button>':'';
   card.innerHTML=
    '<div class="booking-request-top"><div><div class="booking-request-title">'+esc(itemName)+'</div><div class="booking-request-meta">Requested by '+esc(r.customer_name)+' · '+esc(submitted)+'</div></div><span class="booking-request-status '+esc(r.status)+'">'+esc(status)+'</span></div>'+
