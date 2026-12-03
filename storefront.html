@@ -706,7 +706,7 @@ body[data-local-services-layout="true"] .service-action-row{width:100%;min-width
 #galleryDialog:is(.gallery-fashion-style,.gallery-home-living-style) #galleryProductActionRow,
 #galleryDialog.gallery-fashion-style #galleryFashionColors .gallery-fashion-colors-heading,
 #galleryDialog:is(.gallery-fashion-style,.gallery-home-living-style) #galleryPosition{display:none!important}
-#galleryDialog:is(.gallery-fashion-style,.gallery-home-living-style) #galleryBottom{height:0;min-height:0;margin:0;padding:0;overflow:hidden}
+#galleryDialog:is(.gallery-fashion-style,.gallery-home-living-style):not(.gallery-consultation) #galleryBottom{height:0;min-height:0;margin:0;padding:0;overflow:hidden}
 #galleryDialog.gallery-fashion-style #galleryFashionSizes:not([hidden]){display:block!important}
 #galleryDialog.gallery-fashion-style #galleryFashionSizes[hidden]{display:none!important}
 #galleryDialog.gallery-booking-style .gallery-booking-details{display:block;padding:17px 22px 0;background:var(--canvas,#f8f6f1);border-top:1px solid var(--border,#e8e1d6)}
@@ -2492,11 +2492,15 @@ $("galleryChoiceGroups").addEventListener("change",event=>{
  updateGalleryOptionsPrice();
 });
 
+function isConsultationService(item){
+ return item.item_type==="service"&&activePublicSections.some(section=>section.id===item.category_id&&section.section_item_type==="consultation");
+}
 function openProductGallery(id,trigger,cartKey=null){
  const item=availableItems.find(row=>row.id===id);if(!item)return;
  window.StoreNestAnalyticsTracker?.productView(activePublicBusiness?.id,item.id);
  const isBookingOffer=window.StoreNestBookings.isBookingOffer(item,activePublicBusiness);
  const businessCategoryId=window.StoreNestCategoryId(activePublicBusiness?.category);
+ const consultation=isConsultationService(item);
  const isLocalServiceBooking=isBookingOffer&&businessCategoryId==="local-services";
  const isEditorialBooking=isBookingOffer&&["events-decor","local-services"].includes(businessCategoryId);
  const isPersonalServices=businessCategoryId==="beauty";
@@ -2526,7 +2530,8 @@ function openProductGallery(id,trigger,cartKey=null){
   galleryIndex=Number.isInteger(requestedPhotoIndex)&&entries[requestedPhotoIndex]?.decorPhotoSetId===activeGalleryDecorSetId?requestedPhotoIndex:Math.max(firstSetIndex,0);
  }
  $("galleryDialog").classList.toggle("gallery-booking-style",isEditorialBooking);
- $("galleryDialog").classList.toggle("gallery-photo-only",isEditorialBooking&&!hasStorefrontBookingOptions(item));
+ $("galleryDialog").classList.toggle("gallery-consultation",consultation);
+ $("galleryDialog").classList.toggle("gallery-photo-only",isEditorialBooking&&!consultation&&!hasStorefrontBookingOptions(item));
  $("galleryDialog").classList.toggle("gallery-fashion-style",isStorefrontFashionProduct(item));
  $("galleryDialog").classList.toggle("gallery-home-living-style",isHomeLiving);
  $("galleryDialog").classList.toggle("gallery-personal-services",isPersonalServices);
@@ -2548,7 +2553,7 @@ function openProductGallery(id,trigger,cartKey=null){
  $("galleryProductAdd").textContent=editRow?"Save changes":"＋ Add";
  $("galleryProductPrice").textContent=storefrontProductPriceLabel(item);
  $("galleryServicePrice").textContent=window.StoreNestBookings.priceLabel(item,activePublicBusiness);
- $("galleryAdd").textContent=isBookingOffer?(isLocalServiceBooking?"Request a service":"Request booking"):"＋ Add";
+ $("galleryAdd").textContent=isBookingOffer?(isLocalServiceBooking&&!consultation?"Request a service":"Request booking"):"＋ Add";
  renderGalleryOptions(item,editRow?.selection||{});
  if(editRow)$("galleryNotes").value=editRow.note||"";
  updateGalleryOptionsPrice();
@@ -3095,7 +3100,8 @@ const cardForItem=item=>{
      const displayedEntries=hasDecorColorSets&&colorSets.length?colorSets.flatMap(set=>set.entries.map(entry=>({...entry,decorPhotoSetId:set.id,decorPhotoSetName:set.name}))):fashionEntries.length?fashionEntries:mediaEntries;
      const media=displayedEntries.map(entry=>entry.url),firstEntry=displayedEntries[0],first=firstEntry?.url||"",count=media.length;
      const bookingFee=service?window.StoreNestBookings.bookingFeeLabel(item,business):"";
-     const action=service?(localServiceBooking?"Request service":"Request booking"):"Add";
+     const consultation=isConsultationService(item);
+     const action=service?(localServiceBooking&&!consultation?"Request service":"Request booking"):"Add";
      const messageBusiness=service?serviceMessageAction(business,item):"";
      const setAttribute=hasConfiguredColorSets&&firstColorSet?' data-decor-set-id="'+esc(firstColorSet.id)+'"':"";
      const initialSetName=hasConfiguredColorSets&&firstColorSet?firstColorSet.name:"";
@@ -3125,14 +3131,16 @@ const cardForItem=item=>{
        '</div>'+
        (count>1?'<span class="photo-count fashion-photo-count" data-fashion-photo-count aria-live="polite" aria-atomic="true">1 / '+count+'</span>':'')
      ):'';
-     const actionButton='<button class="add" type="button" data-add-item="'+esc(item.id)+'"'+(hasConfiguredColorSets?' data-decor-color-set-name="'+esc(initialSetName)+'"':"")+' aria-label="'+(service?(localServiceBooking?"Request service for ":"Request booking for "):"Add ")+esc(item.name)+(service?"":" to basket")+'">'+(service?"":'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>')+action+'</button>';
+     const actionButton='<button class="add" type="button" data-add-item="'+esc(item.id)+'"'+(hasConfiguredColorSets?' data-decor-color-set-name="'+esc(initialSetName)+'"':"")+' aria-label="'+(service?(localServiceBooking&&!consultation?"Request service for ":"Request booking for "):"Add ")+esc(item.name)+(service?"":" to basket")+'">'+(service?"":'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>')+action+'</button>';
+     const cardAction=consultation?'<div class="consultation-booking-action">'+actionButton+'</div>':
+      service?'<div class="service-action-row">'+actionButton+messageBusiness+'</div>':actionButton;
      if(editorialServiceBooking){
        const colorPicker=hasConfiguredColorSets&&colorSets.length?'<div class="decor-color-set-picker" data-decor-color-picker="'+esc(item.id)+'"><span class="decor-color-set-label">Colour theme</span><div class="decor-color-set-options" role="group" aria-label="Choose a décor colour theme">'+colorSets.map((set,index)=>'<button type="button" class="decor-color-set-option" data-decor-color-set="'+esc(set.id)+'" data-item-id="'+esc(item.id)+'" aria-pressed="'+String(index===0)+'">'+esc(set.name)+'</button>').join("")+'</div></div>':"";
        const description=hasConfiguredColorSets&&firstColorSet?.description?firstColorSet.description:(item.description||"");
-       return '<article class="card decor-service-feed-card'+(cateringBooking?' catering-service-feed-card':'')+'"><div class="decor-service-feed-title"><h3>'+titleButton+'</h3></div><button type="button" class="item-open decor-service-feed-open" data-open-product="'+esc(item.id)+'"'+setAttribute+' aria-label="View '+esc(item.name)+' photos, description and booking details"><div class="art decor-photo-carousel">'+decorArtwork+'</div></button><div class="decor-service-feed-details">'+colorPicker+'<p class="decor-service-description" data-decor-color-description="'+esc(item.id)+'"'+(description?'':' hidden')+'>'+esc(description)+'</p><div class="decor-service-prices"><strong class="decor-service-price">'+esc(window.StoreNestBookings.priceLabel(item,business))+'</strong>'+(bookingFee?'<span class="decor-service-fee">'+esc(bookingFee)+'</span>':'')+'</div><div class="service-action-row">'+actionButton+messageBusiness+'</div></div></article>';
+       return '<article class="card decor-service-feed-card'+(cateringBooking?' catering-service-feed-card':'')+'"><div class="decor-service-feed-title"><h3>'+titleButton+'</h3></div><button type="button" class="item-open decor-service-feed-open" data-open-product="'+esc(item.id)+'"'+setAttribute+' aria-label="View '+esc(item.name)+' photos, description and booking details"><div class="art decor-photo-carousel">'+decorArtwork+'</div></button><div class="decor-service-feed-details">'+colorPicker+'<p class="decor-service-description" data-decor-color-description="'+esc(item.id)+'"'+(description?'':' hidden')+'>'+esc(description)+'</p><div class="decor-service-prices"><strong class="decor-service-price">'+esc(window.StoreNestBookings.priceLabel(item,business))+'</strong>'+(bookingFee?'<span class="decor-service-fee">'+esc(bookingFee)+'</span>':'')+'</div>'+cardAction+'</div></article>';
      }
      const visibleArtwork=isFashionCard&&count>1?fashionArtwork:artwork;
-     return '<article class="card"><button type="button" class="item-open'+(isFashionCard&&count>1?' fashion-photo-carousel':'')+'" data-open-product="'+esc(item.id)+'" aria-label="View '+esc(item.name)+' photos, videos and details"><div class="art">'+visibleArtwork+'</div></button><div class="item-body"><h3>'+titleButton+'</h3><div class="item-bottom"><span class="price">'+esc(service?window.StoreNestBookings.priceLabel(item,business):storefrontProductPriceLabel(item))+'</span>'+(service?'<div class="service-action-row">':'')+actionButton+(service?messageBusiness+'</div>':"")+'</div>'+(service&&bookingFee?'<div class="service-disclaimer"><strong>'+esc(bookingFee)+'</strong></div>':"")+'</div></article>';
+     return '<article class="card"><button type="button" class="item-open'+(isFashionCard&&count>1?' fashion-photo-carousel':'')+'" data-open-product="'+esc(item.id)+'" aria-label="View '+esc(item.name)+' photos, videos and details"><div class="art">'+visibleArtwork+'</div></button><div class="item-body"><h3>'+titleButton+'</h3><div class="item-bottom"><span class="price">'+esc(service?window.StoreNestBookings.priceLabel(item,business):storefrontProductPriceLabel(item))+'</span>'+(consultation?'':cardAction)+'</div>'+(service&&bookingFee?'<div class="service-disclaimer"><strong>'+esc(bookingFee)+'</strong></div>':"")+(consultation?cardAction:'')+'</div></article>';
    };
    const cardGridClass=items=>items.some(item=>["events-decor","local-services"].includes(window.StoreNestCategoryId(business.category))&&window.StoreNestBookings.isBookingOffer(item,business))?"grid decor-booking-feed-grid":"grid";
    const hasProducts=availableItems.some(item=>item.item_type==="product");
