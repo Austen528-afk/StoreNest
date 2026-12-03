@@ -16,6 +16,27 @@ function fixedCatalogueAmount(item){
  return amount!=null&&Number.isFinite(numeric)&&numeric>0&&numeric<10000000000
   &&Math.abs(numeric*100-Math.round(numeric*100))<0.000001?numeric:null;
 }
+function consultationPricingForm(row,item){
+ const min=item?.price_range_min,max=item?.price_range_max;
+ const fixed=min==null&&max==null?(Number(item?.price)>0?item.price:null):
+  (min!=null&&max!=null&&Number(min)===Number(max)?min:null);
+ const total=fixed??row.consultation_total_zar??"",deposit=row.consultation_deposit_zar??"";
+ const saved=row.consultation_total_zar!=null;
+ const balanceLabel="Balance after deposit payment";
+ const form='<form class="consultation-pricing" data-consultation-pricing="'+esc(row.id)+'" data-version="'+esc(row.updated_at)+'">'+
+  '<label>Total Service Price (ZAR)<input type="number" name="total" required min="0" max="9999999999.99" step="0.01" value="'+esc(total)+'"'+(fixed!=null?' readonly':'')+'></label>'+
+  '<label>Agreed Deposit (ZAR)<input type="number" name="deposit" required min="0" step="0.01"'+(total!==""?' max="'+esc(total)+'"':'')+' value="'+esc(deposit)+'"></label>'+
+  '<div>'+balanceLabel+': <output>'+consultationBalance(total,deposit)+'</output></div>'+
+  '<button type="submit">Save pricing</button><small role="status"></small></form>';
+ if(!saved)return form;
+ return '<div class="booking-request-details"><div><small>Total Service Price</small><strong>'+money(row.consultation_total_zar)+'</strong></div>'+
+  '<div><small>Agreed Deposit</small><strong>'+money(deposit)+'</strong></div><div><small>'+balanceLabel+'</small><strong>'+
+  consultationBalance(row.consultation_total_zar,deposit)+'</strong></div></div><details><summary>Edit pricing</summary>'+form+'</details>';
+}
+function consultationBalance(total,deposit){
+ if(total===""||deposit===""||Number(deposit)<0||Number(deposit)>Number(total))return "—";
+ return money((Math.round(Number(total)*100)-Math.round(Number(deposit)*100))/100);
+}
 function updateBookingNavigationBadge(){
  const count=requests.filter(row=>["pending","accepted","alternative_proposed","awaiting_payment","confirmed"].includes(row.status)).length;
  document.querySelectorAll('[data-owner-nav-badge="bookings"]').forEach(badge=>{
@@ -124,6 +145,7 @@ function render(){
    (pricing.length?'<div><small>Booking pricing</small><strong>'+esc(pricing.join(" · "))+'</strong></div>':'')+
    (r.guest_count?'<div><small>'+(localServiceBusiness?"Quantity":"Estimated guests")+'</small><strong>'+esc(r.guest_count)+'</strong></div>':'')+
    '</div>'+
+   (r.is_consultation?consultationPricingForm(r,product):'')+
    (r.appointment_note?'<div class="booking-request-notes"><small>Business note</small><p>'+esc(r.appointment_note)+'</p></div>':"")+
    (r.notes?'<div class="booking-request-notes"><small>Selections &amp; requirements</small><p>'+esc(r.notes)+'</p></div>':'')+
    (r.appointment_time&&r.payment_method==="pay_at_appointment"&&["confirmed","completed"].includes(r.status)&&!r.payment_received_at?
@@ -149,6 +171,28 @@ async function refresh(client,business,products){
  requests=data||[];render();
  return {count:requests.length,pending:requests.filter(x=>x.status==="pending").length};
 }
+$("ownerBookingsList").addEventListener("input",event=>{
+ const form=event.target.closest("[data-consultation-pricing]");
+ if(!form)return;
+ const {total,deposit}=form.elements;
+ if(total.value==="")deposit.removeAttribute("max");else deposit.max=total.value;
+ form.querySelector("output").textContent=form.checkValidity()?consultationBalance(total.value,deposit.value):"—";
+});
+$("ownerBookingsList").addEventListener("submit",async event=>{
+ const form=event.target.closest("[data-consultation-pricing]");
+ if(!form)return;
+ event.preventDefault();
+ const button=form.querySelector("button");
+ if(button.disabled||!form.reportValidity())return;
+ button.disabled=true;
+ try{
+  const {error}=await activeClient.rpc("save_consultation_pricing",{p_id:form.dataset.consultationPricing,p_version:form.dataset.version,
+   p_total:form.elements.total.value,p_deposit:form.elements.deposit.value});
+  if(error)throw error;
+  await refresh(activeClient,activeBusiness,items);
+ }catch(error){form.querySelector('[role="status"]').textContent=error.message||"Could not save pricing."}
+ finally{button.disabled=false}
+});
 window.addEventListener("pagehide",resetRealtime);
 $("ownerBookingsHistory").addEventListener("click",()=>{ownerBookingsHistoryMode=!ownerBookingsHistoryMode;render()});
 $("ownerBookingsList").addEventListener("submit",async event=>{
