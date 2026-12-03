@@ -1721,7 +1721,7 @@ function renderCustomerBookingModal(row){
  const contactEmail=email?'<div><small>Email</small><strong><a href="mailto:'+encodeURIComponent(email)+'">'+escapeResult(email)+'</a></strong></div>':"";
  const confirmed=row.status==="confirmed";
  let paymentOptions="";
- if(row.appointmentTime&&row.updatedAt&&!row.paymentReceivedAt&&(confirmed||row.status==="awaiting_payment")){
+ if(row.updatedAt&&!row.paymentReceivedAt&&(confirmed||row.status==="awaiting_payment")){
   const options='<fieldset class="checkout-payments"><legend>Payment method</legend>'+
    '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" value="pay_at_appointment"'+(confirmed?' checked':'')+'><span><strong>Pay at appointment</strong><small>Confirm now and pay at your appointment.</small></span></label>'+
    '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" disabled><span><strong>Pay with card</strong><small>Currently unavailable.</small></span></label></fieldset>';
@@ -1741,10 +1741,10 @@ function renderCustomerBookingModal(row){
   (confirmed||row.paymentMethod==="pay_at_appointment"?field("Payment method","Pay at appointment"):"")+
   (row.notes?'<div class="customer-booking-detail-notes"><small>Requirements or special requests</small><p>'+escapeResult(row.notes)+'</p></div>':"")+
   '</div>'+
-  (confirmed?'<div class="overall-order-pin"><div><span>Appointment PIN</span><small>Share this with the business only after your service is delivered.</small></div><strong data-appointment-pin>Loading…</strong></div>':"")+
+  (confirmed?'<div class="overall-order-pin"><div><span>'+(row.appointmentTime?"Appointment PIN":"Booking PIN")+'</span><small>Share this with the business only after your service is delivered.</small></div><strong data-appointment-pin>Loading…</strong></div>':"")+
   paymentOptions+
   (canEditCustomerBooking(row)?'<button type="button" data-customer-response="edit">Edit booking</button>':"")+
-  (row.status==="alternative_proposed"&&row.appointmentTime?'<div class="booking-response-actions"><button type="button" data-customer-response="accept">Accept alternative</button> <button type="button" data-customer-response="counter">Suggest another time</button> <button type="button" data-customer-response="cancel">Cancel appointment</button></div>':"");
+  (row.status==="alternative_proposed"?'<div class="booking-response-actions"><button type="button" data-customer-response="accept">Accept alternative</button> <button type="button" data-customer-response="counter">'+(row.appointmentTime?"Suggest another time":"Suggest another date")+'</button> <button type="button" data-customer-response="cancel">'+(row.appointmentTime?"Cancel appointment":"Cancel booking")+'</button></div>':"");
  if(confirmed)loadAppointmentPin(row,$("customerBookingDetailBody").querySelector("[data-appointment-pin]"));
 }
 async function loadAppointmentPin(row,target){
@@ -1759,7 +1759,7 @@ $("customerBookingDetailBody").addEventListener("change",async event=>{
  const choice=event.target;
  if(!choice.matches('input[name="appointment_payment"][value="pay_at_appointment"]')||!choice.checked)return;
  const row=customerBookings.find(entry=>entry.id===activeCustomerBookingId);
- if(!row?.appointmentTime||row.status!=="awaiting_payment")return;
+ if(row?.status!=="awaiting_payment")return;
  choice.disabled=true;
  try{
   const client=await getSearchClient();
@@ -1825,7 +1825,7 @@ $("customerBookingDetailOverlay").addEventListener("keydown",event=>{
 function bookingCard(row){
  const status=BOOKING_LABELS[row.status]?row.status:"pending",label=customerBookingStatus(row);
  const cls=status==="completed"?" is-finished":status==="declined"?" is-declined":"";
- const message={confirmed:"Your appointment is confirmed. Pay at your appointment.",alternative_proposed:"The business suggested another time. Open the request to respond.",awaiting_payment:"You and the business have agreed on the appointment time.",cancelled:"You cancelled this appointment request.",pending:"Your booking request is waiting for the business to respond.",
+ const message={confirmed:"Your appointment is confirmed. Pay at your appointment.",alternative_proposed:row.appointmentTime?"The business suggested another time. Open the request to respond.":"The business suggested another date. Open the request to respond.",awaiting_payment:row.appointmentTime?"You and the business have agreed on the appointment time.":"The business has approved the event date. Select your payment method.",cancelled:"You cancelled this appointment request.",pending:"Your booking request is waiting for the business to respond.",
  accepted:"Your request was accepted. The service is still in progress.",
  completed:"The business marked this service complete.",
  declined:"The business declined this booking request."}[status];
