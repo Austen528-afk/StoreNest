@@ -40,12 +40,10 @@ test("isolated database configuration requires the payment Preview and rejects p
   assert.throws(() => assertIsolatedSupabaseEnvironment(env({ STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY: "" })), /isolated Supabase/);
 });
 
-test("callback URL uses Vercel's branch-specific Preview domain and rejects non-Vercel hosts", () => {
-  assert.equal(
-    previewCallbackUrl({ VERCEL_BRANCH_URL: "storenest-git-feat-paystack-card-payments.example.vercel.app" }),
-    "https://storenest-git-feat-paystack-card-payments.example.vercel.app/api/paystack/callback",
-  );
-  assert.equal(previewCallbackUrl({ VERCEL_URL: "localhost:3000" }), undefined);
+test("callback URL is pinned to DEMO S on the payment Preview only", () => {
+  assert.equal(previewCallbackUrl(env()), "https://dkslrhxristaoenngegx.supabase.co/functions/v1/paystack-test/callback");
+  assert.equal(previewCallbackUrl(env({ VERCEL_ENV: "production" })), undefined);
+  assert.equal(previewCallbackUrl(env({ VERCEL_GIT_COMMIT_REF: "main" })), undefined);
 });
 
 test("user authentication uses the publishable key and user token; privileged calls use the server-only key", async () => {

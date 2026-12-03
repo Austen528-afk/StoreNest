@@ -32,7 +32,7 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
       webhookSecret: env.PAYSTACK_TEST_WEBHOOK_SECRET,
       apiSecret: typeof env.PAYSTACK_SECRET_KEY === "string" && env.PAYSTACK_SECRET_KEY.startsWith("sk_test_")
         ? env.PAYSTACK_SECRET_KEY : undefined,
-      callbackUrl: order => previewCallbackUrl(env, order?.businessSlug),
+      callbackUrl: () => previewCallbackUrl(env),
       storefrontReturnUrl: slug => previewStorefrontReturnUrl(env, slug),
       resolutionOperationsEnabled: env.PAYSTACK_RESOLUTION_OPERATIONS_ENABLED === "true",
       reconciliationOperationsEnabled: env.PAYSTACK_RECONCILIATION_ENABLED === "true",
@@ -41,27 +41,16 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
   });
 }
 
-function previewCallbackUrl(env, businessSlug) {
-  const hostname = env.VERCEL_BRANCH_URL || env.VERCEL_URL;
-  if (typeof hostname !== "string" || !/^[a-z0-9.-]+\.vercel\.app$/i.test(hostname)) {
-    return undefined;
-  }
-  try {
-    const url = new URL(`https://${hostname}/api/paystack/callback`);
-    if (url.protocol !== "https:") return undefined;
-    if (typeof businessSlug === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(businessSlug)) {
-      url.searchParams.set("returnSlug", businessSlug);
-    }
-    return url.toString();
-  } catch { return undefined; }
+function previewCallbackUrl(env) {
+  if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== "feat/paystack-card-payments") return undefined;
+  return "https://dkslrhxristaoenngegx.supabase.co/functions/v1/paystack-test/callback";
 }
 
 function previewStorefrontReturnUrl(env, businessSlug) {
-  const callback = previewCallbackUrl(env);
-  if (!callback || typeof businessSlug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(businessSlug)) return undefined;
-  const url = new URL(callback);
-  url.pathname = "/storefront.html";
-  url.search = "";
+  const hostname = env.VERCEL_BRANCH_URL || env.VERCEL_URL;
+  if (typeof hostname !== "string" || !/^[a-z0-9.-]+\.vercel\.app$/i.test(hostname)) return undefined;
+  if (typeof businessSlug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(businessSlug)) return undefined;
+  const url = new URL(`https://${hostname}/storefront.html`);
   url.searchParams.set("slug", businessSlug);
   url.searchParams.set("paystackReturn", "1");
   return url.toString();
