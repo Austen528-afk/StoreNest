@@ -117,6 +117,21 @@ test("missing, mismatched, or ambiguous provider evidence cannot collect platfor
   assert.equal(saved.length, 0);
 });
 
+test("provider fees above the platform share leave settlement pending", async () => {
+  const pending = attempt({ amountCents: 10000, platformShareCents: 500 });
+  const provider = makeProvider();
+  const { data } = await provider.verifyTransaction({ reference: REFERENCE });
+  provider.verifyTransaction = async () => ({
+    status: true, data: { ...data, amount: pending.amountCents, fees: 564 },
+  });
+  const repository = { recordSettlementConfirmation() { assert.fail("Unexpected confirmation"); } };
+  await assert.rejects(
+    reconcileCapturedSettlement({ attempt: pending, provider, repository, now: NOW }),
+    /provider_processing_fee_invalid/,
+  );
+  assert.equal(pending.settlementState, "pending");
+});
+
 test("reconciliation endpoint is disabled by default and requires its server token", async () => {
   const repository = {
     async getCardAttemptByOrderId() { return attempt(); },

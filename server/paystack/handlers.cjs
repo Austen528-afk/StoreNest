@@ -445,7 +445,7 @@ function validatePricing(pricing) {
   if (!pricing || pricing.status !== "confirmed"
       || typeof pricing.approvalReference !== "string" || !pricing.approvalReference.trim()
       || pricing.providerFeeBearer !== "account"
-      || !Number.isSafeInteger(pricing.customerPriceAdjustmentCents) || pricing.customerPriceAdjustmentCents < 1) {
+      || pricing.customerPriceAdjustmentCents !== 0) {
     throw new HttpError(503, "customer_pricing_unresolved");
   }
 }

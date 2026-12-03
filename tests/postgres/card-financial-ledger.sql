@@ -118,7 +118,7 @@ BEGIN
 
   BEGIN
     PERFORM * FROM private.create_card_payment_attempt(
-      '00000000-0000-0000-0000-000000000403', 'sn-test-card-pricing-blocked', 564, 'synthetic-test-pricing-policy'
+      '00000000-0000-0000-0000-000000000403', 'sn-test-card-pricing-blocked', 0, 'synthetic-test-pricing-policy'
     );
     RAISE EXCEPTION 'Unresolved customer pricing unexpectedly allowed card authorization.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -130,7 +130,7 @@ BEGIN
 
   BEGIN
     PERFORM * FROM private.create_card_payment_attempt(
-      '00000000-0000-0000-0000-000000000403', 'sn-test-card-0001', 564, 'synthetic-test-pricing-policy'
+      '00000000-0000-0000-0000-000000000403', 'sn-test-card-0001', 0, 'synthetic-test-pricing-policy'
     );
     RAISE EXCEPTION 'Unverified subaccount mapping unexpectedly passed.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -142,29 +142,43 @@ BEGIN
     '00000000-0000-0000-0000-000000000302', 'ACCT_SYNTHETIC302',
     'verified', 'synthetic-bank-check-302', '00000000-0000-0000-0000-000000000102', pg_catalog.now()
   );
+  BEGIN
+    PERFORM * FROM public.storenest_payment_create_attempt(
+      '00000000-0000-0000-0000-000000000403', 'sn-test-invalid-pricing', 0, 'wrong-reference'
+    );
+    RAISE EXCEPTION 'Accepted mismatched policy reference.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+  BEGIN
+    PERFORM * FROM public.storenest_payment_create_attempt(
+      '00000000-0000-0000-0000-000000000403', 'sn-test-invalid-pricing', 1, 'synthetic-test-pricing-policy'
+    );
+    RAISE EXCEPTION 'Accepted nonzero adjustment.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
   SELECT * INTO v_attempt FROM public.storenest_payment_create_attempt(
-    '00000000-0000-0000-0000-000000000403', 'sn-test-card-0001', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000403', 'sn-test-card-0001', 0, 'synthetic-test-pricing-policy'
   );
-  IF v_attempt.amount_cents <> 20564 OR v_attempt.order_subtotal_cents <> 20000
-     OR v_attempt.customer_price_adjustment_cents <> 564
+  IF v_attempt.amount_cents <> 20000 OR v_attempt.order_subtotal_cents <> 20000
+     OR v_attempt.customer_price_adjustment_cents <> 0
      OR v_attempt.current_store_commission_cents <> 1000
-     OR v_attempt.recovered_fee_cents <> 500 OR v_attempt.platform_settlement_cents <> 2064
+     OR v_attempt.recovered_fee_cents <> 500 OR v_attempt.platform_settlement_cents <> 1500
      OR v_attempt.business_settlement_cents <> 18500 THEN
-    RAISE EXCEPTION 'R200 synthetic allocation did not reconcile the order, customer cost recovery, StoreNest fees, and business earnings.';
+    RAISE EXCEPTION 'R200 synthetic allocation did not reconcile the order, zero customer adjustment, StoreNest fees, and business earnings.';
   END IF;
   BEGIN
     PERFORM * FROM private.record_card_funds_reserved(
-      v_attempt.provider_reference, 'auth-event-bad', 20563, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
+      v_attempt.provider_reference, 'auth-event-bad', 19999, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
     );
     RAISE EXCEPTION 'Incorrect authorization amount was accepted.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
   SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
-    v_attempt.provider_reference, 'auth-event-1', 20564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
+    v_attempt.provider_reference, 'auth-event-1', 20000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF v_result.payment_state <> 'funds_reserved' OR v_result.duplicate THEN RAISE EXCEPTION 'Funds reservation did not record.'; END IF;
   SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
-    v_attempt.provider_reference, 'auth-event-1', 20564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
+    v_attempt.provider_reference, 'auth-event-1', 20000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF NOT v_result.duplicate THEN RAISE EXCEPTION 'Duplicate authorization notification was not idempotent.'; END IF;
 
@@ -194,7 +208,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
   SELECT * INTO v_capture FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000403');
-  IF v_capture.decision <> 'claimed' OR v_capture.amount_cents <> 20564 THEN RAISE EXCEPTION 'PIN-confirmed capture was not claimed.'; END IF;
+  IF v_capture.decision <> 'claimed' OR v_capture.amount_cents <> 20000 THEN RAISE EXCEPTION 'PIN-confirmed capture was not claimed.'; END IF;
   SELECT * INTO v_result FROM public.storenest_payment_claim_capture('00000000-0000-0000-0000-000000000403');
   IF v_result.decision <> 'duplicate' THEN RAISE EXCEPTION 'Duplicate PIN/capture request created a second capture.'; END IF;
   SELECT * INTO v_result FROM private.record_card_capture_uncertainty(
@@ -210,14 +224,14 @@ BEGIN
   BEGIN
     PERFORM * FROM private.record_card_capture_result(
       v_capture.capture_attempt_id, 'capture-event-bad', 'paystack-tx-403',
-      v_capture.provider_reference, 20563, 'ZAR', 'captured', repeat('b', 64)
+      v_capture.provider_reference, 19999, 'ZAR', 'captured', repeat('b', 64)
     );
     RAISE EXCEPTION 'Incorrect capture amount was accepted.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
   SELECT * INTO v_result FROM private.record_card_capture_result(
     v_capture.capture_attempt_id, 'capture-event-1', 'paystack-tx-403',
-    v_capture.provider_reference, 20564, 'ZAR', 'captured', repeat('b', 64)
+    v_capture.provider_reference, 20000, 'ZAR', 'captured', repeat('b', 64)
   );
   IF v_result.payment_state <> 'payment_captured'
      OR (SELECT payment_status FROM public.storefront_orders WHERE id = '00000000-0000-0000-0000-000000000403') <> 'paid' THEN
@@ -225,7 +239,7 @@ BEGIN
   END IF;
   SELECT * INTO v_result FROM private.record_card_capture_result(
     v_capture.capture_attempt_id, 'capture-event-duplicate-2', 'paystack-tx-403',
-    v_capture.provider_reference, 20564, 'ZAR', 'captured', repeat('b', 64)
+    v_capture.provider_reference, 20000, 'ZAR', 'captured', repeat('b', 64)
   );
   IF NOT v_result.duplicate
      OR v_result.payment_state <> 'payment_captured'
@@ -239,7 +253,7 @@ BEGIN
   BEGIN
     PERFORM * FROM private.record_card_settlement_confirmation(
       v_attempt.payment_attempt_id, 'settlement-event-bad', v_attempt.provider_reference,
-      'paystack-tx-403', 20564, 'ZAR', 2063, 18501, 1499, 18500, 65,
+      'paystack-tx-403', 20000, 'ZAR', 1499, 18501, 935, 18500, 65,
       'settle-platform-bad', 'success', 'settle-business-bad', 'success',
       'ACCT_SYNTHETIC302', repeat('c', 64)
     );
@@ -249,7 +263,7 @@ BEGIN
   BEGIN
     PERFORM * FROM private.record_card_settlement_confirmation(
       v_attempt.payment_attempt_id, 'settlement-event-pending', v_attempt.provider_reference,
-      'paystack-tx-403', 20564, 'ZAR', 2064, 18500, 1500, 18500, 564,
+      'paystack-tx-403', 20000, 'ZAR', 1500, 18500, 936, 18500, 564,
       'settle-platform-pending', 'pending', 'settle-business-pending', 'success',
       'ACCT_SYNTHETIC302', repeat('c', 64)
     );
@@ -258,7 +272,7 @@ BEGIN
   END;
   SELECT * INTO v_settlement FROM private.record_card_settlement_failure(
     v_attempt.payment_attempt_id, 'settlement-failed-event-1', v_attempt.provider_reference,
-    'paystack-tx-403', 'business', 20564, 'ZAR', repeat('c', 64)
+    'paystack-tx-403', 'business', 20000, 'ZAR', repeat('c', 64)
   );
   IF v_settlement.settlement_state <> 'failed' OR v_settlement.duplicate
      OR (SELECT fee_status FROM private.platform_fee_obligations WHERE source_order_id = '00000000-0000-0000-0000-000000000402') <> 'outstanding'
@@ -269,13 +283,13 @@ BEGIN
   END IF;
   SELECT * INTO v_settlement FROM private.record_card_settlement_failure(
     v_attempt.payment_attempt_id, 'settlement-failed-event-1', v_attempt.provider_reference,
-    'paystack-tx-403', 'business', 20564, 'ZAR', repeat('c', 64)
+    'paystack-tx-403', 'business', 20000, 'ZAR', repeat('c', 64)
   );
   IF NOT v_settlement.duplicate THEN RAISE EXCEPTION 'Duplicate settlement failure was not idempotent.'; END IF;
 
   SELECT * INTO v_settlement FROM private.record_card_settlement_confirmation(
     v_attempt.payment_attempt_id, 'settlement-event-1', v_attempt.provider_reference,
-    'paystack-tx-403', 20564, 'ZAR', 2064, 18500, 1500, 18500, 564,
+    'paystack-tx-403', 20000, 'ZAR', 1500, 18500, 936, 18500, 564,
     'settle-platform-1', 'success', 'settle-business-1', 'success',
     'ACCT_SYNTHETIC302', repeat('c', 64)
   );
@@ -285,7 +299,7 @@ BEGIN
   END IF;
   SELECT * INTO v_settlement FROM private.record_card_settlement_confirmation(
     v_attempt.payment_attempt_id, 'settlement-event-1', v_attempt.provider_reference,
-    'paystack-tx-403', 20564, 'ZAR', 2064, 18500, 1500, 18500, 564,
+    'paystack-tx-403', 20000, 'ZAR', 1500, 18500, 936, 18500, 564,
     'settle-platform-1', 'success', 'settle-business-1', 'success',
     'ACCT_SYNTHETIC302', repeat('c', 64)
   );
@@ -309,7 +323,7 @@ BEGIN
   -- A verified dispute changes its status and opens review; it does not silently rewrite fee or publisher ledgers.
   SELECT * INTO v_result FROM private.record_card_payment_resolution(
     v_attempt.payment_attempt_id, 'dispute-event-1', v_attempt.provider_reference,
-    'disputed', 20564, 'ZAR', repeat('d', 64)
+    'disputed', 20000, 'ZAR', repeat('d', 64)
   );
   IF v_result.payment_state <> 'disputed'
      OR (SELECT financial_resolution_required FROM private.card_payment_attempts WHERE id = v_attempt.payment_attempt_id) IS NOT TRUE
@@ -334,11 +348,11 @@ BEGIN
   -- A failed attempt before reservation may be retried. A reserved attempt is
   -- blocked until provider-confirmed release.
   SELECT * INTO v_attempt FROM private.create_card_payment_attempt(
-    '00000000-0000-0000-0000-000000000404', 'sn-test-card-fail-0404', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000404', 'sn-test-card-fail-0404', 0, 'synthetic-test-pricing-policy'
   );
   PERFORM * FROM private.record_card_payment_resolution(
     v_attempt.payment_attempt_id, 'failed-event-404', v_attempt.provider_reference,
-    'payment_failed', 2564, 'ZAR', repeat('e', 64)
+    'payment_failed', 2000, 'ZAR', repeat('e', 64)
   );
   IF EXISTS (
     SELECT 1 FROM private.fee_recovery_reservations AS reservation
@@ -348,9 +362,9 @@ BEGIN
     RAISE EXCEPTION 'A verified pre-reservation failure left old fee recovery locked.';
   END IF;
   SELECT * INTO v_result FROM private.create_card_payment_attempt(
-    '00000000-0000-0000-0000-000000000404', 'sn-test-card-retry-0404', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000404', 'sn-test-card-retry-0404', 0, 'synthetic-test-pricing-policy'
   );
-  IF v_result.payment_attempt_id IS NULL OR v_result.amount_cents <> 2564 THEN
+  IF v_result.payment_attempt_id IS NULL OR v_result.amount_cents <> 2000 THEN
     RAISE EXCEPTION 'A verified pre-authorization failure blocked a safe retry.';
   END IF;
 
@@ -361,15 +375,15 @@ BEGIN
     'Cancelled Customer', '+27000000005', 'card', 'pending', 'new', '[]', 50.00
   );
   SELECT * INTO v_attempt FROM private.create_card_payment_attempt(
-    '00000000-0000-0000-0000-000000000405', 'sn-test-card-cancel-0405', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000405', 'sn-test-card-cancel-0405', 0, 'synthetic-test-pricing-policy'
   );
   PERFORM * FROM private.record_card_funds_reserved(
-    v_attempt.provider_reference, 'cancel-auth-405', 5564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('f', 64)
+    v_attempt.provider_reference, 'cancel-auth-405', 5000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('f', 64)
   );
   UPDATE public.storefront_orders SET status = 'cancelled' WHERE id = '00000000-0000-0000-0000-000000000405';
   SELECT * INTO v_result FROM private.record_card_authorization_release(
     v_attempt.payment_attempt_id, 'release-event-405', v_attempt.provider_reference,
-    5564, 'ZAR', repeat('f', 64)
+    5000, 'ZAR', repeat('f', 64)
   );
   IF v_result.payment_state <> 'authorization_released' THEN
     RAISE EXCEPTION 'A cancelled order authorization was not released after provider evidence.';
@@ -397,10 +411,10 @@ BEGIN
   UPDATE storenest_private.storefront_order_collection_pins SET pin_value = '666666'
    WHERE order_id = '00000000-0000-0000-0000-000000000406';
   SELECT * INTO v_attempt FROM private.create_card_payment_attempt(
-    '00000000-0000-0000-0000-000000000406', 'sn-test-card-capture-failed-0406', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000406', 'sn-test-card-capture-failed-0406', 0, 'synthetic-test-pricing-policy'
   );
   PERFORM * FROM private.record_card_funds_reserved(
-    v_attempt.provider_reference, 'auth-event-406', 3564, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
+    v_attempt.provider_reference, 'auth-event-406', 3000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   UPDATE public.storefront_orders SET status = 'ready'
    WHERE id = '00000000-0000-0000-0000-000000000406';
@@ -411,7 +425,7 @@ BEGIN
   SELECT * INTO v_capture FROM private.claim_card_capture_after_collection('00000000-0000-0000-0000-000000000406');
   SELECT * INTO v_result FROM private.record_card_capture_result(
     v_capture.capture_attempt_id, 'capture-event-failed-406', NULL,
-    v_capture.provider_reference, 3564, 'ZAR', 'failed', repeat('b', 64)
+    v_capture.provider_reference, 3000, 'ZAR', 'failed', repeat('b', 64)
   );
   IF v_result.payment_state <> 'capture_failed'
      OR (SELECT payment_status FROM public.storefront_orders WHERE id = '00000000-0000-0000-0000-000000000406') <> 'failed'

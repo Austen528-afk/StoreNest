@@ -2,11 +2,11 @@
 set -euo pipefail
 
 psql --no-password --set=ON_ERROR_STOP=1 \
-  --command="BEGIN; SELECT pg_catalog.pg_sleep(0.25); SELECT * FROM private.create_card_payment_attempt('00000000-0000-0000-0000-000000000412', 'sn-concurrent-card-0412', 564, 'synthetic-test-pricing-policy'); COMMIT;" \
+  --command="BEGIN; SELECT pg_catalog.pg_sleep(0.25); SELECT * FROM private.create_card_payment_attempt('00000000-0000-0000-0000-000000000412', 'sn-concurrent-card-0412', 0, 'synthetic-test-pricing-policy'); COMMIT;" \
   >/tmp/storenest-card-concurrency-a.log 2>&1 &
 pid_a=$!
 psql --no-password --set=ON_ERROR_STOP=1 \
-  --command="BEGIN; SELECT pg_catalog.pg_sleep(0.25); SELECT * FROM private.create_card_payment_attempt('00000000-0000-0000-0000-000000000413', 'sn-concurrent-card-0413', 564, 'synthetic-test-pricing-policy'); COMMIT;" \
+  --command="BEGIN; SELECT pg_catalog.pg_sleep(0.25); SELECT * FROM private.create_card_payment_attempt('00000000-0000-0000-0000-000000000413', 'sn-concurrent-card-0413', 0, 'synthetic-test-pricing-policy'); COMMIT;" \
   >/tmp/storenest-card-concurrency-b.log 2>&1 &
 pid_b=$!
 wait "$pid_a"

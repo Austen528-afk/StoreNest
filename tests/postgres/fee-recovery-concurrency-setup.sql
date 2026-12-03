@@ -50,10 +50,10 @@ DECLARE
   v_pin record;
 BEGIN
   SELECT * INTO v_attempt FROM private.create_card_payment_attempt(
-    '00000000-0000-0000-0000-000000000414', 'sn-concurrent-capture-0414', 564, 'synthetic-test-pricing-policy'
+    '00000000-0000-0000-0000-000000000414', 'sn-concurrent-capture-0414', 0, 'synthetic-test-pricing-policy'
   );
   SELECT * INTO v_reserved FROM private.record_card_funds_reserved(
-    v_attempt.provider_reference, 'auth-concurrent-capture-0414', 10564, 'ZAR',
+    v_attempt.provider_reference, 'auth-concurrent-capture-0414', 10000, 'ZAR',
     pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF v_reserved.payment_state <> 'funds_reserved' THEN

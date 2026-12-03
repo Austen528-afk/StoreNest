@@ -57,7 +57,7 @@ function syntheticPricingConfiguration(overrides = {}) {
   return {
     status: "confirmed",
     approvalReference: "synthetic-test-pricing-fixture",
-    customerPaymentAmountCents: 10564,
+    customerPaymentAmountCents: 10000,
     providerFeeBearer: "account",
     ...overrides,
   };
@@ -126,7 +126,7 @@ test("each business order receives its own verified subaccount and flat split on
   });
 
   assert.notEqual(firstRequest.reference, secondRequest.reference);
-  assert.equal(firstRequest.amount, 10564);
+  assert.equal(firstRequest.amount, 10000);
   assert.equal(firstRequest.expire_action, "release");
   assert.equal(firstRequest.expire_after_days, 5);
   assert.equal(firstRequest.split.type, "flat");
@@ -134,9 +134,9 @@ test("each business order receives its own verified subaccount and flat split on
   assert.equal(firstRequest.split.subaccounts.length, 1);
   assert.equal(firstRequest.split.subaccounts[0].share, 9500);
   assert.equal(firstRequest.split.subaccounts[0].subaccount, "ACCT_BusinessA01");
-  assert.equal(firstRequest.metadata.approved_customer_price_adjustment_cents, 564);
+  assert.equal(firstRequest.metadata.approved_customer_price_adjustment_cents, 0);
   assert.equal(firstRequest.metadata.storenest_commission_and_recovery_cents, 500);
-  assert.equal(firstRequest.metadata.expected_platform_gross_share_cents, 1064);
+  assert.equal(firstRequest.metadata.expected_platform_gross_share_cents, 500);
   assert.equal(secondRequest.split.subaccounts[0].subaccount, "ACCT_BusinessB01");
 });
 

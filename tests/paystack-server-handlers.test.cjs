@@ -37,12 +37,12 @@ function makeAttempt(overrides = {}) {
     reference: REFERENCE,
     paymentState: "funds_reserved",
     settlementState: "not_started",
-    amountCents: 10564,
+    amountCents: 10000,
     orderSubtotalCents: 10000,
-    customerPriceAdjustmentCents: 564,
+    customerPriceAdjustmentCents: 0,
     currentCommissionCents: 500,
     recoveredFeeCents: 0,
-    platformShareCents: 1064,
+    platformShareCents: 500,
     businessShareCents: 9500,
     subaccountCode: "ACCT_Synthetic01",
     authorizationExpiresAt: "2026-12-04T12:00:00.000Z",
@@ -98,12 +98,12 @@ function makeHarness(overrides = {}) {
       return {
         paymentAttemptId: PAYMENT_ID,
         reference: input.reference,
-        amountCents: 10564,
+        amountCents: 10000,
         orderSubtotalCents: 10000,
         customerPriceAdjustmentCents: input.customerPriceAdjustmentCents,
         currentCommissionCents: 500,
         recoveredFeeCents: 0,
-        platformShareCents: 1064,
+        platformShareCents: 500,
         businessShareCents: 9500,
         subaccountCode: "ACCT_Synthetic01",
       };
@@ -129,7 +129,7 @@ function makeHarness(overrides = {}) {
         captureAttemptId: CAPTURE_ID,
         paymentAttemptId: PAYMENT_ID,
         reference: REFERENCE,
-        amountCents: 10564,
+        amountCents: 10000,
         authorizationExpiresAt: "2026-12-04T12:00:00.000Z",
       };
     },
@@ -153,7 +153,7 @@ function makeHarness(overrides = {}) {
       calls.push(["verify-provider", reference]);
       return overrides.verifyResponse ?? {
         status: true,
-        data: { id: 711, reference, amount: 10564, currency: "ZAR", status: "reserved" },
+        data: { id: 711, reference, amount: 10000, currency: "ZAR", status: "reserved" },
       };
     },
     async capturePreauthorization(input) {
@@ -175,7 +175,7 @@ function makeHarness(overrides = {}) {
     pricingResolver: overrides.pricingResolver ?? (async () => ({
       status: "confirmed",
       approvalReference: "synthetic-mock-pricing-only",
-      customerPriceAdjustmentCents: 564,
+      customerPriceAdjustmentCents: 0,
       providerFeeBearer: "account",
     })),
     webhookSecret: WEBHOOK_SECRET,
@@ -236,12 +236,24 @@ test("initialization derives the amount and one-business split on the server", a
   assert.equal(response.body.orderId, ORDER_ID);
   assert.equal(response.body.authorizationUrl, "https://checkout.paystack.com/synthetic-code");
   const create = calls.find(call => call[0] === "create-attempt")[1];
-  assert.equal(create.customerPriceAdjustmentCents, 564);
+  assert.equal(create.customerPriceAdjustmentCents, 0);
   const initialize = calls.find(call => call[0] === "initialize-provider")[1];
-  assert.equal(initialize.amount, 10564);
+  assert.equal(initialize.amount, 10000);
   assert.equal(initialize.split.subaccounts.length, 1);
   assert.equal(initialize.split.subaccounts[0].share, 9500);
   assert.equal(initialize.metadata.storenest_commission_and_recovery_cents, 500);
+});
+
+test("nonzero adjustments fail before creating an attempt or contacting Paystack", async () => {
+  for (const adjustment of [-1, 1]) {
+    const { handlers, calls } = makeHarness({ pricingResolver: async () => ({
+      status: "confirmed", approvalReference: "synthetic", providerFeeBearer: "account",
+      customerPriceAdjustmentCents: adjustment,
+    }) });
+    const response = await invoke(handlers.initialize, request());
+    assert.equal(response.body.error, "customer_pricing_unresolved");
+    assert.equal(calls.some(([name]) => ["create-attempt", "initialize-provider"].includes(name)), false);
+  }
 });
 
 test("duplicate initialization is rejected before another provider request or fee reservation", async () => {
@@ -330,7 +342,7 @@ test("browser callback redirects only to a same-origin storefront after provider
 
 test("callback rejects mismatched provider amount and cannot mark an order paid", async () => {
   const { handlers, calls } = makeHarness({
-    verifyResponse: { status: true, data: { id: 7, reference: REFERENCE, amount: 10563, currency: "ZAR", status: "reserved" } },
+    verifyResponse: { status: true, data: { id: 7, reference: REFERENCE, amount: 9999, currency: "ZAR", status: "reserved" } },
   });
   const response = await invoke(handlers.callback, { method: "GET", headers: {}, query: { reference: REFERENCE } });
   assert.equal(response.code, 409);
@@ -354,20 +366,20 @@ test("verified reserve webhook validates ZAR amount and records reserved funds o
   const harness = makeHarness({ state: { attempt: makeAttempt({ paymentState: "awaiting_authorization", captureAttemptId: null }) } });
   const event = {
     event: "preauthorization.reserve.success",
-    data: { id: 711, status: "reserved", reference: REFERENCE, amount: 10564, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
+    data: { id: 711, status: "reserved", reference: REFERENCE, amount: 10000, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
   };
   const response = await invoke(harness.handlers.webhook, signedWebhook(event));
   assert.equal(response.code, 200);
   assert.equal(response.body.paymentState, "funds_reserved");
   assert.equal(harness.calls.filter(call => call[0] === "reserved").length, 1);
-  assert.equal(harness.calls.find(call => call[0] === "reserved")[1].amountCents, 10564);
+  assert.equal(harness.calls.find(call => call[0] === "reserved")[1].amountCents, 10000);
 });
 
 test("incorrect amount, currency, or expiry in a signed reservation webhook is not recorded", async () => {
   const cases = [
-    { amount: 10563, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
-    { amount: 10564, currency: "USD", expiry_date: "2026-12-04T12:00:00.000Z" },
-    { amount: 10564, currency: "ZAR", expiry_date: "bad-date" },
+    { amount: 9999, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
+    { amount: 10000, currency: "USD", expiry_date: "2026-12-04T12:00:00.000Z" },
+    { amount: 10000, currency: "ZAR", expiry_date: "bad-date" },
   ];
   for (const data of cases) {
     const harness = makeHarness({ state: { attempt: makeAttempt({ paymentState: "awaiting_authorization", captureAttemptId: null }) } });
@@ -382,7 +394,7 @@ test("duplicate and out-of-order reservation webhooks are acknowledged without r
   const harness = makeHarness({ state: { attempt: makeAttempt({ paymentState: "awaiting_authorization", captureAttemptId: null }) } });
   const event = {
     event: "preauthorization.reserve.success",
-    data: { id: 711, status: "reserved", reference: REFERENCE, amount: 10564, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
+    data: { id: 711, status: "reserved", reference: REFERENCE, amount: 10000, currency: "ZAR", expiry_date: "2026-12-04T12:00:00.000Z" },
   };
   const raw = signedWebhook(event);
   await invoke(harness.handlers.webhook, raw);
@@ -400,14 +412,14 @@ test("capture webhooks record provider evidence only after a database PIN captur
   const harness = makeHarness({ state: { attempt: makeAttempt({ paymentState: "capture_requested" }) } });
   const event = {
     event: "preauthorization.capture.success",
-    data: { id: 812, status: "captured", reference: REFERENCE, amount: 10564, captured_amount: 10564, currency: "ZAR", transaction_id: "900812" },
+    data: { id: 812, status: "captured", reference: REFERENCE, amount: 10000, captured_amount: 10000, currency: "ZAR", transaction_id: "900812" },
   };
   const response = await invoke(harness.handlers.webhook, signedWebhook(event));
   assert.equal(response.code, 200);
   const saved = harness.calls.find(call => call[0] === "capture-webhook")[1];
   assert.equal(saved.providerStatus, "captured");
   assert.equal(saved.transactionId, "900812");
-  assert.equal(saved.amountCents, 10564);
+  assert.equal(saved.amountCents, 10000);
 
   const withoutClaim = makeHarness({ state: { attempt: makeAttempt({ captureAttemptId: null, paymentState: "funds_reserved" }) } });
   const ignored = await invoke(withoutClaim.handlers.webhook, signedWebhook(event));

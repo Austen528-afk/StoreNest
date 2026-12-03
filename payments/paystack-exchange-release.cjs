@@ -182,11 +182,11 @@ function buildPreauthorizationRequest({
     { min: allocation.subtotalCents, max: 100000000 },
   );
   const customerPriceAdjustmentCents = customerPaymentAmountCents - allocation.subtotalCents;
-  if (customerPriceAdjustmentCents <= 0) {
-    throw new Error("A positive customer processing-cost recovery is required; StoreNest cannot absorb provider fees into its commission");
+  if (customerPriceAdjustmentCents !== 0) {
+    throw new Error("Customer payment must equal the validated order subtotal");
   }
   if (providerFeeBearer !== "account") {
-    throw new Error("The confirmed pricing model must route provider costs through StoreNest's separate customer recovery allocation");
+    throw new Error("The confirmed pricing model must route provider costs to StoreNest’s main account");
   }
   const expectedPlatformGrossShareCents = allocation.platformAllocationCents + customerPriceAdjustmentCents;
   if (typeof reference !== "string" || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference)) {
@@ -243,7 +243,7 @@ function assertCaptureEligible(snapshot, now = Date.now()) {
   requireInteger(snapshot.reservedAmountCents, "reserved amount", { min: 100 });
   requireInteger(snapshot.captureAmountCents, "capture amount", { min: 100 });
   requireInteger(snapshot.customerPaymentAmountCents, "customer payment amount", { min: 100 });
-  requireInteger(snapshot.customerPriceAdjustmentCents, "customer price adjustment", { min: 1 });
+  requireInteger(snapshot.customerPriceAdjustmentCents, "customer price adjustment", { min: 0 });
   if (snapshot.validatedOrderSubtotalCents + snapshot.customerPriceAdjustmentCents !== snapshot.customerPaymentAmountCents) {
     throw new Error("Customer payment does not match the validated order and approved adjustment");
   }

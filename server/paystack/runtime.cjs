@@ -21,6 +21,14 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
     handlers: createPaymentHandlers({
       repository,
       provider,
+      // The attempt RPC rechecks the reference against the locked DEMO S policy row.
+      pricingResolver: () => ({
+        status: env.PAYSTACK_PRICING_POLICY_STATUS,
+        approvalReference: env.PAYSTACK_PRICING_POLICY_REFERENCE === env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE
+          ? null : env.PAYSTACK_PRICING_POLICY_REFERENCE,
+        providerFeeBearer: env.PAYSTACK_PREAUTH_FEE_BEARER,
+        customerPriceAdjustmentCents: 0,
+      }),
       webhookSecret: env.PAYSTACK_TEST_WEBHOOK_SECRET,
       apiSecret: typeof env.PAYSTACK_SECRET_KEY === "string" && env.PAYSTACK_SECRET_KEY.startsWith("sk_test_")
         ? env.PAYSTACK_SECRET_KEY : undefined,

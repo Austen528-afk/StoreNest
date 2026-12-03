@@ -43,12 +43,12 @@ function makeHarness() {
       reference: state.attempt.reference,
       paymentState: state.attempt.paymentState,
       settlementState: state.attempt.settlementState,
-      amountCents: 1100,
+      amountCents: 1000,
       orderSubtotalCents: 1000,
-      customerPriceAdjustmentCents: 100,
+      customerPriceAdjustmentCents: 0,
       currentCommissionCents: 50,
       recoveredFeeCents: 0,
-      platformShareCents: 150,
+      platformShareCents: 50,
       businessShareCents: 950,
       subaccountCode: "ACCT_StoreNestSynthetic01",
       authorizationExpiresAt: new Date(NOW + 24 * 60 * 60 * 1000).toISOString(),
@@ -82,18 +82,18 @@ function makeHarness() {
       return {
         paymentAttemptId: PAYMENT_ID,
         reference: input.reference,
-        amountCents: 1100,
+        amountCents: 1000,
         orderSubtotalCents: 1000,
         customerPriceAdjustmentCents: input.customerPriceAdjustmentCents,
         currentCommissionCents: 50,
         recoveredFeeCents: 0,
-        platformShareCents: 150,
+        platformShareCents: 50,
         businessShareCents: 950,
         subaccountCode: "ACCT_StoreNestSynthetic01",
       };
     },
     async recordCardFundsReserved(input) {
-      assert.equal(input.amountCents, 1100);
+      assert.equal(input.amountCents, 1000);
       state.attempt.paymentState = "funds_reserved";
       state.attempt.authorizationExpiresAt = input.expiresAt;
       return { payment_state: "funds_reserved", duplicate: false };
@@ -107,7 +107,7 @@ function makeHarness() {
       state.attempt.paymentState = "capture_requested";
       return {
         decision: "claimed", captureAttemptId: CAPTURE_ID, paymentAttemptId: PAYMENT_ID,
-        reference: state.attempt.reference, amountCents: 1100,
+        reference: state.attempt.reference, amountCents: 1000,
         authorizationExpiresAt: new Date(NOW + 24 * 60 * 60 * 1000).toISOString(),
       };
     },
@@ -115,7 +115,7 @@ function makeHarness() {
       assert.equal(id, CAPTURE_ID);
       const data = response.data;
       assert.equal(data.reference, state.attempt.reference);
-      assert.equal(data.amount, 1100);
+      assert.equal(data.amount, 1000);
       if (data.status === "captured") {
         state.captureState = "captured";
         state.attempt.paymentState = "payment_captured";
@@ -128,8 +128,8 @@ function makeHarness() {
     async recordCaptureTransportUncertainty() { state.attempt.paymentState = "capture_uncertain"; },
     async recordCardCaptureResult() { throw new Error("Unexpected extra capture event in this simulation"); },
     async recordSettlementConfirmation(input) {
-      assert.equal(input.captureAmountCents, 1100);
-      assert.equal(input.platformGrossShareCents, 150);
+      assert.equal(input.captureAmountCents, 1000);
+      assert.equal(input.platformGrossShareCents, 50);
       assert.equal(input.businessGrossShareCents, 950);
       assert.equal(input.reportedProcessorFeeCents, 20);
       state.settlement = input;
@@ -140,12 +140,12 @@ function makeHarness() {
 
   const provider = {
     async initializePreauthorization(input) {
-      assert.equal(input.amount, 1100);
+      assert.equal(input.amount, 1000);
       assert.equal(input.split.subaccounts[0].share, 950);
       return { status: true, data: { reference: input.reference, authorization_url: "https://checkout.paystack.com/synthetic-lifecycle" } };
     },
     async verifyPreauthorization({ reference }) {
-      return { status: true, data: { id: 771, reference, amount: 1100, currency: "ZAR", status: "reserved" } };
+      return { status: true, data: { id: 771, reference, amount: 1000, currency: "ZAR", status: "reserved" } };
     },
     async capturePreauthorization({ reference, amountCents }) {
       return { status: true, data: { id: 881, transaction_id: "synthetic-transaction-881", status: "captured", reference, amount: amountCents, captured_amount: amountCents, currency: "ZAR" } };
@@ -153,7 +153,7 @@ function makeHarness() {
     async verifyTransaction() {
       return { status: true, data: {
         id: "synthetic-transaction-881", reference: state.attempt.reference,
-        status: "success", amount: 1100, currency: "ZAR", fees: 20,
+        status: "success", amount: 1000, currency: "ZAR", fees: 20,
         split: { formula: { type: "flat", subaccounts: [{ subaccount_code: "ACCT_StoreNestSynthetic01", share: 950 }] } },
       } };
     },
@@ -162,10 +162,10 @@ function makeHarness() {
     },
     async listSettlements({ subaccountId }) {
       const id = subaccountId === "none" ? 501 : 502;
-      return { status: true, data: [{ id, status: "success", currency: "ZAR", total_amount: 150, effective_amount: 130, total_fees: 20, total_processed: 150 }], meta: { pageCount: 1 } };
+      return { status: true, data: [{ id, status: "success", currency: "ZAR", total_amount: 50, effective_amount: 30, total_fees: 20, total_processed: 50 }], meta: { pageCount: 1 } };
     },
     async listSettlementTransactions({ settlementId }) {
-      const amount = settlementId === "501" ? 150 : 950;
+      const amount = settlementId === "501" ? 50 : 950;
       return { status: true, data: [{ reference: state.attempt.reference, status: "success", amount, currency: "ZAR" }], meta: { pageCount: 1 } };
     },
   };
@@ -175,7 +175,7 @@ function makeHarness() {
     provider,
     pricingResolver: async () => ({
       status: "confirmed", approvalReference: "SYNTHETIC MOCK PRICING ONLY",
-      customerPriceAdjustmentCents: 100, providerFeeBearer: "account",
+      customerPriceAdjustmentCents: 0, providerFeeBearer: "account",
     }),
     webhookSecret: WEBHOOK_SECRET,
     apiSecret: "sk_test_synthetic_only",
@@ -298,7 +298,7 @@ test("synthetic checkout reaches reserved funds, PIN-gated capture, and settleme
   const reserved = await invoke(handlers.webhook, webhook({
     event: "preauthorization.reserve.success",
     data: {
-      id: 771, status: "reserved", reference: state.attempt.reference, amount: 1100,
+      id: 771, status: "reserved", reference: state.attempt.reference, amount: 1000,
       currency: "ZAR", expiry_date: new Date(NOW + 24 * 60 * 60 * 1000).toISOString(),
     },
   }));

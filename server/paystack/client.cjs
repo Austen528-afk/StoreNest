@@ -58,7 +58,7 @@ function assertPreauthorizationRequest(payload, env = process.env) {
   const configuredFeeBearer = env.PAYSTACK_PREAUTH_FEE_BEARER;
   if (configuredFeeBearer !== "account"
       || payload.metadata?.pricing_approval_reference !== env.PAYSTACK_PRICING_POLICY_REFERENCE) {
-    throw new Error("Preauthorization must use the explicitly confirmed customer recovery model with Paystack fees charged to the main account");
+    throw new Error("Preauthorization must use the confirmed pricing policy with Paystack fees charged to the main account");
   }
   const split = payload.split;
   if (payload.bearer !== configuredFeeBearer
@@ -80,7 +80,7 @@ function assertPreauthorizationRequest(payload, env = process.env) {
   const eligiblePlatformAmount = payload.metadata?.storenest_commission_and_recovery_cents;
   const platformGrossAmount = payload.metadata?.expected_platform_gross_share_cents;
   if (!Number.isSafeInteger(subtotal) || subtotal < 100
-      || !Number.isSafeInteger(adjustment) || adjustment < 1
+      || adjustment !== 0
       || payload.amount !== subtotal + adjustment
       || !Number.isSafeInteger(eligiblePlatformAmount) || eligiblePlatformAmount < 0
       || platformGrossAmount !== payload.amount - share.share
