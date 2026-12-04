@@ -987,17 +987,21 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
 
         <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
           <div class="social-card-heading">
-            <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Configuration fields are shown for interface review only.</p></div>
-            <span class="social-preview-label">UI PREVIEW</span>
+            <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Platform credentials are managed by authorized StoreNest administrators.</p></div>
+            <span class="social-preview-label">ADMIN ONLY</span>
           </div>
-          <div class="social-config-status" role="status"><span class="social-status-indicator status-not-connected"></span><strong>Not Configured</strong><span class="social-preview-caption">Preview state</span></div>
-          <div class="form-grid social-config-fields">
-            <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter Meta App ID"></div>
-            <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="off" placeholder="Enter Meta App Secret"></div>
-            <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="text" readonly placeholder="Available after backend setup"></div>
+          <p id="facebookAdminConfigNotice" class="social-demo-notice">Facebook API credentials are managed by authorized StoreNest administrators.</p>
+          <div id="facebookAdminConfigEditor" hidden>
+            <div class="social-config-status" role="status"><span id="facebookConfigStatusIndicator" class="social-status-indicator status-not-connected"></span><strong id="facebookConfigStatusText">Not Configured</strong><span id="facebookConfigStatusCaption" class="social-preview-caption">Checking access…</span></div>
+            <div class="form-grid social-config-fields">
+              <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter Meta App ID"></div>
+              <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="new-password" placeholder="Enter Meta App Secret"></div>
+              <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="text" readonly placeholder="Loading configured redirect URL"></div>
+            </div>
+            <p class="social-security-note">The App Secret is stored in Supabase Vault and never returned to this page. Leave it blank to keep the currently saved secret. OAuth is not active; this production redirect URI is reserved for the next step.</p>
+            <button id="facebookSaveConfiguration" type="button" class="button button-secondary social-action-button" disabled>Save Configuration</button>
+            <p id="facebookConfigMessage" class="message" role="status" hidden></p>
           </div>
-          <p class="social-security-note">These values are not saved. Do not enter live credentials here. The Save Configuration action is disabled in this UI preview.</p>
-          <button type="button" class="button button-secondary social-action-button" disabled>Save Configuration</button>
         </article>
 
         <article class="panel settings-panel social-flow-card" aria-labelledby="facebookAuthorizationHeading">
@@ -3405,5 +3409,6 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/customer-dashboard.js"></script>
 <script src="/overview-dashboard.js?v=2"></script>
 <script src="/chat-launcher.js" defer></script>
+<script src="/facebook-api-config.js"></script>
 </body>
 </html>
