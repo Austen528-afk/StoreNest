@@ -741,7 +741,6 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 .social-flow-copy{max-width:760px;margin-bottom:14px}
 .social-demo-notice{margin:0 0 12px;padding:10px 12px;border:1px solid #dce8e0;border-radius:9px;background:#f6faf7;color:#53675b;font-size:12px;line-height:1.4}
 .social-page-options{display:grid;gap:8px;margin:0 0 14px;padding:0;border:0}
-.social-page-options:disabled{opacity:1}
 .social-page-option{display:flex;align-items:center;gap:11px;min-width:0;padding:11px;border:1px solid #dce7e0;border-radius:10px;background:#fff}
 .social-page-option input{width:17px;height:17px;margin:0;accent-color:#159879}
 .social-page-avatar{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:12px;background:#def4eb;color:#11795f;font-size:13px;font-weight:900}
@@ -1016,8 +1015,8 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
             <div><h4 id="facebookPageSelectionHeading">Select a Facebook Page</h4><p>Choose the Page StoreNest should connect to this business.</p></div>
             <span class="social-preview-label">DEMO DATA</span>
           </div>
-          <div class="social-demo-notice">Example Pages only. No Facebook Pages were loaded.</div>
-          <fieldset class="social-page-options" disabled>
+          <div class="social-demo-notice">Example Pages only. Choose one to preview the selection; no Facebook Pages were loaded.</div>
+          <fieldset class="social-page-options">
             <legend class="social-visually-hidden">Facebook Page selection preview</legend>
             <label class="social-page-option">
               <input type="radio" name="facebookPagePreview" value="demo-storenest" checked>
