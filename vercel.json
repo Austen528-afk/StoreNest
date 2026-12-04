@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "feat/social-media-platforms": false
+    }
+  },
   "functions": {
     "api/r2-media-migration.js": {
       "maxDuration": 60
