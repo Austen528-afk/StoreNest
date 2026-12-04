@@ -722,6 +722,60 @@ html[data-theme="dark"] .dashboard-header-reopen{
   color:#edf6f3;
 }
 html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
+
+/* Facebook connection UI preview; actions are intentionally inactive. */
+.social-config-card,.social-flow-card{margin-bottom:12px;background:#fff;border:1px solid #dce7e0;color:#1b2924}
+.social-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.social-card-heading h4{margin:0 0 5px;font-size:15px;line-height:1.25;color:inherit}
+.social-card-heading p,.social-flow-copy{margin:0;color:#66776e;font-size:13px;line-height:1.5}
+.social-preview-label,.social-page-tag{flex:0 0 auto;border:1px solid #c9e6d9;border-radius:999px;background:#eef9f3;color:#24745d;padding:5px 9px;font-size:10px;font-weight:850;letter-spacing:.06em}
+.social-config-status{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:10px 12px;border:1px solid #e1ebe5;border-radius:9px;background:#f7faf8;color:#28382f;font-size:13px}
+.social-status-indicator{width:9px;height:9px;border-radius:50%;background:#8a9890}
+.social-preview-caption{margin-left:auto;color:#75847c;font-size:11px}
+.social-config-fields{margin-bottom:6px}
+.social-config-card .field label{font-size:12px;color:#33463a}
+.social-config-card .field input{min-height:42px;background:#fff;color:#1f2d25;border:1px solid #cfdcd4;border-radius:8px;font-size:13px}
+.social-config-card .field input[readonly]{background:#f4f7f5;color:#63736a}
+.social-security-note,.social-disabled-note{margin:5px 0 12px;color:#697970;font-size:12px;line-height:1.45}
+.social-action-button{width:auto;min-width:170px;min-height:40px;margin:0;padding:9px 14px;font-size:12px}
+.social-flow-copy{max-width:760px;margin-bottom:14px}
+.social-demo-notice{margin:0 0 12px;padding:10px 12px;border:1px solid #dce8e0;border-radius:9px;background:#f6faf7;color:#53675b;font-size:12px;line-height:1.4}
+.social-page-options{display:grid;gap:8px;margin:0 0 14px;padding:0;border:0}
+.social-page-option{display:flex;align-items:center;gap:11px;min-width:0;padding:11px;border:1px solid #dce7e0;border-radius:10px;background:#fff}
+.social-page-option input{width:17px;height:17px;margin:0;accent-color:#159879}
+.social-page-avatar{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:12px;background:#def4eb;color:#11795f;font-size:13px;font-weight:900}
+.social-page-avatar-alt{background:#eef1fb;color:#5262a0}
+.social-page-name,.social-connected-details{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;color:#23352a}
+.social-page-name strong,.social-connected-details strong{font-size:13px;overflow-wrap:anywhere}
+.social-page-name small,.social-connected-details small{color:#728178;font-size:11px;overflow-wrap:anywhere}
+.social-connection-badge{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;border-radius:999px;padding:6px 9px;font-size:11px;font-weight:800;line-height:1.2}
+.social-connection-badge:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:currentColor}
+.social-connection-badge.not-connected{background:#eef1ef;color:#63716a}
+.social-connection-badge.connecting{background:#fff5df;color:#8b651b}
+.social-connection-badge.connected{background:#e8f7ef;color:#247553}
+.social-connection-badge.failed{background:#fff0ed;color:#a43f34}
+.social-connected-account{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #dce7e0;border-radius:10px;background:#f9fbfa}
+.social-account-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #e7ede9}
+.social-account-actions .button{width:auto;min-width:112px;min-height:38px;margin:0;font-size:12px}
+.social-states-preview{margin:3px 0 12px;padding:14px;border:1px solid #dce7e0;border-radius:12px;background:#fff;color:#1b2924}
+.social-state-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.social-state-card{min-width:0;padding:12px;border:1px solid #e1e9e4;border-radius:10px;background:#f9fbfa}
+.social-state-card p{margin:9px 0;color:#52645a;font-size:12px;line-height:1.4}
+.social-state-card small{color:#75847c;font-size:10px}
+.social-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.social-action-button:disabled,.social-account-actions .button:disabled{cursor:not-allowed;opacity:.56}
+html[data-theme="dark"] .social-config-card,html[data-theme="dark"] .social-flow-card,html[data-theme="dark"] .social-states-preview{background:#17231f;border-color:#344a3f;color:#edf5f0}
+html[data-theme="dark"] .social-card-heading p,html[data-theme="dark"] .social-flow-copy,html[data-theme="dark"] .social-security-note,html[data-theme="dark"] .social-disabled-note{color:#b0c0b6}
+html[data-theme="dark"] .social-config-status,html[data-theme="dark"] .social-page-option,html[data-theme="dark"] .social-connected-account,html[data-theme="dark"] .social-state-card{background:#1d2c25;border-color:#344a3f;color:#edf5f0}
+html[data-theme="dark"] .social-config-card .field label,html[data-theme="dark"] .social-page-name,html[data-theme="dark"] .social-connected-details{color:#edf5f0}
+html[data-theme="dark"] .social-config-card .field input{background:#111b17;color:#edf5f0;border-color:#3b5145}
+html[data-theme="dark"] .social-config-card .field input[readonly]{background:#1a2821;color:#b0c0b6}
+html[data-theme="dark"] .social-demo-notice{background:#1c2c24;border-color:#344a3f;color:#c2d1c8}
+html[data-theme="dark"] .social-page-name small,html[data-theme="dark"] .social-connected-details small,html[data-theme="dark"] .social-preview-caption,html[data-theme="dark"] .social-state-card small{color:#a7b8ae}
+html[data-theme="dark"] .social-state-card p{color:#c2d1c8}
+html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
+@media(max-width:760px){.social-state-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.social-card-heading{gap:8px}.social-card-heading h4{font-size:14px}.social-card-heading p,.social-flow-copy{font-size:12px}.social-preview-label{font-size:9px;padding:4px 7px}.social-config-status{flex-wrap:wrap}.social-preview-caption{margin-left:0}.social-page-option{gap:8px;padding:9px}.social-page-avatar{width:36px;height:36px;flex-basis:36px}.social-page-name strong,.social-connected-details strong{font-size:12px}.social-page-name small,.social-connected-details small{font-size:10px}.social-page-tag{font-size:9px;padding:4px 7px}.social-connected-account{align-items:flex-start;flex-wrap:wrap}.social-connected-details{flex-basis:calc(100% - 56px)}.social-connection-badge{font-size:10px}.social-account-actions{justify-content:stretch}.social-account-actions .button{flex:1;min-width:0}.social-state-grid{gap:7px}.social-state-card{padding:10px}.social-state-card p{font-size:11px}}
 </style>
 <link rel="stylesheet" href="/overview-dashboard.css?v=1">
 </head>
@@ -928,19 +982,103 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 <p id="builderStatus" style="color:#9db7c0;font-size:12px;margin:12px 0 0" role="status">Draft changes are private until published.</p>
 </form></article></section>
       <section class="dashboard-section" data-section-view="settings" hidden><div class="section-heading"><div><h3>Business Settings</h3><p>Manage your business profile and storefront details.</p></div></div><article class="panel settings-panel"><div class="settings-top"><div class="store-logo-preview" id="settingsLogoPreview">SN</div><div><strong>Business profile</strong><p>Your details appear on your public storefront.</p></div></div><form id="businessForm" class="business-form"><div class="form-grid"><div class="field"><label for="businessName">Business name <em>*</em></label><input id="businessName" maxlength="120" placeholder="e.g. Molo & Co." required></div><div class="field"><label for="businessCategory">Business category <em>*</em></label><select id="businessCategory" required><option value="">Choose a category</option></select><small class="category-help">Choose the main category customers will find you under. You can create other offering sections within your storefront.</small></div><div class="field full-field"><label for="businessDescription">Business description</label><textarea id="businessDescription" maxlength="500" rows="3" placeholder="Tell customers what makes your business special"></textarea></div><div class="field"><label for="businessCountry">Country</label><select id="businessCountry" required><option value="South Africa">South Africa</option></select></div><div class="field"><label for="businessProvince">Province</label><select id="businessProvince"><option value="">Select province</option></select></div><div class="field"><label for="businessLocation">Exact Location</label><input id="businessLocation" placeholder="Village, township, town or area"></div><div class="field"><label for="businessPhone">Contact number</label><input id="businessPhone" type="tel" placeholder="e.g. 060 000 0000"></div><div class="field"><label for="businessEmail">Contact email</label><input id="businessEmail" type="email" placeholder="business@example.com"></div><div class="field"><label for="businessWebsite">Website or social link</label><input id="businessWebsite" type="url" placeholder="https://"></div><div class="field"><label for="businessHours">Operating hours</label><input id="businessHours" placeholder="e.g. Mon–Sat, 08:00–17:00"></div><fieldset class="field full-field shop-hours-fields"><legend>Working hours</legend><div class="shop-times"><label>Opening time <input type="time" id="shopOpening"></label><label>Closing time <input type="time" id="shopClosing"></label><label>Business time zone <input id="shopTimeZone" list="shopZones" value="Africa/Johannesburg"><datalist id="shopZones"></datalist></label></div><div class="shop-days" id="shopDays" aria-label="Open days"></div></fieldset><div class="field full-field"><label for="businessLogo">Business logo</label><div class="upload-box"><input id="businessLogo" type="file" accept="image/*"><span>＋</span><div><strong>Upload your logo</strong><small>Choose a photo up to 20 MB · resized automatically (GIF max 2 MB)</small></div></div><div class="upload-note" id="logoUploadNote">Select a logo and save changes to upload.</div></div></div><div class="form-actions"><span id="profileSavedNote">Changes save to your private business profile.</span><button class="primary-button" type="submit">Save changes <span>→</span></button></div><div class="message" id="businessFormMessage" role="status" aria-live="polite" hidden></div></form></article></section>
-      <section class="dashboard-section" data-section-view="social-media-platforms" hidden>
-        <div class="section-heading"><div><h3>Social Media Platforms</h3></div></div>
-        <article class="panel settings-panel">
-          <h4>Facebook API Configuration</h4>
-          <p>Configuration status: <strong>Not Configured</strong></p>
-          <div class="form-grid">
-            <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off"></div>
-            <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="off"></div>
-            <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="url" readonly placeholder="Not configured"></div>
+      <section class="dashboard-section" data-section-view="social-media-platforms" id="socialMediaPlatformsDashboard" hidden>
+        <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Preview the Facebook connection steps. No Facebook account is linked from this page.</p></div></div>
+
+        <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Configuration fields are shown for interface review only.</p></div>
+            <span class="social-preview-label">UI PREVIEW</span>
           </div>
-          <button type="button" class="button" disabled>Save Configuration</button>
-          <button type="button" class="button" disabled>Connect Facebook</button>
+          <div class="social-config-status" role="status"><span class="social-status-indicator status-not-connected"></span><strong>Not Configured</strong><span class="social-preview-caption">Preview state</span></div>
+          <div class="form-grid social-config-fields">
+            <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter Meta App ID"></div>
+            <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="off" placeholder="Enter Meta App Secret"></div>
+            <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="text" readonly placeholder="Available after backend setup"></div>
+          </div>
+          <p class="social-security-note">These values are not saved. Do not enter live credentials here. The Save Configuration action is disabled in this UI preview.</p>
+          <button type="button" class="button button-secondary social-action-button" disabled>Save Configuration</button>
         </article>
+
+        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookAuthorizationHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookAuthorizationHeading">Facebook Login &amp; Authorization</h4><p>When available, StoreNest will send you to Facebook’s official authorization page.</p></div>
+            <span class="social-preview-label">PREVIEW ONLY</span>
+          </div>
+          <p class="social-flow-copy">Review the Facebook permissions, then approve StoreNest to access the Page you choose. You will sign in directly on Facebook. StoreNest will never ask for or collect your Facebook password.</p>
+          <button type="button" class="button button-primary social-action-button" disabled>Connect Facebook</button>
+          <p class="social-disabled-note">Facebook authorization is not active yet.</p>
+        </article>
+
+        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookPageSelectionHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookPageSelectionHeading">Select a Facebook Page</h4><p>Choose the Page StoreNest should connect to this business.</p></div>
+            <span class="social-preview-label">DEMO DATA</span>
+          </div>
+          <div class="social-demo-notice">Example Pages only. Choose one to preview the selection; no Facebook Pages were loaded.</div>
+          <fieldset class="social-page-options">
+            <legend class="social-visually-hidden">Facebook Page selection preview</legend>
+            <label class="social-page-option">
+              <input type="radio" name="facebookPagePreview" value="demo-storenest" checked>
+              <span class="social-page-avatar" aria-hidden="true">SN</span>
+              <span class="social-page-name"><strong>StoreNest Demo Page</strong><small>Example Page · not connected</small></span>
+              <span class="social-page-tag">DEMO</span>
+            </label>
+            <label class="social-page-option">
+              <input type="radio" name="facebookPagePreview" value="demo-sample-business">
+              <span class="social-page-avatar social-page-avatar-alt" aria-hidden="true">SB</span>
+              <span class="social-page-name"><strong>Sample Business Page</strong><small>Example Page · not connected</small></span>
+              <span class="social-page-tag">DEMO</span>
+            </label>
+          </fieldset>
+          <button type="button" class="button button-primary social-action-button" disabled>Continue</button>
+        </article>
+
+        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookConnectedAccountHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookConnectedAccountHeading">Connected Account</h4><p>This sample shows how a linked Page will appear.</p></div>
+            <span class="social-preview-label">DEMO STATE</span>
+          </div>
+          <div class="social-demo-notice">Illustration only. There is no connected Facebook account.</div>
+          <div class="social-connected-account">
+            <span class="social-page-avatar" aria-hidden="true">SN</span>
+            <span class="social-connected-details"><strong>StoreNest Demo Page</strong><small>Facebook account: Demo Business Owner</small></span>
+            <span class="social-connection-badge connected">Connected · Demo</span>
+          </div>
+          <div class="social-account-actions">
+            <button type="button" class="button button-secondary" disabled>Disconnect</button>
+            <button type="button" class="button button-secondary" disabled>Reconnect</button>
+          </div>
+        </article>
+
+        <section class="social-states-preview" aria-labelledby="facebookConnectionStatesHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookConnectionStatesHeading">Connection States</h4><p>Visual examples of the statuses StoreNest will display.</p></div>
+            <span class="social-preview-label">UI PREVIEW</span>
+          </div>
+          <div class="social-state-grid">
+            <article class="social-state-card">
+              <span class="social-connection-badge not-connected">Not Connected</span>
+              <p>No Facebook Page is linked.</p>
+              <small>Current state</small>
+            </article>
+            <article class="social-state-card">
+              <span class="social-connection-badge connecting">Connecting</span>
+              <p>Waiting for Facebook authorization to finish.</p>
+              <small>Preview state</small>
+            </article>
+            <article class="social-state-card">
+              <span class="social-connection-badge connected">Connected</span>
+              <p>The selected Facebook Page is linked.</p>
+              <small>Preview state</small>
+            </article>
+            <article class="social-state-card">
+              <span class="social-connection-badge failed">Connection Failed</span>
+              <p>Facebook did not complete the connection.</p>
+              <small>Preview state</small>
+            </article>
+          </div>
+        </section>
       </section>
       <section class="dashboard-section" data-section-view="orders" hidden>
   <div class="section-heading owner-orders-heading"><div><h3 id="ownerOrdersHeading">Orders</h3><p id="ownerOrdersDescription">Review customer orders, item choices and payment method.</p></div><div class="owner-orders-controls"><button type="button" id="ownerOrdersHistory" class="outline-button owner-orders-history" aria-pressed="false">▤ History</button><button type="button" id="ownerOrdersRefresh" class="outline-button owner-orders-refresh">↻ Refresh</button></div></div>
