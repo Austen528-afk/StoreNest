@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "facebook-api-config.js"), "utf8");
-const migration = fs.readFileSync(path.join(__dirname, "..", "supabase", "migrations", "20261204150000_facebook_api_configuration.sql"), "utf8");
+const migration = fs.readFileSync(path.join(__dirname, "..", "supabase", "migrations", "20261204132502_facebook_api_configuration.sql"), "utf8");
 
 function createElement() {
   const listeners = {};
