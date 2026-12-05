@@ -157,6 +157,7 @@ function setSignedInView(user,profile){
  $("profileEmailInput").value=profile?(profile.contact_email??""):(user.email||"");
  $("profilePhoneInput").value=profile?(profile.contact_phone??""):(user.phone||"");
  $("saveProfileButton").textContent=profile?"Save changes":"Save profile";$("profileMessage").hidden=true;
+  /* preview profile extension */
   if(profile)resumeAfterAuthentication();
 }
 function resumePublisherMessageLink(){
