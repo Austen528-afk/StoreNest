@@ -83,11 +83,40 @@ test("provider rejection logs preserve validation detail without exposing accoun
     { status: 400, message: { email: "private@example.test" }, code: { token: "private" },
       reason: "provider_rejected", providerMessage: null, providerCode: "[redacted]" },
   ];
+  const splitField = "split.subaccounts[0].share";
+  const comparison = " must be less than or equal to ";
+  const rangeCases = [
+    { subject: '"expire_after_days"', limit: "7.", fields: { validationField: "expire_after_days", validationMaximum: 7 } },
+    { subject: "expire_after_days", limit: "3", fields: { validationField: "expire_after_days" } },
+    { subject: "amount", limit: "123456", fields: { validationField: "amount" } },
+    { subject: splitField, limit: "10000", fields: { validationField: splitField, validationMaximum: 10000 } },
+    { subject: "'split.subaccounts.0.share'", limit: "10000", fields: { validationField: splitField, validationMaximum: 10000 } },
+    { subject: splitField, limit: "9500", fields: { validationField: splitField } },
+    { subject: "unknown_field", limit: "7" },
+    { subject: "split.subaccounts[123456].share", limit: "10000" },
+    { subject: "customer@example.test", limit: "7" },
+    { subject: "amount", limit: "4111111111111111" },
+    { subject: "amount", limit: "7: sk_test_private" },
+    { subject: "amount", limit: "7\nBearer private" },
+    { subject: "amount", limit: "7 https://example.test/?token=private" },
+    { subject: "amount", limit: "000007" },
+    { subject: '"expire_after_days', limit: "7" },
+    { subject: "amount", limit: "7".repeat(200) },
+    { subject: "expire_after_days", limit: "7", status: 401 },
+    { subject: "expire_after_days", limit: "7", code: "invalid_amount" },
+    { subject: "expire_after_days", limit: "7", operation: "verify" },
+  ];
+  for (const { subject, limit, fields, status = 400, code = "invalid_params", operation } of rangeCases) {
+    const plainField = ["amount", "expire_after_days"].includes(subject) ? subject : "[redacted]";
+    cases.push({ status, code, operation, message: subject + comparison + limit, fields,
+      providerCode: code, providerMessage: plainField + comparison + "[redacted]",
+      reason: (subject.includes("split") || limit.includes("Bearer")) ? "split_rejected" : "provider_rejected" });
+  }
   for (const sample of cases) {
     const { status, message, code, reason, providerMessage, providerCode } = sample;
     const client = createPaystackTestClient({ env, fetchImpl: async () =>
       Response.json({ status: false, message, code, meta: { nextStep: "private" } }, { status }) });
-    const operation = status === 404 ? "verify" : "initialize";
+    const operation = sample.operation ?? (status === 404 ? "verify" : "initialize");
     const request = operation === "verify" ? client.verifyPreauthorization({ reference: "fixture-reference" })
       : client.initializePreauthorization({
         reference: "fixture-reference", amount: 10000, currency: "ZAR", expire_action: "release",
@@ -101,7 +130,7 @@ test("provider rejection logs preserve validation detail without exposing accoun
     await assert.rejects(request,
       { message: `Paystack request failed (${status})` });
     assert.deepEqual(warning.mock.calls.at(-1).arguments, ["Paystack Test Mode response", {
-      operation, httpStatus: status, reason, providerMessage, providerCode,
+      operation, httpStatus: status, reason, providerMessage, providerCode, ...sample.fields,
     }]);
   }
 });

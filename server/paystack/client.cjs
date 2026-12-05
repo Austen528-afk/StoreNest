@@ -114,6 +114,30 @@ function safeProviderMessage(message) {
   }).join(" ").replace(/(?:\[redacted\] ){1,}\[redacted\]/g, "[redacted]");
 }
 
+const splitShareField = "split.subaccounts[0].share";
+const validationFields = new Map([
+  ["amount", "amount"],
+  ["expire_after_days", "expire_after_days"],
+  [splitShareField, splitShareField],
+  ["split.subaccounts.0.share", splitShareField],
+]);
+
+function maximumDiagnostic(message, orderAmount) {
+  if (message.length > 192 || /[^\x20-\x7e]/.test(message)) return {};
+  const match = /^(["']?)([a-z_][a-z0-9_.\[\]]*)\1 must be less than or equal to (0|[1-9][0-9]{0,8})\.?$/.exec(message);
+  const field = match && validationFields.get(match[2]);
+  if (!field) return {};
+
+  // Emit only independently known limits, never a number copied from the error.
+  let maximum;
+  if (field === "expire_after_days") maximum = 7;
+  if (field === splitShareField) maximum = orderAmount;
+  if (maximum !== undefined && String(maximum) === match[3]) {
+    return { validationField: field, validationMaximum: maximum };
+  }
+  return { validationField: field };
+}
+
 const diagnosticCodes = new Set([
   "missing_params", "invalid_params", "invalid_email", "invalid_amount",
   "validation_error", "invalid_key", "invalid_reference", "invalid_split",
@@ -157,6 +181,8 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
             httpStatus: response.status,
             reason,
             providerMessage: safeProviderMessage(message),
+            ...(path === "/preauthorization/initialize" && response.status === 400 && payload?.code === "invalid_params"
+              ? maximumDiagnostic(message, body.amount) : {}),
             providerCode: payload?.code == null ? null :
               diagnosticCodes.has(payload.code) ? payload.code : "[redacted]",
           });
