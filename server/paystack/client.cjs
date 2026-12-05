@@ -89,6 +89,37 @@ function assertPreauthorizationRequest(payload, env = process.env) {
   }
 }
 
+// Provider errors can echo arbitrary submitted values. Keep diagnostic vocabulary
+// only, including for codes: a syntactically valid identifier could be a token.
+const diagnosticWords = new Set((
+  "invalid email address supplied is required missing params parameter parameters " +
+  "amount must be a an positive integer number string object array valid format " +
+  "transaction reference not found does exist duplicate already used has been " +
+  "currency zar supported unsupported metadata callback_url callback url account " +
+  "split splits subaccount subaccounts bearer bearer_type type share shares flat " +
+  "percentage total sum equal to greater less than or and of the for this value " +
+  "preauthorization pre-authorization expire_action expire_after_days release days " +
+  "expected received allowed available enabled unavailable on your integration " +
+  "authentication authorization unauthorized access denied api key secret"
+).split(" "));
+
+function safeProviderMessage(message) {
+  if (!message) return null;
+  // Bound the input and discard appended detail after a colon or line break.
+  const summary = message.slice(0, 512).split(/[:\r\n]/, 1)[0];
+  const words = summary.trim().split(/\s+/).slice(0, 32);
+  return words.map(word => {
+    const plain = word.replace(/[.,;!?]$/, "").toLowerCase();
+    return diagnosticWords.has(plain) ? plain : "[redacted]";
+  }).join(" ").replace(/(?:\[redacted\] ){1,}\[redacted\]/g, "[redacted]");
+}
+
+const diagnosticCodes = new Set([
+  "missing_params", "invalid_params", "invalid_email", "invalid_amount",
+  "validation_error", "invalid_key", "invalid_reference", "invalid_split",
+  "api_error", "processor_error", "duplicate_reference", "transaction_not_found",
+]);
+
 function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 12000 } = {}) {
   const secret = assertTestOnlyEnvironment(env);
   if (typeof fetchImpl !== "function") throw new TypeError("Fetch is unavailable");
@@ -113,7 +144,7 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
       try { payload = parsePaystackJson(await response.text()); }
       catch { throw new Error(`Paystack returned an unreadable response (${response.status})`); }
       if (!response.ok || payload?.status !== true) {
-        // Log fixed categories only. Provider text can contain customer data.
+        // Keep provider diagnostics server-side; never log the response body.
         if (path === "/preauthorization/initialize" || path.startsWith("/preauthorization/verify/")) {
           const message = typeof payload?.message === "string" ? payload.message : "";
           let reason = "provider_rejected";
@@ -125,6 +156,9 @@ function createPaystackTestClient({ env = process.env, fetchImpl = globalThis.fe
             operation: method === "GET" ? "verify" : "initialize",
             httpStatus: response.status,
             reason,
+            providerMessage: safeProviderMessage(message),
+            providerCode: payload?.code == null ? null :
+              diagnosticCodes.has(payload.code) ? payload.code : "[redacted]",
           });
         }
         throw new Error(`Paystack request failed (${response.status})`);
