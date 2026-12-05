@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "node preview-tools/r100/build.cjs && rm -r preview-tools/r100",
+  "outputDirectory": ".",
   "rewrites": [
     { "source": "/api/paystack/initialize", "destination": "/api/paystack?operation=initialize" },
     { "source": "/api/paystack/callback", "destination": "/api/paystack?operation=callback" },
