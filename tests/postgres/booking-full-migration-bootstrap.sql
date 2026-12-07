@@ -29,3 +29,6 @@ RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN UPDATE vault.secrets SET secret=p_secr
 
 -- Existing legacy order table predates the checked-in migration history.
 -- Recreated only in this disposable integration database.
+
+-- Supabase Realtime publication exists in hosted Supabase; emulate it only in CI.
+CREATE PUBLICATION supabase_realtime;
