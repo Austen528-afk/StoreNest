@@ -387,6 +387,14 @@ html[data-theme="dark"] .overall-orders-refresh{background:#233a30;color:#b1ecd2
 .checkout-payment-option span{display:grid;gap:3px}
 .checkout-payment-option strong{font-size:13px}
 .checkout-payment-option small{font-size:11px;color:#6b776f;line-height:1.4}
+.appointment-online-section{display:grid;gap:10px;margin:10px 0 0 24px;padding:12px;border:1px solid #e3ece6;border-radius:11px;background:#f7faf8}
+.appointment-online-section[hidden],.appointment-online-notice[hidden]{display:none!important}
+.appointment-online-continue{width:100%;min-height:42px;border:0;border-radius:9px;background:#30a987;color:#fff;font-size:13px;font-weight:750;cursor:pointer}
+.appointment-online-continue:focus-visible{outline:2px solid #1d745a;outline-offset:2px}
+.appointment-online-notice{margin:0;color:#6b776f;font-size:11px;line-height:1.45}
+html[data-theme="dark"] .appointment-online-section{border-color:#34483d;background:#22352c}
+html[data-theme="dark"] .appointment-online-notice{color:#c5d4cb}
+@media(max-width:550px){.appointment-online-section{margin-left:0;padding:10px}}
 .customer-booking-detail-fields{display:grid;gap:10px}
 .customer-booking-detail-fields>div{display:grid;gap:3px;padding:10px 11px;border-radius:9px;background:#f5f9f6}
 .customer-booking-detail-fields small{font-size:10px;color:#74817b}
@@ -1723,8 +1731,16 @@ function renderCustomerBookingModal(row){
  let paymentOptions="";
  if(row.updatedAt&&!row.paymentReceivedAt&&(confirmed||row.status==="awaiting_payment")){
   const options='<fieldset class="checkout-payments"><legend>Payment method</legend>'+
-   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" value="pay_at_appointment"'+(confirmed?' checked':'')+'><span><strong>Pay at appointment</strong><small>Confirm now and pay at your appointment.</small></span></label>'+
-   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" disabled><span><strong>Pay with card</strong><small>Currently unavailable.</small></span></label></fieldset>';
+   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" value="pay_at_appointment"'+(confirmed?' checked':'')+'><span><strong>Pay at Appointment</strong><small>Confirm now and pay at your appointment.</small></span></label>'+
+   '<label class="checkout-payment-option"><input type="radio" name="appointment_payment" value="pay_online"><span><strong>Pay Online</strong><small>Choose an online payment provider.</small></span></label></fieldset>'+
+   '<div class="appointment-online-section" data-online-payment-section hidden>'+
+    '<fieldset class="checkout-payments"><legend>Choose Payment Provider</legend>'+
+     '<label class="checkout-payment-option"><input type="radio" name="online_payment_provider" value="paystack" checked><span><strong>Paystack</strong><small>Card Payment</small></span></label>'+
+     '<label class="checkout-payment-option"><input type="radio" name="online_payment_provider" value="ozow"><span><strong>Ozow</strong><small>Bank Payment</small></span></label>'+
+    '</fieldset>'+
+    '<button type="button" class="appointment-online-continue" data-online-continue>Continue with Paystack</button>'+
+    '<p class="appointment-online-notice" data-online-payment-notice role="status" aria-live="polite" hidden></p>'+
+   '</div>';
   const open=$("customerBookingDetailBody").querySelector("details[open]")?.dataset.bookingPayment===row.id;
   paymentOptions=confirmed?'<details data-booking-payment="'+escapeResult(row.id)+'"'+(open?' open':'')+'><summary>Change payment method</summary>'+options+
    '<button type="button" data-undo-payment>Undo selection</button></details>':options;
@@ -1756,7 +1772,19 @@ async function loadAppointmentPin(row,target){
  }catch{if(target.isConnected)target.textContent="Unavailable";}
 }
 $("customerBookingDetailBody").addEventListener("change",async event=>{
- const choice=event.target;
+ const choice=event.target,body=$("customerBookingDetailBody");
+ if(choice.matches('input[name="appointment_payment"]')){
+  const section=body.querySelector("[data-online-payment-section]");
+  const notice=body.querySelector("[data-online-payment-notice]");
+  if(section)section.hidden=choice.value!=="pay_online";
+  if(notice)notice.hidden=true;
+ }
+ if(choice.matches('input[name="online_payment_provider"]')){
+  const button=body.querySelector("[data-online-continue]");
+  const notice=body.querySelector("[data-online-payment-notice]");
+  if(button)button.textContent="Continue with "+(choice.value==="ozow"?"Ozow":"Paystack");
+  if(notice)notice.hidden=true;
+ }
  if(!choice.matches('input[name="appointment_payment"][value="pay_at_appointment"]')||!choice.checked)return;
  const row=customerBookings.find(entry=>entry.id===activeCustomerBookingId);
  if(row?.status!=="awaiting_payment")return;
@@ -1770,6 +1798,16 @@ $("customerBookingDetailBody").addEventListener("change",async event=>{
 });
 $("customerBookingDetailBody").addEventListener("click",async event=>{
  const row=customerBookings.find(r=>r.id===activeCustomerBookingId);
+ const onlineContinue=event.target.closest("[data-online-continue]");
+ if(onlineContinue){
+  const provider=$("customerBookingDetailBody").querySelector('input[name="online_payment_provider"]:checked')?.value;
+  const notice=$("customerBookingDetailBody").querySelector("[data-online-payment-notice]");
+  if(notice){
+   notice.textContent=provider==="ozow"?"Ozow bank payments are not active yet. No payment was started.":"Paystack card payments are not active yet. No payment was started.";
+   notice.hidden=false;
+  }
+  return;
+ }
  const undo=event.target.closest("[data-undo-payment]");
  if(undo){
   if(row?.status!=="confirmed"||row.paymentReceivedAt||undo.disabled)return;
