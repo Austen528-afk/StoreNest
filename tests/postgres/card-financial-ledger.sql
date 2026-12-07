@@ -173,10 +173,19 @@ BEGIN
     RAISE EXCEPTION 'Incorrect authorization amount was accepted.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
+  -- Simulate a stale failed order from an earlier attempt; verified reservation
+  -- must atomically synchronize it back to pending without completing it.
+  UPDATE public.storefront_orders SET payment_status = 'failed'
+   WHERE id = '00000000-0000-0000-0000-000000000403';
   SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
     v_attempt.provider_reference, 'auth-event-1', 20000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
   IF v_result.payment_state <> 'funds_reserved' OR v_result.duplicate THEN RAISE EXCEPTION 'Funds reservation did not record.'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.storefront_orders
+       WHERE id = '00000000-0000-0000-0000-000000000403'
+         AND payment_status = 'pending' AND status = 'new') THEN
+    RAISE EXCEPTION 'Verified reservation did not synchronize failed order to pending.';
+  END IF;
   SELECT * INTO v_result FROM public.storenest_payment_record_funds_reserved(
     v_attempt.provider_reference, 'auth-event-1', 20000, 'ZAR', pg_catalog.now() + interval '5 days', repeat('a', 64)
   );
