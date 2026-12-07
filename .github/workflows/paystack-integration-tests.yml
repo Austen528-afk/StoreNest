@@ -96,12 +96,12 @@ jobs:
           persist-credentials: false
       - name: Prepare isolated Supabase-compatible PostgreSQL baseline
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-full-migration-bootstrap.sql
-      - name: Apply all StoreNest migrations chronologically (including Paystack)
+      - name: Apply legacy order base after foundational business migration\n        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql\n      - name: Apply all StoreNest migrations chronologically (including Paystack)
         run: |
           set -e
           for file in supabase/migrations/*.sql; do
             echo "::group::$(basename "$file")"
-            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            if [[ "$file" == *"20261105150236_customer_profiles_and_order_access.sql" ]]; then\n              psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql\n            fi\n            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
             echo "::endgroup::"
           done
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
