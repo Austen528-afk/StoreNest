@@ -107,6 +107,8 @@ jobs:
             psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
             echo "::endgroup::"
           done
+      - name: Add synthetic HQ approval fields required by consultation test fixtures
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-hq-approval-fixture.sql
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
         run: |
           set -e
