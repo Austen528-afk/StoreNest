@@ -7,6 +7,19 @@ const test = require("node:test");
 const exchange = require("./paystack-exchange-release.cjs");
 const { createPaystackTestClient } = require("../server/paystack/client.cjs");
 
+test("new Paystack references fit the 30-character limit and use allowed characters", () => {
+  for (const byte of [0x00, 0xfb, 0xff]) {
+    const reference = exchange.generatePaymentReference(size => Buffer.alloc(size, byte));
+    assert.ok(reference.length <= 30);
+    assert.match(reference, /^sn-pre-[A-Za-z0-9.-]{22}$/);
+  }
+});
+
+test("independent payment attempts generate distinct references", () => {
+  const references = Array.from({ length: 1000 }, () => exchange.generatePaymentReference());
+  assert.equal(new Set(references).size, references.length);
+});
+
 function orderAllocation(overrides = {}) {
   return exchange.quoteOrderAllocation({
     businessId: "business-1",

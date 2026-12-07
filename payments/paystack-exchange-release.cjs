@@ -143,7 +143,8 @@ function estimatePreauthorizationCost({ amountCents, cardType = "local" }) {
 }
 
 function generatePaymentReference(randomBytes = crypto.randomBytes) {
-  return `sn-pre-${randomBytes(16).toString("hex")}`;
+  // Keep all 128 random bits in 22 characters using the allowed reference alphabet.
+  return `sn-pre-${randomBytes(16).toString("base64url").replaceAll("_", ".")}`;
 }
 
 function buildPreauthorizationRequest({
