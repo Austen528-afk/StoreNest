@@ -32,7 +32,7 @@ function assertIsolatedSupabaseEnvironment(env = process.env) {
       || projectRef === PRODUCTION_SUPABASE_PROJECT) {
     throw new Error("Payment endpoints can connect only to the isolated payment test project");
   }
-  if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== "feat/paystack-card-payments") {
+  if (env.VERCEL_ENV !== "preview" || !["feat/paystack-card-payments", "feat/paystack-main-integration"].includes(env.VERCEL_GIT_COMMIT_REF)) {
     throw new Error("Payment database access is restricted to the payment feature branch Preview");
   }
   if (publishableKey === serviceKey || publishableKey.startsWith("sb_secret_")) {
