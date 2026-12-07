@@ -103,7 +103,8 @@ jobs:
             echo "::group::$(basename "$file")"
             if [[ "$file" == *"20261105150236_customer_profiles_and_order_access.sql" ]]; then
               psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql
-            fi\n            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            fi
+            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
             echo "::endgroup::"
           done
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
