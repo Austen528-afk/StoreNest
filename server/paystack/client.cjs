@@ -15,10 +15,10 @@ function assertTestOnlyEnvironment(env = process.env) {
   }
   const deployedBranch = env.VERCEL_GIT_COMMIT_REF;
   const localBranch = env.STORENEST_PAYMENT_BRANCH;
-  if (deployedBranch && deployedBranch !== DEVELOPMENT_BRANCH) {
+  if (deployedBranch && ![DEVELOPMENT_BRANCH, "feat/paystack-main-integration"].includes(deployedBranch)) {
     throw new Error("Paystack test client is restricted to the payment development branch");
   }
-  if (!deployedBranch && localBranch !== DEVELOPMENT_BRANCH) {
+  if (!deployedBranch && ![DEVELOPMENT_BRANCH, "feat/paystack-main-integration"].includes(localBranch)) {
     throw new Error("Set STORENEST_PAYMENT_BRANCH to the payment development branch for local tests");
   }
   if (typeof env.PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE !== "string"
