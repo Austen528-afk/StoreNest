@@ -26,3 +26,6 @@ CREATE FUNCTION vault.create_secret(p_secret text,p_name text,p_description text
 RETURNS uuid LANGUAGE plpgsql AS $$ DECLARE v_id uuid:=gen_random_uuid(); BEGIN INSERT INTO vault.secrets(id,name,secret,description) VALUES(v_id,p_name,p_secret,p_description); RETURN v_id; END $$;
 CREATE FUNCTION vault.update_secret(p_id uuid,p_secret text,p_name text,p_description text,p_key_id uuid DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN UPDATE vault.secrets SET secret=p_secret,name=p_name,description=p_description WHERE id=p_id; RETURN p_id; END $$;
+
+-- Existing legacy order table predates the checked-in migration history.
+-- Recreated only in this disposable integration database.
