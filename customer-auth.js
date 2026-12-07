@@ -5,6 +5,28 @@
     key: "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"
   };
   let clientPromise = null;
+  let runtimeConfigPromise = null;
+  const isPaymentIntegrationPreview = () =>
+    /^https?:$/.test(window.location.protocol) && window.location.hostname.includes("git-feat-paystack-main-integration-");
+
+  async function getRuntimeConfig() {
+    if (!isPaymentIntegrationPreview()) return CONFIG;
+    if (!runtimeConfigPromise) runtimeConfigPromise = fetch("/api/storefront-config", {
+      credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { Accept: "application/json" }
+    }).then(async response => {
+      if (!response.ok) throw new Error("Payment Preview configuration is unavailable.");
+      const config = await response.json();
+      if (config?.environment !== "payment-preview"
+          || config?.url !== "https://dkslrhxristaoenngegx.supabase.co"
+          || typeof config?.publishableKey !== "string"
+          || !/^(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)$/.test(config.publishableKey)) {
+        throw new Error("Payment Preview cannot access this database.");
+      }
+      return { url: config.url, key: config.publishableKey };
+    }).catch(error => { runtimeConfigPromise = null; throw error; });
+    return runtimeConfigPromise;
+  }
 
   async function ensureClientLibrary() {
     if (!window.supabase) {
@@ -22,15 +44,16 @@
   async function getBusinessClient() {
     if (window.StoreNestBusinessClient) return window.StoreNestBusinessClient;
     await ensureClientLibrary();
-    window.StoreNestBusinessClient = window.supabase.createClient(CONFIG.url, CONFIG.key, {
+    const config = await getRuntimeConfig();
+    window.StoreNestBusinessClient = window.supabase.createClient(config.url, config.key, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
     return window.StoreNestBusinessClient;
   }
 
-  function hasBusinessSessionStorage() {
+  function hasBusinessSessionStorage(config = CONFIG) {
     try {
-      const projectRef = new URL(CONFIG.url).hostname.split(".")[0];
+      const projectRef = new URL(config.url).hostname.split(".")[0];
       return Boolean(window.localStorage.getItem("sb-" + projectRef + "-auth-token"));
     } catch (_) {
       return false;
@@ -45,7 +68,8 @@
     if (!clientPromise) {
       clientPromise = (async () => {
         await ensureClientLibrary();
-        const customerClient = window.supabase.createClient(CONFIG.url, CONFIG.key, {
+        const config = await getRuntimeConfig();
+        const customerClient = window.supabase.createClient(config.url, config.key, {
           auth: {
             persistSession: true,
             autoRefreshToken: true,
@@ -56,7 +80,7 @@
 
         let selectedClient = customerClient;
         let businessClient = window.StoreNestBusinessClient || null;
-        if (!businessClient && hasBusinessSessionStorage()) businessClient = await getBusinessClient();
+        if (!businessClient && hasBusinessSessionStorage(config)) businessClient = await getBusinessClient();
         if (businessClient) {
           const [customerResult, businessResult] = await Promise.all([
             customerClient.auth.getUser(),
