@@ -26,12 +26,12 @@ jobs:
           node --check payments/paystack-owner-capture.js
           node --check server/paystack/runtime.cjs
           node --check server/paystack/repository.cjs
-      - name: Targeted Paystack checkout and owner capture tests
+      - name: Checkout, bookings, ordering, dashboard, and cache regression tests
         run: |
-          node --test tests/paystack-checkout-flow.test.cjs tests/paystack-owner-capture.test.cjs
-      - name: Payment provider, API and ledger unit tests
+          node --test tests/*.test.cjs
+      - name: Payment module unit tests
         run: |
-          node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-gateway.test.cjs tests/paystack-reconciliation.test.cjs tests/paystack-repository.test.cjs tests/paystack-routes.test.cjs tests/paystack-server-handlers.test.cjs tests/paystack-full-lifecycle.integration.test.cjs
+          node --test payments/*.test.cjs
   postgres-regressions:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
