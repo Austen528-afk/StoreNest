@@ -66,7 +66,20 @@ if (profile && user.id === "4de5653f-243d-4fe8-8ef7-d9b8f44388a6") {
           const body = await response.json().catch(() => null);
           const created = response.status === 201 && body?.orderId === orderId
             && body?.paymentState === "awaiting_authorization" && typeof body?.reference === "string"
-            && /^https:\/\/checkout\.paystack\.com\//.test(body.authorizationUrl);
+            && /^https:\/\/checkout\.paystack\.com\//.test(body.authorizationUrl) && new URL(body.authorizationUrl).origin === "https://checkout.paystack.com";
+          if (created && currentUser?.id === user.id && panel.isConnected) {
+            const link = document.createElement("a");
+            link.href = body.authorizationUrl;
+            link.textContent = "Open Paystack test checkout";
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            result.textContent = "StoreNest HTTP 201. Checkout session created. ";
+            result.append(link);
+            // The response is asynchronous, so the browser may block the new tab.
+            // Keep the same session link available without repeating initialization.
+            try { window.open(link.href, "_blank", "noopener,noreferrer"); } catch { /* Link remains available. */ }
+            return;
+          }
           const error = /^[a-z][a-z0-9_]{0,79}$/.test(body?.error ?? "") ? " (" + body.error + ")" : "";
           result.textContent = "StoreNest HTTP " + response.status + error
             + ". Checkout session " + (created ? "created." : "unconfirmed.");
