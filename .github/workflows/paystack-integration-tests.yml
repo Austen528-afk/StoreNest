@@ -67,3 +67,48 @@ jobs:
           psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261108160500_checkout_fashion_color_size_prices.sql
           psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql
           psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-price-validation.sql
+
+  booking-full-migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: storenest_booking_integration
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storenest_booking_integration"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: storenest_booking_integration
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Supabase-compatible PostgreSQL baseline
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-full-migration-bootstrap.sql
+      - name: Apply all StoreNest migrations chronologically (including Paystack)
+        run: |
+          set -e
+          for file in supabase/migrations/*.sql; do
+            echo "::group::$(basename "$file")"
+            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            echo "::endgroup::"
+          done
+      - name: Appointment, consultation, payment selection, PIN and receipt fixtures
+        run: |
+          set -e
+          for file in tests/appointment-responses.sql tests/appointment-payment-selection.sql tests/appointment-completion-pin.sql tests/appointment-receipt.sql tests/consultation-booking-workflow.sql tests/consultation-pricing.sql; do
+            echo "::group::$(basename "$file")"
+            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            echo "::endgroup::"
+          done
