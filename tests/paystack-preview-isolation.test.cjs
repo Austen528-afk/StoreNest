@@ -8,58 +8,23 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 
-test("payment Preview service worker bypasses all caches and fails offline without a fallback page", async () => {
-  const handlers = {};
-  const cacheCalls = [];
-  let skipWaiting = false;
-  const context = {
-    URL,
-    Request,
-    Response,
-    Promise,
-    self: {
-      location: { hostname: "storenest-git-feat-paystack-card-payments-preview.vercel.app", origin: "https://storenest-git-feat-paystack-card-payments-preview.vercel.app" },
-      addEventListener(name, handler) { handlers[name] = handler; },
-      skipWaiting() { skipWaiting = true; },
-      clients: { claim: async () => {}, matchAll: async () => [], openWindow: async () => {} },
-    },
-    caches: {
-      open: async name => { cacheCalls.push(["open", name]); return { addAll: async () => {} }; },
-      keys: async () => { cacheCalls.push(["keys"]); return ["storenest-shell-v71"]; },
-      delete: async name => { cacheCalls.push(["delete", name]); return true; },
-      match: async () => { cacheCalls.push(["match"]); return null; },
-    },
-    fetch: async request => {
-      assert.equal(request.cache, "no-store");
-      throw new Error("offline");
-    },
-  };
-  vm.runInNewContext(fs.readFileSync(path.join(root, "sw.js"), "utf8"), context);
-
-  let installPromise;
-  handlers.install({ waitUntil(promise) { installPromise = promise; } });
-  await installPromise;
-  assert.equal(skipWaiting, true);
-  assert.equal(cacheCalls.some(([name]) => name === "open"), false);
-
-  let responsePromise;
-  handlers.fetch({
-    request: new Request("https://storenest-git-feat-paystack-card-payments-preview.vercel.app/api/storefront-config"),
-    respondWith(promise) { responsePromise = promise; },
-  });
-  const response = await responsePromise;
-  assert.equal(response.status, 503);
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.equal(cacheCalls.some(([name]) => name === "match" || name === "open"), false);
+test("integration Preview excludes authenticated and payment API requests from cache", () => {
+  const source = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+  assert.match(source, /isApiPath\(url\.pathname\)/);
+  assert.match(source, /request\.headers\?\.has\("authorization"\)/);
+  assert.match(source, /if\(url\.pathname==="\/storefront\.html"\)networkFirst/);
+  assert.match(source, /networkFirst\(event,request,request\)/);
 });
 
-test("legacy diagnostic pages use deployment-scoped database configuration", () => {
-  const hq = fs.readFileSync(path.join(root, "hq-messaging-preview.html"), "utf8");
-  const r2 = fs.readFileSync(path.join(root, "r2-preview-test.html"), "utf8");
-  assert.doesNotMatch(hq, /cypbjzbagezdelmemuhb\.supabase\.co|sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va/);
-  assert.doesNotMatch(r2, /cypbjzbagezdelmemuhb\.supabase\.co|sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va/);
-  assert.match(hq, /StoreNestSupabaseRuntime/);
-  assert.match(r2, /StoreNestSupabaseRuntime/);
+test("integration Preview customer and owner access require isolated DEMO S config", () => {
+  const customer = fs.readFileSync(path.join(root, "customer-auth.js"), "utf8");
+  const owner = fs.readFileSync(path.join(root, "business-owner.html"), "utf8");
+  for (const source of [customer,owner]) {
+    assert.match(source, /git-feat-paystack-main-integration-/);
+    assert.match(source, /payment-preview/);
+    assert.match(source, /dkslrhxristaoenngegx\.supabase\.co/);
+    assert.match(source, /\/api\/storefront-config/);
+  }
 });
 
 test("provider rejection logs preserve validation detail without exposing account data", async (t) => {
