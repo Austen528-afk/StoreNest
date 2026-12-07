@@ -16,7 +16,7 @@ const PRODUCTION_CONFIG = Object.freeze({
 function resolveStorefrontConfig(env = process.env) {
   if (env.VERCEL_ENV === "production") return PRODUCTION_CONFIG;
 
-  if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== PAYMENT_BRANCH) {
+  if (env.VERCEL_ENV !== "preview" || ![PAYMENT_BRANCH, "feat/paystack-main-integration"].includes(env.VERCEL_GIT_COMMIT_REF)) {
     throw new Error("Storefront database access is disabled on this deployment.");
   }
 
