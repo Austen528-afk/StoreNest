@@ -1227,6 +1227,7 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
         <legend>Choose Payment Provider</legend>
         <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Paystack" checked><span><strong>Paystack</strong><small>Card Payment</small></span></label>
         <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Ozow"><span><strong>Ozow</strong><small>Bank Payment</small></span></label>
+        <button type="button" id="continueOnline" class="cart-checkout-button">Continue with Paystack</button>
       </fieldset>
       <p id="cardPreviewNotice" class="checkout-preview-notice" role="status" hidden></p>
       <p id="checkoutError" class="checkout-error" role="alert" hidden></p>
@@ -1923,7 +1924,8 @@ function updateCheckoutPaymentNotice(){
  const online=method==="online";
  $("checkoutProviders").hidden=!online;
  $("checkoutProviders").disabled=!online;
- $("placeOrderButton").textContent=online?"Continue with "+$("checkoutForm").elements.checkout_provider.value:"Place order";
+ $("placeOrderButton").disabled=online;
+ $("continueOnline").textContent="Continue with "+$("checkoutForm").elements.checkout_provider.value;
  $("cardPreviewNotice").hidden=true;
 }
 function validateCheckoutContact(profile){
@@ -1938,11 +1940,7 @@ function validateCheckoutContact(profile){
 async function submitCheckout(event){
  event.preventDefault();
  const form=$("checkoutForm");
- if(form.elements.payment_method.value==="online"){
-  $("cardPreviewNotice").textContent=form.elements.checkout_provider.value+" payments are currently unavailable. You can pay on collection.";
-  $("cardPreviewNotice").hidden=false;
-  return;
- }
+ if(form.elements.payment_method.value==="online")return;
  const multiStoreCheckout=Boolean(globalCheckoutRows?.length);
  if(!storefrontClient||!activePublicBusiness?.id){
   $("checkoutError").textContent="The store could not be reached. Refresh and try again.";
@@ -2080,7 +2078,7 @@ async function submitCheckout(event){
     :"We couldn't confirm whether your order went through. Check My Orders before retrying.";
   $("checkoutError").hidden=false;
  }finally{
-  button.disabled=false;button.textContent="Place order";
+  button.textContent="Place order";updateCheckoutPaymentNotice();
  }
 }
 function openCart(){
@@ -2100,6 +2098,10 @@ $("closeCart").addEventListener("click",closeCart);
 $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
+$("continueOnline").addEventListener("click",()=>{
+ $("cardPreviewNotice").textContent=$("checkoutForm").elements.checkout_provider.value+" payments are currently unavailable. You can pay on collection.";
+ $("cardPreviewNotice").hidden=false;
+});
 $("checkoutForm").addEventListener("submit",submitCheckout);
 $("checkoutForm").addEventListener("change",event=>{if(["payment_method","checkout_provider"].includes(event.target.name))updateCheckoutPaymentNotice()});
 $("checkoutAuthMethod").addEventListener("change",updateCheckoutAuthMethod);
