@@ -14,3 +14,11 @@ CREATE TABLE public.storefront_orders (
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.storefront_orders ENABLE ROW LEVEL SECURITY;
+
+-- Legacy owner account profile predates checked-in migrations.
+CREATE TABLE public.business_owner_profiles (
+ user_id uuid PRIMARY KEY REFERENCES auth.users(id),
+ full_name text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
