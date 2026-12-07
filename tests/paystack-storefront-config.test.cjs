@@ -1,0 +1,76 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const {
+  resolveStorefrontConfig,
+  storefrontConfigHandler,
+} = require("../server/paystack/storefront-config.cjs");
+
+const TEST_ENV = {
+  VERCEL_ENV: "preview",
+  VERCEL_GIT_COMMIT_REF: "feat/paystack-card-payments",
+  STORENEST_PAYMENT_SUPABASE_URL: "https://dkslrhxristaoenngegx.supabase.co",
+  STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_isolated_test_key_123456",
+};
+
+function response() {
+  const headers = {};
+  return {
+    headers,
+    statusCode: 200,
+    setHeader(name, value) { headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
+}
+
+test("payment Preview receives only its exact isolated Supabase project config", () => {
+  assert.deepEqual(resolveStorefrontConfig(TEST_ENV), {
+    url: "https://dkslrhxristaoenngegx.supabase.co",
+    publishableKey: "sb_publishable_isolated_test_key_123456",
+    environment: "payment-preview",
+  });
+  assert.throws(() => resolveStorefrontConfig({ ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_URL: "https://cypbjzbagezdelmemuhb.supabase.co" }), /does not match/);
+  assert.throws(() => resolveStorefrontConfig({ ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_secret_private_123456" }), /publishable key/);
+  assert.throws(() => resolveStorefrontConfig({ ...TEST_ENV, VERCEL_GIT_COMMIT_REF: "feat/app-preload-optimization" }), /disabled/);
+});
+
+test("production config is isolated to production runtime and Preview handlers fail closed", () => {
+  const production = resolveStorefrontConfig({ VERCEL_ENV: "production" });
+  assert.equal(new URL(production.url).hostname, "cypbjzbagezdelmemuhb.supabase.co");
+  assert.equal(production.environment, "production");
+
+  const handler = storefrontConfigHandler({ env: { ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_URL: undefined } });
+  const failed = response();
+  handler({ method: "GET" }, failed);
+  assert.equal(failed.statusCode, 503);
+  assert.deepEqual(failed.body, { error: "storefront_config_unavailable" });
+  assert.equal(failed.headers["Cache-Control"], "no-store, max-age=0");
+
+  const wrongMethod = response();
+  handler({ method: "POST" }, wrongMethod);
+  assert.equal(wrongMethod.statusCode, 405);
+  assert.equal(wrongMethod.headers.Allow, "GET");
+});
+
+test("browser config helper rejects a production response on the payment branch", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "supabase-runtime-config.js"), "utf8");
+  const context = {
+    URL,
+    window: {},
+    location: { hostname: "storenest-git-feat-paystack-card-bba2ad.vercel.app" },
+    fetch: async () => ({ ok: true, async json() {
+      return {
+        url: "https://cypbjzbagezdelmemuhb.supabase.co",
+        publishableKey: "sb_publishable_public_value_123456",
+        environment: "production",
+      };
+    } }),
+  };
+  vm.runInNewContext(source, context);
+  await assert.rejects(context.window.StoreNestSupabaseRuntime.get(), /blocked from production/);
+});

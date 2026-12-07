@@ -27,6 +27,10 @@ class StoreNestPaymentSelection extends HTMLElement {
     this.addEventListener("change", () => this.refresh());
     this.querySelector("button").addEventListener("click", () => {
       const notice = this.querySelector('[role="status"]');
+      if (!this.hasAttribute("booking") && this.provider === "Paystack") {
+        this.dispatchEvent(new CustomEvent("storenest:paystack-checkout", { bubbles: true }));
+        return;
+      }
       notice.textContent = this.provider + " payments are currently unavailable.";
       notice.hidden = false;
     });

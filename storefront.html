@@ -1305,6 +1305,7 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
 </div>
 <script src="/service-bookings.js"></script>
 <script src="/customer-auth.js"></script>
+<script src="/payments/paystack-checkout-flow.js"></script>
 <script src="/marketplace-activity.js"></script>
 <script>
 "use strict";
@@ -1895,6 +1896,76 @@ function finishCheckoutProfile(user,profile){
  $("checkoutError").hidden=true;
  if(!phoneField.value)phoneField.focus();
 }
+let cardCheckoutPollCount=0;
+function createCardCheckoutFlow(){
+ return window.StoreNestCardCheckout.createCardCheckoutFlow({
+  client:storefrontClient,
+  fetchImpl:window.fetch.bind(window),
+  storage:window.sessionStorage,
+  redirect:url=>window.location.assign(url)
+ });
+}
+function clearCompletedCardBasket(context){
+ if(context?.multiStore){
+  const selected=new Set(Array.isArray(context.selectedBasketIdentities)?context.selectedBasketIdentities:[]);
+  writeGlobalBasket(readGlobalBasket().filter(row=>!selected.has(globalBasketIdentity(row))));
+  try{sessionStorage.removeItem(GLOBAL_CHECKOUT_STORAGE_KEY)}catch(_){ }
+  globalCheckoutRows=null;
+ }else{
+  cart.clear();persistCurrentStoreBasket();
+ }
+ renderCart();
+}
+async function resumeCardCheckout(){
+ const notice=$("checkoutError");
+ try{
+  if(!storefrontClient)storefrontClient=await window.StoreNestCustomerAuth.getClient();
+  const result=await createCardCheckoutFlow().resume();
+  if(!result)return;
+  if(result.state==="waiting"){
+   notice.textContent="Paystack has not yet confirmed that funds are reserved. No collection PIN has been issued. Keep this order and do not submit it again.";
+   notice.hidden=false;
+   if(cardCheckoutPollCount<30){
+    cardCheckoutPollCount++;
+    window.setTimeout(()=>void resumeCardCheckout(),2000);
+   }
+   return;
+  }
+  if(result.state!=="complete")return;
+  cardCheckoutPollCount=0;
+  clearCompletedCardBasket(result.context);
+  const {data:{user}}=await storefrontClient.auth.getUser();
+  for(const order of result.orders){
+   rememberTrackedOrder({
+    id:order.id,token:order.token,customerUserId:user?.id||null,businessId:order.businessId,
+    businessName:order.businessName,status:"new",createdAt:new Date().toISOString(),collectionPin:order.collectionPin
+   });
+  }
+  const lines=result.orders.map(order=>{
+   const reference=order.id.replace(/-/g,"").slice(0,8).toUpperCase();
+   if(order.paymentState==="funds_reserved"){
+    const pin=order.collectionPin?" — collection PIN "+order.collectionPin:" — funds reserved; refresh My Orders to retrieve the PIN";
+    return order.businessName+" — #"+reference+pin;
+   }
+   return order.businessName+" — #"+reference+" — payment not secured; no collection PIN issued";
+  });
+  $("checkoutForm").hidden=true;$("cartReviewView").hidden=true;$("checkoutSuccessView").hidden=false;
+  $("cartTitle").textContent="Card payment status";
+  $("checkoutSuccessView").querySelector("h3").textContent="Card authorization results";
+  $("checkoutReference").textContent=result.orders.length+" separate store order"+(result.orders.length===1?"":"s");
+  $("checkoutSuccessMessage").textContent=lines.join(" · ")+". Only orders with confirmed reserved funds can be prepared by the business.";
+  $("checkoutDone").textContent=result.context?.multiStore?"Return to basket":"Back to store";
+  $("checkoutDone").dataset.returnToBasket=String(Boolean(result.context?.multiStore));
+  const params=new URLSearchParams(location.search);params.delete("paystackReturn");
+  history.replaceState(history.state,"",location.pathname+(params.toString()?"?"+params.toString():"")+location.hash);
+  notice.hidden=true;
+ }catch(error){
+  console.warn("StoreNest card checkout remains pending:",error);
+  notice.textContent="Card authorization is not confirmed. No collection PIN has been issued. Do not submit the same order again; check My Orders or try again after payment setup is ready.";
+  notice.hidden=false;
+ }
+}
+
 function updateCheckoutPaymentNotice(){
  $("placeOrderButton").disabled=$("checkoutForm").elements.payment_method?.value!=="pay_on_collection";
 }
@@ -1907,10 +1978,21 @@ function validateCheckoutContact(profile){
  if(emailValue&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)){$("checkoutError").textContent="Enter a valid email address or leave it blank.";$("checkoutError").hidden=false;email.focus();return false}
  return true;
 }
-async function submitCheckout(event){
+async function submitCheckout(event,selectedProvider=null){
  event.preventDefault();
  const form=$("checkoutForm");
- if(form.elements.payment_method?.value!=="pay_on_collection")return;
+ const method=form.elements.payment_method?.value;
+ const cardSelected=method==="online"&&selectedProvider==="Paystack";
+ if(method!=="pay_on_collection"&&!cardSelected)return;
+ // Do not create production card orders until Live Mode has separate approval.
+ if(cardSelected&&(!location.hostname.includes("git-feat-paystack-main-integration-")
+   || !String(storefrontClient?.supabaseUrl||"").includes("dkslrhxristaoenngegx.supabase.co"))){
+  $("checkoutError").textContent="Paystack is not yet enabled here. No card order was created.";
+  $("checkoutError").hidden=false;return;
+ }
+ if(cardSelected&&window.StoreNestCardCheckout){
+  if(createCardCheckoutFlow().hasPending()){await resumeCardCheckout();return;}
+ }
  const multiStoreCheckout=Boolean(globalCheckoutRows?.length);
  if(!storefrontClient||!activePublicBusiness?.id){
   $("checkoutError").textContent="The store could not be reached. Refresh and try again.";
@@ -1934,8 +2016,7 @@ async function submitCheckout(event){
  if(!phoneField.value&&user.phone)phoneField.value=user.phone;
  if(!emailField.value&&user.email)emailField.value=user.email;
  if(!validateCheckoutContact(profile))return;
- if(form.elements.payment_method.value!=="pay_on_collection")return;
- const values=new FormData(form),paymentMethod="pay_on_collection";
+ const values=new FormData(form),paymentMethod=cardSelected?"card":"pay_on_collection";
  const phone=String(values.get("contact_phone")||"").trim();
  const email=String(values.get("contact_email")||"").trim()||user.email||null;
  const orderGroups=[];
@@ -1985,6 +2066,23 @@ async function submitCheckout(event){
   // every row in the same transaction, so stores never receive another store's items.
   const {error}=await storefrontClient.from("storefront_orders").insert(multiStoreCheckout?payloads:payloads[0]);
   if(error)throw error;
+  if(paymentMethod==="card"){
+   const orders=payloads.map(payload=>{
+    const group=orderGroups.find(entry=>entry.businessId===payload.business_id);
+    return {id:payload.id,trackingToken:payload.tracking_token,businessId:payload.business_id,
+     businessName:group?.businessName||"Store",
+     businessSlug:multiStoreCheckout?String(group?.rows?.[0]?.businessSlug||""):String(activePublicBusiness.slug||"")};
+   });
+   try{
+    await createCardCheckoutFlow().start({orders,context:{multiStore:multiStoreCheckout,
+     selectedBasketIdentities:multiStoreCheckout?globalCheckoutRows.map(globalBasketIdentity):[]}});
+    return;
+   }catch(error){
+    console.warn("Card authorization remains unconfirmed:",error);
+    $("checkoutError").textContent="Card order saved, but payment authorization was not confirmed. Check My Orders; do not submit another order.";
+    $("checkoutError").hidden=false;return;
+   }
+  }
   const orderResults=await Promise.all(payloads.map(async payload=>{
    let collectionPin="";
    try{
@@ -2070,6 +2168,9 @@ $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
 $("checkoutForm").addEventListener("submit",submitCheckout);
+$("checkoutForm").addEventListener("storenest:paystack-checkout",event=>{
+ event.preventDefault();void submitCheckout({preventDefault(){}}, "Paystack");
+});
 $("checkoutForm").addEventListener("change",event=>{if(event.target.name==="payment_method")updateCheckoutPaymentNotice()});
 $("checkoutAuthMethod").addEventListener("change",updateCheckoutAuthMethod);
 $("checkoutProfileClose").addEventListener("click",()=>closeCheckoutProfileGate());

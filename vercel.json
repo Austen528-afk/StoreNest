@@ -1,12 +1,47 @@
 {
   "git": {
     "deploymentEnabled": {
-      "feat/social-media-platforms": false
+      "feat/social-media-platforms": false,
+      "feat/paystack-main-integration": false
     }
   },
   "functions": {
     "api/r2-media-migration.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/paystack/initialize",
+      "destination": "/api/paystack?operation=initialize"
+    },
+    {
+      "source": "/api/paystack/callback",
+      "destination": "/api/paystack?operation=callback"
+    },
+    {
+      "source": "/api/paystack/webhook",
+      "destination": "/api/paystack?operation=webhook"
+    },
+    {
+      "source": "/api/paystack/capture",
+      "destination": "/api/paystack?operation=capture"
+    },
+    {
+      "source": "/api/paystack/release",
+      "destination": "/api/paystack?operation=release"
+    },
+    {
+      "source": "/api/paystack/status",
+      "destination": "/api/paystack?operation=status"
+    },
+    {
+      "source": "/api/paystack/reconcile",
+      "destination": "/api/paystack?operation=reconcile"
+    },
+    {
+      "source": "/api/storefront-config",
+      "destination": "/api/paystack?operation=storefront-config"
+    }
+  ]
 }
