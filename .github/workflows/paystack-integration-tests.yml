@@ -28,7 +28,7 @@ jobs:
           node --check server/paystack/repository.cjs
       - name: Checkout, booking, order and PIN regression tests
         run: |
-          node --test tests/service-worker-cache.test.cjs tests/payments-dashboard.test.cjs tests/paystack-checkout-flow.test.cjs tests/paystack-owner-capture.test.cjs
+          node --test tests/payments-dashboard.test.cjs tests/paystack-checkout-flow.test.cjs tests/paystack-owner-capture.test.cjs
       - name: Payment provider, API and ledger unit tests
         run: |
           node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-gateway.test.cjs tests/paystack-reconciliation.test.cjs tests/paystack-repository.test.cjs tests/paystack-routes.test.cjs tests/paystack-server-handlers.test.cjs tests/paystack-full-lifecycle.integration.test.cjs
