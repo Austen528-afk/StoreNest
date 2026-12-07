@@ -1,0 +1,69 @@
+name: Paystack integration regression checks
+on:
+  push:
+    branches: [feat/paystack-main-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax-check integrated browser and Paystack modules
+        run: |
+          node --check payment-selection.js
+          node --check customer-auth.js
+          node --check payments/paystack-checkout-flow.js
+          node --check payments/paystack-owner-capture.js
+          node --check server/paystack/runtime.cjs
+          node --check server/paystack/repository.cjs
+      - name: Checkout, booking, order and PIN regression tests
+        run: |
+          node --test tests/appointment*.test.cjs tests/consultation*.test.cjs tests/checkout*.test.cjs tests/service-worker-cache.test.cjs tests/payments-dashboard.test.cjs tests/paystack-checkout-flow.test.cjs tests/paystack-owner-capture.test.cjs
+      - name: Payment provider, API and ledger unit tests
+        run: |
+          node --test payments/card-settlement-quote.test.cjs payments/paystack-exchange-release.test.cjs tests/paystack-gateway.test.cjs tests/paystack-reconciliation.test.cjs tests/paystack-repository.test.cjs tests/paystack-routes.test.cjs tests/paystack-server-handlers.test.cjs tests/paystack-full-lifecycle.integration.test.cjs
+  postgres-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: storenest_synthetic
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storenest_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: storenest_synthetic
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Synthetic ledger and concurrency tests
+        run: bash tests/postgres/run-financial-postgres-tests.sh
+      - name: Checkout price validation in separate temporary database
+        run: |
+          createdb storenest_checkout_test
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-baseline.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261108160500_checkout_fashion_color_size_prices.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-price-validation.sql
