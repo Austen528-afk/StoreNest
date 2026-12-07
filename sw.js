@@ -1,5 +1,5 @@
 // Increment this cache version whenever an app shell resource changes.
-const CACHE_NAME="storenest-shell-v109";
+const CACHE_NAME="storenest-shell-v110";
 const SHELL=["/","/theme.css","/theme.js","/categories.js","/shop-status.js","/customer-auth.js","/marketplace-activity.js","/r2-media-display.js","/publisher-referral.js","/chat-launcher.js","/manifest.webmanifest","/icons/icon-192.png","/icons/icon-512.png"];
 
 // These routes serve static app documents. Query parameters configure the page in
@@ -31,6 +31,23 @@ function cacheFirst(event,request,cacheKey){
   const response=await fetch(request);
   if(cacheableResponse(response))await cache.put(cacheKey,response.clone());
   return response;
+ })());
+}
+
+// Keep checkout payment options current across desktop and mobile browsers.
+// Fall back to the cached version only if the network is unavailable.
+function networkFirst(event,request,cacheKey){
+ event.respondWith((async()=>{
+  const cache=await caches.open(CACHE_NAME);
+  try{
+   const response=await fetch(request);
+   if(cacheableResponse(response))await cache.put(cacheKey,response.clone());
+   return response;
+  }catch(error){
+   const cached=await cache.match(cacheKey);
+   if(cached)return cached;
+   throw error;
+  }
  })());
 }
 
@@ -91,9 +108,11 @@ self.addEventListener("fetch",event=>{
   // Every listed document is a static HTML shell; query values are page state,
   // never cached data. Requests with the same pathname reuse the same shell.
   const cacheKey=new URL(url.pathname,self.location.origin).href;
-  cacheFirst(event,request,cacheKey);
+  if(url.pathname==="/storefront.html")networkFirst(event,request,cacheKey);
+  else cacheFirst(event,request,cacheKey);
   return;
  }
 
- if(STATIC_ASSET.test(url.pathname))cacheFirst(event,request,request);
+ if(url.pathname==="/payment-selection.js"||url.pathname==="/payment-selection.css")networkFirst(event,request,request);
+ else if(STATIC_ASSET.test(url.pathname))cacheFirst(event,request,request);
 });
