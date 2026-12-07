@@ -1,0 +1,17 @@
+storenest-payment-selection{display:block;min-width:0}
+.checkout-payments{display:grid;gap:8px;margin:0;padding:0;border:0}
+.checkout-payments legend{font-size:14px;font-weight:800;margin-bottom:8px}
+.checkout-payment-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #dfe7e2;border-radius:11px;padding:12px;cursor:pointer}
+.checkout-payment-option:has(input:checked){border-color:#36ad8b;background:#effaf5}
+.checkout-payment-option input{margin:3px 0 0;accent-color:#30a987}
+.checkout-payment-option span{display:grid;gap:3px}
+.checkout-payment-option strong{font-size:13px}
+.checkout-payment-option small{font-size:11px;color:#6b776f;line-height:1.4}
+ .payment-online-section{display:grid;gap:10px;margin:10px 0 0 24px;padding:12px;border:1px solid #e3ece6;border-radius:11px;background:#f7faf8}
+ .payment-online-section[hidden], .payment-online-notice[hidden]{display:none!important}
+ .payment-online-continue{width:100%;min-height:42px;border:0;border-radius:9px;background:#187353;color:#fff;font-size:13px;font-weight:750;cursor:pointer}
+ .payment-online-continue:focus-visible{outline:2px solid #1d745a;outline-offset:2px}
+ .payment-online-notice{margin:0;color:#6b776f;font-size:11px;line-height:1.45}
+html[data-theme="dark"]  .payment-online-section{border-color:#34483d;background:#22352c}
+html[data-theme="dark"]  .payment-online-notice{color:#c5d4cb}
+@media(max-width:550px){ .payment-online-section{margin-left:0;padding:10px}}

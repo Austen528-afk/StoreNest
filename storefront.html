@@ -635,15 +635,6 @@ body[data-local-services-layout="true"] .service-action-row{width:100%;min-width
 .checkout-fields label em{font-style:normal;color:#bd5848}
 .checkout-fields label small{font-size:11px;font-weight:500;color:#777}
 .checkout-fields input{width:100%;min-height:42px;border:1px solid #dce4df;border-radius:9px;background:#fff;padding:10px 11px;color:#222}
-.checkout-payments{display:grid;gap:8px;margin:0;padding:0;border:0}
-#checkoutProviders[hidden]{display:none}
-.checkout-payments legend{font-size:14px;font-weight:800;margin-bottom:8px}
-.checkout-payment-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #dfe7e2;border-radius:11px;padding:12px;cursor:pointer}
-.checkout-payment-option:has(input:checked){border-color:#36ad8b;background:#effaf5}
-.checkout-payment-option input{margin:3px 0 0;accent-color:#30a987}
-.checkout-payment-option span{display:grid;gap:3px}
-.checkout-payment-option strong{font-size:13px}
-.checkout-payment-option small{font-size:11px;color:#6b776f;line-height:1.4}
 .checkout-preview-notice,.checkout-error{margin:0;border-radius:9px;padding:10px 12px;font-size:12px;line-height:1.45}
 .checkout-preview-notice{background:#fff8e8;border:1px solid #f1dfb0;color:#755715}
 .checkout-error{background:#fff0eb;color:#9d382a}
@@ -1173,6 +1164,8 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
 <script src="/categories.js"></script>
 <script src="/shop-status.js"></script>
 <script src="/product-customization.js"></script>
+<link rel="stylesheet" href="/payment-selection.css">
+<script defer src="/payment-selection.js"></script>
 </head>
 <body data-page-kind="storefront">
 <div class="page">
@@ -1212,24 +1205,7 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
         <label>Phone number <em>*</em><input name="contact_phone" type="tel" maxlength="40" autocomplete="tel" placeholder="e.g. 072 123 4567"><small>Required so the store can contact you about collection.</small></label>
         <label>Email address <small>(optional)</small><input name="contact_email" type="text" maxlength="160" autocomplete="email" placeholder="you@example.com"></label>
       </div>
-      <fieldset class="checkout-payments">
-        <legend>Payment method</legend>
-        <label class="checkout-payment-option">
-          <input type="radio" name="payment_method" value="pay_on_collection" checked>
-          <span><strong>Pay on collection</strong><small>Pay when you collect your order.</small></span>
-        </label>
-        <label class="checkout-payment-option">
-          <input type="radio" name="payment_method" value="online" aria-controls="checkoutProviders">
-          <span><strong>Pay Online</strong><small>Card or bank payment.</small></span>
-        </label>
-      </fieldset>
-      <fieldset id="checkoutProviders" class="checkout-payments" hidden disabled>
-        <legend>Choose Payment Provider</legend>
-        <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Paystack" checked><span><strong>Paystack</strong><small>Card Payment</small></span></label>
-        <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Ozow"><span><strong>Ozow</strong><small>Bank Payment</small></span></label>
-        <button type="button" id="continueOnline" class="cart-checkout-button">Continue with Paystack</button>
-      </fieldset>
-      <p id="cardPreviewNotice" class="checkout-preview-notice" role="status" hidden></p>
+      <storenest-payment-selection></storenest-payment-selection>
       <p id="checkoutError" class="checkout-error" role="alert" hidden></p>
       <div class="checkout-submit-row">
         <span>Total <strong id="checkoutSubmitTotal">R0.00</strong></span>
@@ -1920,13 +1896,7 @@ function finishCheckoutProfile(user,profile){
  if(!phoneField.value)phoneField.focus();
 }
 function updateCheckoutPaymentNotice(){
- const method=$("checkoutForm").querySelector('[name="payment_method"]:checked')?.value;
- const online=method==="online";
- $("checkoutProviders").hidden=!online;
- $("checkoutProviders").disabled=!online;
- $("placeOrderButton").disabled=online;
- $("continueOnline").textContent="Continue with "+$("checkoutForm").elements.checkout_provider.value;
- $("cardPreviewNotice").hidden=true;
+ $("placeOrderButton").disabled=$("checkoutForm").elements.payment_method?.value!=="pay_on_collection";
 }
 function validateCheckoutContact(profile){
  const form=$("checkoutForm"),name=form.querySelector('[name="customer_name"]'),phone=form.querySelector('[name="contact_phone"]'),email=form.querySelector('[name="contact_email"]');
@@ -1940,7 +1910,7 @@ function validateCheckoutContact(profile){
 async function submitCheckout(event){
  event.preventDefault();
  const form=$("checkoutForm");
- if(form.elements.payment_method.value==="online")return;
+ if(form.elements.payment_method?.value!=="pay_on_collection")return;
  const multiStoreCheckout=Boolean(globalCheckoutRows?.length);
  if(!storefrontClient||!activePublicBusiness?.id){
   $("checkoutError").textContent="The store could not be reached. Refresh and try again.";
@@ -2065,6 +2035,7 @@ async function submitCheckout(event){
   form.reset();
   resetCheckoutProfileGate();
   form.querySelector('[name="payment_method"][value="pay_on_collection"]').checked=true;
+  form.querySelector("storenest-payment-selection").refresh();
   updateCheckoutPaymentNotice();
  }catch(error){
   console.error("StoreNest checkout failed:",error);
@@ -2098,12 +2069,8 @@ $("closeCart").addEventListener("click",closeCart);
 $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
-$("continueOnline").addEventListener("click",()=>{
- $("cardPreviewNotice").textContent=$("checkoutForm").elements.checkout_provider.value+" payments are currently unavailable. You can pay on collection.";
- $("cardPreviewNotice").hidden=false;
-});
 $("checkoutForm").addEventListener("submit",submitCheckout);
-$("checkoutForm").addEventListener("change",event=>{if(["payment_method","checkout_provider"].includes(event.target.name))updateCheckoutPaymentNotice()});
+$("checkoutForm").addEventListener("change",event=>{if(event.target.name==="payment_method")updateCheckoutPaymentNotice()});
 $("checkoutAuthMethod").addEventListener("change",updateCheckoutAuthMethod);
 $("checkoutProfileClose").addEventListener("click",()=>closeCheckoutProfileGate());
 $("checkoutProfileGate").addEventListener("click",event=>{if(event.target===$("checkoutProfileGate"))closeCheckoutProfileGate()});
