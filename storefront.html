@@ -636,6 +636,7 @@ body[data-local-services-layout="true"] .service-action-row{width:100%;min-width
 .checkout-fields label small{font-size:11px;font-weight:500;color:#777}
 .checkout-fields input{width:100%;min-height:42px;border:1px solid #dce4df;border-radius:9px;background:#fff;padding:10px 11px;color:#222}
 .checkout-payments{display:grid;gap:8px;margin:0;padding:0;border:0}
+#checkoutProviders[hidden]{display:none}
 .checkout-payments legend{font-size:14px;font-weight:800;margin-bottom:8px}
 .checkout-payment-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #dfe7e2;border-radius:11px;padding:12px;cursor:pointer}
 .checkout-payment-option:has(input:checked){border-color:#36ad8b;background:#effaf5}
@@ -1218,11 +1219,16 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
           <span><strong>Pay on collection</strong><small>Pay when you collect your order.</small></span>
         </label>
         <label class="checkout-payment-option">
-          <input type="radio" name="payment_method" value="card">
-          <span><strong>Pay with card</strong><small>Secure card checkout is awaiting gateway setup.</small></span>
+          <input type="radio" name="payment_method" value="online" aria-controls="checkoutProviders">
+          <span><strong>Pay Online</strong><small>Card or bank payment.</small></span>
         </label>
       </fieldset>
-      <p id="cardPreviewNotice" class="checkout-preview-notice" hidden>Card processing is not connected yet. This preview order will appear as Awaiting payment. No card will be charged.</p>
+      <fieldset id="checkoutProviders" class="checkout-payments" hidden disabled>
+        <legend>Choose Payment Provider</legend>
+        <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Paystack" checked><span><strong>Paystack</strong><small>Card Payment</small></span></label>
+        <label class="checkout-payment-option"><input type="radio" name="checkout_provider" value="Ozow"><span><strong>Ozow</strong><small>Bank Payment</small></span></label>
+      </fieldset>
+      <p id="cardPreviewNotice" class="checkout-preview-notice" role="status" hidden></p>
       <p id="checkoutError" class="checkout-error" role="alert" hidden></p>
       <div class="checkout-submit-row">
         <span>Total <strong id="checkoutSubmitTotal">R0.00</strong></span>
@@ -1914,7 +1920,11 @@ function finishCheckoutProfile(user,profile){
 }
 function updateCheckoutPaymentNotice(){
  const method=$("checkoutForm").querySelector('[name="payment_method"]:checked')?.value;
- $("cardPreviewNotice").hidden=method!=="card";
+ const online=method==="online";
+ $("checkoutProviders").hidden=!online;
+ $("checkoutProviders").disabled=!online;
+ $("placeOrderButton").textContent=online?"Continue with "+$("checkoutForm").elements.checkout_provider.value:"Place order";
+ $("cardPreviewNotice").hidden=true;
 }
 function validateCheckoutContact(profile){
  const form=$("checkoutForm"),name=form.querySelector('[name="customer_name"]'),phone=form.querySelector('[name="contact_phone"]'),email=form.querySelector('[name="contact_email"]');
@@ -1928,6 +1938,11 @@ function validateCheckoutContact(profile){
 async function submitCheckout(event){
  event.preventDefault();
  const form=$("checkoutForm");
+ if(form.elements.payment_method.value==="online"){
+  $("cardPreviewNotice").textContent=form.elements.checkout_provider.value+" payments are currently unavailable. You can pay on collection.";
+  $("cardPreviewNotice").hidden=false;
+  return;
+ }
  const multiStoreCheckout=Boolean(globalCheckoutRows?.length);
  if(!storefrontClient||!activePublicBusiness?.id){
   $("checkoutError").textContent="The store could not be reached. Refresh and try again.";
@@ -1951,7 +1966,8 @@ async function submitCheckout(event){
  if(!phoneField.value&&user.phone)phoneField.value=user.phone;
  if(!emailField.value&&user.email)emailField.value=user.email;
  if(!validateCheckoutContact(profile))return;
- const values=new FormData(form),paymentMethod=String(values.get("payment_method")||"pay_on_collection");
+ if(form.elements.payment_method.value!=="pay_on_collection")return;
+ const values=new FormData(form),paymentMethod="pay_on_collection";
  const phone=String(values.get("contact_phone")||"").trim();
  const email=String(values.get("contact_email")||"").trim()||user.email||null;
  const orderGroups=[];
@@ -2085,7 +2101,7 @@ $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
 $("checkoutForm").addEventListener("submit",submitCheckout);
-$("checkoutForm").addEventListener("change",event=>{if(event.target.name==="payment_method")updateCheckoutPaymentNotice()});
+$("checkoutForm").addEventListener("change",event=>{if(["payment_method","checkout_provider"].includes(event.target.name))updateCheckoutPaymentNotice()});
 $("checkoutAuthMethod").addEventListener("change",updateCheckoutAuthMethod);
 $("checkoutProfileClose").addEventListener("click",()=>closeCheckoutProfileGate());
 $("checkoutProfileGate").addEventListener("click",event=>{if(event.target===$("checkoutProfileGate"))closeCheckoutProfileGate()});
