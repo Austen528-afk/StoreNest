@@ -3454,7 +3454,13 @@ async function load(){
  }
 }
 if(!ownerCataloguePreview)syncCartBadge();
-load();
+load().then(()=>{
+ // Resume only an existing card authorization; never initialize another order here.
+ if(window.StoreNestCardCheckout&&new URLSearchParams(location.search).has("paystackReturn")){
+  const flow=createCardCheckoutFlow();
+  if(flow.hasPending())void resumeCardCheckout();
+ }
+}).catch(()=>{});
 </script>
 <script src="/storefront-analytics.js"></script>
 <script src="/chat-launcher.js" defer></script>
