@@ -26,12 +26,16 @@ if (profile && user.id === "4de5653f-243d-4fe8-8ef7-d9b8f44388a6") {
     if (!response.ok) return null;
     const status = await response.json();
     if (status.orderId !== orderId || status.paymentMethod !== "card" || status.orderStatus !== "new"
-        || status.paymentState !== "payment_failed" || currentUser?.id !== user.id || !panel.isConnected) return null;
-    return headers;
+        || !["payment_failed", "abandoned"].includes(status.paymentState) || currentUser?.id !== user.id || !panel.isConnected) return null;
+    return { headers, paymentState: status.paymentState };
   }
 
   async function showButton() {
-    if (!navigator.locks || localStorage.getItem(lockName) || !await eligibleSession()) return;
+    if (!navigator.locks) return;
+    const eligible = await eligibleSession();
+    if (!eligible) return;
+    const submissionKey = eligible.paymentState === "abandoned" ? lockName + "-after-abandoned" : lockName;
+    if (localStorage.getItem(submissionKey)) return;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "primary";
@@ -46,22 +50,22 @@ if (profile && user.id === "4de5653f-243d-4fe8-8ef7-d9b8f44388a6") {
       let dispatched = false;
       try {
         await navigator.locks.request(lockName, async () => {
-          if (localStorage.getItem(lockName)) {
+          if (localStorage.getItem(submissionKey)) {
             result.textContent = "This test has already been submitted from this browser.";
             return;
           }
-          const headers = await eligibleSession();
-          if (!headers) {
+          const session = await eligibleSession();
+          if (!session || session.paymentState !== eligible.paymentState) {
             result.textContent = "The session or order is no longer eligible.";
             return;
           }
           // Persist before dispatch. A lost response must never prompt an automatic retry.
-          localStorage.setItem(lockName, "submitted");
+          localStorage.setItem(submissionKey, "submitted");
           dispatched = true;
           result.textContent = "Initializing…";
           const response = await fetch("/api/paystack/initialize", {
             method: "POST", mode: "same-origin", redirect: "error", cache: "no-store",
-            headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ orderId })
+            headers: { ...session.headers, "Content-Type": "application/json" }, body: JSON.stringify({ orderId })
           });
           const body = await response.json().catch(() => null);
           const created = response.status === 201 && body?.orderId === orderId
