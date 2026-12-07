@@ -42,7 +42,7 @@ function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch 
 }
 
 function previewCallbackUrl(env) {
-  if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== "feat/paystack-card-payments") return undefined;
+  if (env.VERCEL_ENV !== "preview" || !["feat/paystack-card-payments", "feat/paystack-main-integration"].includes(env.VERCEL_GIT_COMMIT_REF)) return undefined;
   return "https://dkslrhxristaoenngegx.supabase.co/functions/v1/paystack-test/callback";
 }
 
