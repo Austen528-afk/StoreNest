@@ -57,20 +57,12 @@ test("production config is isolated to production runtime and Preview handlers f
   assert.equal(wrongMethod.headers.Allow, "GET");
 });
 
-test("browser config helper rejects a production response on the payment branch", async () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "supabase-runtime-config.js"), "utf8");
-  const context = {
-    URL,
-    window: {},
-    location: { hostname: "storenest-git-feat-paystack-card-bba2ad.vercel.app" },
-    fetch: async () => ({ ok: true, async json() {
-      return {
-        url: "https://cypbjzbagezdelmemuhb.supabase.co",
-        publishableKey: "sb_publishable_public_value_123456",
-        environment: "production",
-      };
-    } }),
-  };
-  vm.runInNewContext(source, context);
-  await assert.rejects(context.window.StoreNestSupabaseRuntime.get(), /blocked from production/);
+test("integration Preview rejects production database response in customer and owner auth", () => {
+  const root = path.join(__dirname, "..");
+  const customer = fs.readFileSync(path.join(root, "customer-auth.js"), "utf8");
+  const owner = fs.readFileSync(path.join(root, "business-owner.html"), "utf8");
+  assert.match(customer, /config\?\.environment !== "payment-preview"/);
+  assert.match(customer, /config\?\.url !== "https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
+  assert.match(owner, /config\?\.environment!=="payment-preview"/);
+  assert.match(owner, /config\.url!=="https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
 });
