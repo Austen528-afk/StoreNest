@@ -1985,10 +1985,20 @@ async function submitCheckout(event,selectedProvider=null){
  const cardSelected=method==="online"&&selectedProvider==="Paystack";
  if(method!=="pay_on_collection"&&!cardSelected)return;
  // Do not create production card orders until Live Mode has separate approval.
- if(cardSelected&&(!location.hostname.includes("git-feat-paystack-main-integration-")
-   || !String(storefrontClient?.supabaseUrl||"").includes("dkslrhxristaoenngegx.supabase.co"))){
-  $("checkoutError").textContent="Paystack is not yet enabled here. No card order was created.";
-  $("checkoutError").hidden=false;return;
+ if(cardSelected){
+  let isolated=false;
+  try{
+   const response=await fetch("/api/storefront-config",{credentials:"same-origin",cache:"no-store",redirect:"error"});
+   if(response.ok){const config=await response.json();
+    isolated=config?.environment==="payment-preview"
+      && config?.url==="https://dkslrhxristaoenngegx.supabase.co"
+      && String(storefrontClient?.supabaseUrl||"").replace(/\\/$/,"")===config.url;
+   }
+  }catch(_){isolated=false}
+  if(!isolated){
+   $("checkoutError").textContent="Paystack is not enabled for this environment. No card order was created.";
+   $("checkoutError").hidden=false;return;
+  }
  }
  if(cardSelected&&window.StoreNestCardCheckout){
   if(createCardCheckoutFlow().hasPending()){await resumeCardCheckout();return;}
