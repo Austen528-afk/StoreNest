@@ -42,8 +42,15 @@ function assertIsolatedSupabaseEnvironment(env = process.env) {
 }
 
 function createPaymentRepository({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  return createPaymentRepositoryWithConfig({ config: assertIsolatedSupabaseEnvironment(env), fetchImpl });
+}
+
+// Internal shared implementation. Production callers must validate their
+// independent credentials first; the normal Preview factory stays unchanged.
+function createPaymentRepositoryWithConfig({ config, fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== "function") throw new TypeError("Fetch is unavailable");
-  const config = assertIsolatedSupabaseEnvironment(env);
+  if (!config || typeof config.url !== "string" || typeof config.publishableKey !== "string" ||
+      typeof config.serviceKey !== "string") throw new Error("Verified payment repository configuration required");
 
   async function request(path, { method = "GET", body, authToken, usePublishableKey = false } = {}) {
     const apiKey = usePublishableKey ? config.publishableKey : config.serviceKey;
@@ -342,6 +349,7 @@ module.exports = {
   PaymentRepositoryError,
   assertIsolatedSupabaseEnvironment,
   createPaymentRepository,
+  createPaymentRepositoryWithConfig,
   normalizeCaptureStatus,
   requireUuid,
 };
