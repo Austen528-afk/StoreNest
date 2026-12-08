@@ -146,6 +146,8 @@ jobs:
       - name: Restore synthetic legacy booking grants for historical functional fixtures
         run: |
           psql --no-password --set=ON_ERROR_STOP=1 --command="GRANT UPDATE ON public.service_booking_requests, public.storefront_orders TO authenticated;"
+      - name: Reconstruct HQ approval control only for synthetic functional fixtures
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-approval-control-fixture.sql
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
         run: |
           set -e
