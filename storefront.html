@@ -1992,7 +1992,7 @@ async function submitCheckout(event,selectedProvider=null){
    if(response.ok){const config=await response.json();
     isolated=config?.environment==="payment-preview"
       && config?.url==="https://dkslrhxristaoenngegx.supabase.co"
-      && String(storefrontClient?.supabaseUrl||"").replace(/\\/$/,"")===config.url;
+      && String(storefrontClient?.supabaseUrl||"").replace(/\/$/,"")===config.url;
    }
   }catch(_){isolated=false}
   if(!isolated){
