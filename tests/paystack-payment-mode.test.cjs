@@ -122,5 +122,5 @@ test("storefront advertises card availability only for authorized isolated Test 
  assert.equal(resolveStorefrontConfig({...safe,PAYSTACK_PAYMENT_MODE:"live"}).paystackEnabled,false);
  assert.equal(resolveStorefrontConfig({...safe,VERCEL_ENV:"production"}).paystackEnabled,false);
  const source=require("node:fs").readFileSync(require("node:path").join(__dirname,"..","storefront.html"),"utf8");
- assert.match(source,/config\\?\\.paystackEnabled===true/);
+ assert.ok(source.includes("config?.paystackEnabled===true"),"Storefront checks the server-side card switch");
 });
