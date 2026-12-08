@@ -5,7 +5,7 @@
 const { assertLiveConfiguration } = require("./live-configuration.cjs");
 const { createPaymentRepositoryWithConfig } = require("./repository.cjs");
 
-function createLivePaymentRepository({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+function verifiedBase({ env, fetchImpl }) {
   assertLiveConfiguration(env);
   if (env.STORENEST_LIVE_PILOT_ENABLED !== "true") {
     throw new Error("DINOS live pilot is disabled");
@@ -18,8 +18,11 @@ function createLivePaymentRepository({ env = process.env, fetchImpl = globalThis
     }),
     fetchImpl
   });
-  // Reuse the existing atomic reservation RPC, but do not expose capture,
-  // release, or settlement operations in this pilot adapter.
+  return base;
+}
+
+function createLivePaymentRepository({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  const base = verifiedBase({ env, fetchImpl });
   return Object.freeze({
     authenticateUser: (...args) => base.authenticateUser(...args),
     getCustomerOrder: (...args) => base.getCustomerOrder(...args),
@@ -30,4 +33,18 @@ function createLivePaymentRepository({ env = process.env, fetchImpl = globalThis
   });
 }
 
-module.exports = { createLivePaymentRepository };
+// Separate capability-limited adapter for owner-authorized PIN-gated capture.
+// No settlement, release or administrative ledger methods are exposed.
+function createLiveCaptureRepository({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  const base = verifiedBase({ env, fetchImpl });
+  return Object.freeze({
+    authenticateUser: (...args) => base.authenticateUser(...args),
+    getBusinessOrder: (...args) => base.getBusinessOrder(...args),
+    getCardAttemptByOrderId: (...args) => base.getCardAttemptByOrderId(...args),
+    claimCaptureForCompletedCollection: (...args) => base.claimCaptureForCompletedCollection(...args),
+    recordCaptureProviderResponse: (...args) => base.recordCaptureProviderResponse(...args),
+    recordCaptureTransportUncertainty: (...args) => base.recordCaptureTransportUncertainty(...args),
+  });
+}
+
+module.exports = { createLivePaymentRepository, createLiveCaptureRepository };
