@@ -115,6 +115,8 @@ jobs:
           done
       - name: Add synthetic HQ approval fields required by consultation test fixtures
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-hq-approval-fixture.sql
+      - name: Reconcile production-only item columns in isolated fixture
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-drift-fixture.sql
       - name: Verify baseline columns against read-only Primary Supabase schema metadata
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-column-parity.sql
       - name: Apply six Paystack migrations after all existing StoreNest schema changes
