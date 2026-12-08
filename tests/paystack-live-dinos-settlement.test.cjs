@@ -30,7 +30,7 @@ function fixture({fees=0,businessShare=950,businessFound=true,platformFound=true
     }),
     listSettlementTransactions:async ({settlementId})=>({
       status:true,meta:{pageCount:1},data:[{
-        reference,currency:"ZAR",status:"success",amount:1000,settlement_id:settlementId
+        id:2001,reference,currency:"ZAR",status:"success",amount:1000,settlement_id:settlementId
       }]
     })
   };
