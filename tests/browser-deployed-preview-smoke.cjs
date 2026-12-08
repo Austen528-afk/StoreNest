@@ -3,8 +3,30 @@
 // or payment requests. Only GETs to the Preview origin are allowed.
 const assert=require("node:assert/strict");
 const {chromium}=require("playwright");
-const base="https://storenest-r1abzm6y7-emmanuelmatome528-3754.vercel.app";
-const allowed=new URL(base);
+// Supplied at execution time from an authenticated Vercel CLI session.
+ // Never commit, log, or persist the short-lived token.
+const oidcToken=process.env.VERCEL_OIDC_TOKEN;
+const base=process.env.STORENEST_PREVIEW_URL;
+if(!oidcToken || !base) {
+  console.error("Protected Preview browser check blocked: an authenticated Vercel CLI session must supply VERCEL_OIDC_TOKEN and the exact StoreNest Preview URL (STORENEST_PREVIEW_URL).");
+  process.exit(2);
+}
+let allowed;
+try {
+  allowed=new URL(base);
+  if(allowed.protocol!=="https:" || !allowed.hostname.endsWith(".vercel.app")
+    || allowed.pathname!=="/" || allowed.search || allowed.hash || allowed.port
+    || allowed.origin!==base.replace(/\\/$/,"")) throw new Error("Invalid Preview origin");
+} catch {
+  console.error("Protected Preview browser check blocked: invalid StoreNest Preview URL.");
+  process.exit(2);
+}
+// Only same-origin GET and HEAD requests may carry the trusted OIDC header.
+const headerForRequest=url=>{
+  const u=new URL(url);
+  return u.origin===allowed.origin
+    ? {"x-vercel-trusted-oidc-idp-token":oidcToken} : {};
+};
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try {
@@ -17,7 +39,7 @@ const allowed=new URL(base);
       blocked.push(req.method()+" "+u.origin+u.pathname);
       return route.abort();
     }
-    return route.continue();
+    return route.continue({headers:{...req.headers(),...headerForRequest(req.url())}});
    });
    await ctx.addInitScript(()=>{
     window.__authClientUrls=[];
@@ -35,7 +57,10 @@ const allowed=new URL(base);
    const errors=[];
    page.on("pageerror",e=>errors.push(String(e)));
    const nav=await page.goto(base+"/storefront.html",{waitUntil:"domcontentloaded",timeout:45000});
-   assert.equal(nav?.status(),200,"Live storefront HTML response");
+   assert.equal(nav?.status(),200,"Protected StoreNest storefront HTML response");
+   assert(await page.locator("storenest-payment-selection").count()>=1
+     || !(await page.title()).toLowerCase().includes("vercel"),
+     "Vercel authentication page was returned instead of StoreNest");
    await page.locator("storenest-payment-selection").waitFor({state:"attached",timeout:12000});
    await page.evaluate(()=>{for(let el=document.querySelector("storenest-payment-selection");el;el=el.parentElement){el.hidden=false;el.style.display="block"}});
    assert.equal(await page.locator('[name="payment_method"]:checked').inputValue(),"pay_on_collection");
