@@ -38,3 +38,35 @@ test("passing preflight never enables live processing",()=>{
   assertDinosLivePilot({env,order,customerUserId:customer});
   assert.deepEqual(require("../server/paystack/mode.cjs").getPaymentAccess(env),{mode:"live",allowed:false});
 });
+
+test("payment initialization rejects pilot failures before creating an attempt or calling Paystack",async()=>{
+  const {createPaymentHandlers}=require("../server/paystack/handlers.cjs");
+  let attemptWrites=0,providerCalls=0,preflightCalls=0;
+  const repository={
+    authenticateUser:async()=>({id:customer,email:"example@test.invalid"}),
+    getCustomerOrder:async()=>order,
+    getCardAttemptByOrderId:async()=>{attemptWrites++;return null;},
+    createCardPaymentAttempt:async()=>{attemptWrites++;throw Error("ledger must not be reached");}
+  };
+  const provider={initializePreauthorization:async()=>{providerCalls++;throw Error("provider must not be reached");}};
+  const handlers=createPaymentHandlers({
+    repository,provider,callbackUrl:"https://example.vercel.app/callback",
+    initializePreflight:({order:loaded,customerUserId})=>{
+      preflightCalls++;
+      return assertDinosLivePilot({env:{...env,STORENEST_LIVE_PILOT_ENABLED:"false"},order:loaded,customerUserId});
+    }
+  });
+  const req={method:"POST",headers:{
+    origin:"https://example.vercel.app",host:"example.vercel.app",
+    "content-type":"application/json",
+    authorization:"Bearer synthetic_authentication_token_123"
+  },body:{orderId}};
+  const res={headers:{},statusCode:200,setHeader(k,v){this.headers[k]=v;},
+    status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};
+  await handlers.initialize(req,res);
+  assert.equal(res.statusCode,403);
+  assert.deepEqual(res.body,{error:"pilot_order_not_allowed"});
+  assert.equal(preflightCalls,1);
+  assert.equal(attemptWrites,0);
+  assert.equal(providerCalls,0);
+});
