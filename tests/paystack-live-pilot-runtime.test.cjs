@@ -68,3 +68,36 @@ test("composed runtime provides only initialize and rejects another merchant bef
   assert.equal(providerCalls, 0);
   assert.deepEqual(getPaymentAccess(env), {mode: "live", allowed: false});
 });
+
+test("default live provider is wired but pilot rejection prevents all Paystack calls", async () => {
+  let networkCalls = 0;
+  let ledgerCalls = 0;
+  const liveEnv = {
+    ...env,
+    STORENEST_LIVE_PILOT_SUBACCOUNT_CODE: "ACCT_synthetic01",
+    PAYSTACK_LIVE_PRICING_POLICY_REFERENCE: "synthetic_pricing"
+  };
+  const repository = {
+    authenticateUser: async () => ({id: customerId, email: "example@test.invalid"}),
+    getCustomerOrder: async () => ({...order, businessSlug: "not-dinos"}),
+    getCardAttemptByOrderId: async () => { ledgerCalls++; return null; },
+    createCardPaymentAttempt: async () => { ledgerCalls++; return null; }
+  };
+  const runtime = createLivePilotInitialization({
+    env: liveEnv, repository,
+    fetchImpl: async () => { networkCalls++; throw Error("unexpected request"); },
+    pricingResolver: async () => { throw Error("pricing reached unexpectedly"); },
+    callbackUrl: "https://storenest-eight.vercel.app/api/paystack?operation=callback"
+  });
+  assert.deepEqual(Object.keys(runtime), ["initialize"]);
+  const res = response();
+  await runtime.initialize({method:"POST",headers:{
+    origin:"https://storenest-eight.vercel.app",host:"storenest-eight.vercel.app",
+    "content-type":"application/json",
+    authorization:"Bearer synthetic_token_for_testing_12345"
+  },body:{orderId}},res);
+  assert.equal(res.statusCode,403);
+  assert.equal(ledgerCalls,0);
+  assert.equal(networkCalls,0);
+  assert.deepEqual(getPaymentAccess(liveEnv), {mode:"live",allowed:false});
+});
