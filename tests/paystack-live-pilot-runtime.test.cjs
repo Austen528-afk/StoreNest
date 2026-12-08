@@ -119,7 +119,7 @@ test("production repository exposes only initialization and reservation methods"
     "recordCardFundsReserved"
   ].sort());
   for (const forbidden of [
-    "claimCaptureForCompletedCollection", "recordCardFundsReserved",
+    "claimCaptureForCompletedCollection",
     "recordSettlementConfirmation", "recordSettlementFailure",
     "recordCardAuthorizationRelease", "recordCardResolution"
   ]) assert.equal(repo[forbidden], undefined, forbidden);
