@@ -101,3 +101,26 @@ test("default live provider is wired but pilot rejection prevents all Paystack c
   assert.equal(networkCalls,0);
   assert.deepEqual(getPaymentAccess(liveEnv), {mode:"live",allowed:false});
 });
+
+test("production repository exposes only the four initialization methods", () => {
+  const { createLivePaymentRepository } = require("../server/paystack/live-repository.cjs");
+  const liveEnv = {
+    ...env,
+    STORENEST_LIVE_PILOT_SUBACCOUNT_CODE: "ACCT_synthetic01",
+    PAYSTACK_LIVE_PRICING_POLICY_REFERENCE: "synthetic_pricing"
+  };
+  const repo = createLivePaymentRepository({
+    env: liveEnv,
+    fetchImpl: async () => { throw Error("No network request expected"); }
+  });
+  assert.deepEqual(Object.keys(repo).sort(), [
+    "authenticateUser", "createCardPaymentAttempt",
+    "getCardAttemptByOrderId", "getCustomerOrder"
+  ].sort());
+  for (const forbidden of [
+    "claimCaptureForCompletedCollection", "recordCardFundsReserved",
+    "recordSettlementConfirmation", "recordSettlementFailure",
+    "recordCardAuthorizationRelease", "recordCardResolution"
+  ]) assert.equal(repo[forbidden], undefined, forbidden);
+  assert.deepEqual(getPaymentAccess(liveEnv), { mode: "live", allowed: false });
+});
