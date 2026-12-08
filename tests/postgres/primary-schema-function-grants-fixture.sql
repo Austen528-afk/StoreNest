@@ -16,8 +16,7 @@ AS $function$
    and c.is_test = false
   group by p.id, p.display_name
   order by p.display_name;
-$function$
-
+$function$;
 
 REVOKE ALL ON FUNCTION private.get_my_publisher_commission_records() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.get_my_publisher_commission_records() TO authenticated;
