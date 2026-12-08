@@ -55,7 +55,7 @@ function fixture({amount=1000,fees=25,businessSettlement=true,duplicate=false}={
       data={status:true,meta:{pageCount:1},data:
         isPlatform||businessSettlement?[{id:isPlatform?101:202,status:"success",currency:"ZAR"}]:[]};
     }else if(path==="/settlement/101/transactions"||path==="/settlement/202/transactions"){
-      data={status:true,meta:{pageCount:1},data:[{reference,status:"success",currency:"ZAR",amount}]};
+      data={status:true,meta:{pageCount:1},data:[{id:2001,reference,status:"success",currency:"ZAR",amount}]};
     }else if(path==="/rest/v1/rpc/storenest_payment_record_settlement_confirmation"){
       writes++;
       const body=JSON.parse(opts.body);
