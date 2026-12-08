@@ -79,7 +79,7 @@ test("R10 provider fee above StoreNest 50-cent gross share is not falsely confir
 test("matching reference with incorrect settled amount fails closed",async()=>{
   const f=fixture();
   f.provider.listSettlementTransactions=async ({settlementId})=>({
-    status:true,meta:{pageCount:1},data:[{reference,currency:"ZAR",status:"success",
+    status:true,meta:{pageCount:1},data:[{id:2001,reference,currency:"ZAR",status:"success",
       amount:settlementId==="202"?900:1000}]
   });
   await assert.rejects(reconcileCapturedSettlement({
@@ -91,8 +91,8 @@ test("matching reference with incorrect settled amount fails closed",async()=>{
 test("duplicated successful settlement record is ambiguous and never confirmed",async()=>{
   const f=fixture();
   f.provider.listSettlementTransactions=async()=>({status:true,meta:{pageCount:1},
-    data:[{reference,currency:"ZAR",status:"success",amount:1000},
-          {reference,currency:"ZAR",status:"success",amount:1000}]
+    data:[{id:2001,reference,currency:"ZAR",status:"success",amount:1000},
+          {id:2001,reference,currency:"ZAR",status:"success",amount:1000}]
   });
   await assert.rejects(reconcileCapturedSettlement({
     attempt,provider:f.provider,repository:f.repository,now:Date.UTC(2026,11,8,10)
