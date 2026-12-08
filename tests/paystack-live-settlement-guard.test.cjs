@@ -59,7 +59,7 @@ function fixture({amount=1000,fees=25,adjustment=0,commission,ownerId=owner,miss
     listSettlements:async ({subaccountId})=>({status:true,meta:{pageCount:1},
       data:[{id:subaccountId==="none"?101:202,status:"success",currency:"ZAR"}]}),
     listSettlementTransactions:async()=>({status:true,meta:{pageCount:1},
-      data:[{reference,status:"success",currency:"ZAR",amount}]})
+      data:[{id:2001,reference,status:"success",currency:"ZAR",amount}]})
   };
   return {repository,provider,getRecorded:()=>recorded};
 }
