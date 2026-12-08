@@ -134,3 +134,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Real Chromium checkout selector checks (no backend calls)
         run: node tests/browser-payment-selector-smoke.cjs
+      - name: Deployed Preview customer and dashboard smoke (no database/payment calls)
+        run: node tests/browser-deployed-preview-smoke.cjs
