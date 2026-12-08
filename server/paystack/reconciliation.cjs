@@ -70,6 +70,10 @@ async function reconcileCapturedSettlement({ attempt, provider, repository, now 
         match.transaction.amount !== attempt.amountCents) {
       throw new SettlementEvidenceError("provider_settlement_amount_mismatch");
     }
+    if (match.transaction.id != null &&
+        String(match.transaction.id) !== attempt.providerTransactionId) {
+      throw new SettlementEvidenceError("provider_settlement_transaction_mismatch");
+    }
   }
   const platformSettlementId = String(platform.settlement.id);
   const businessSettlementId = String(business.settlement.id);
