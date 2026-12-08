@@ -19,10 +19,6 @@ function assertLiveConfiguration(env = process.env) {
       !/^sk_live_[A-Za-z0-9_-]{8,}$/.test(env.PAYSTACK_LIVE_SECRET_KEY)) {
     throw new Error("A dedicated live Paystack credential is required");
   }
-  if (typeof env.PAYSTACK_LIVE_WEBHOOK_SECRET !== "string" ||
-      !/^whsec_[A-Za-z0-9_-]{8,}$/.test(env.PAYSTACK_LIVE_WEBHOOK_SECRET)) {
-    throw new Error("A dedicated live webhook verification secret is required");
-  }
   if (typeof env.PAYSTACK_LIVE_PREAUTHORIZATION_APPROVAL_REFERENCE !== "string" ||
       !env.PAYSTACK_LIVE_PREAUTHORIZATION_APPROVAL_REFERENCE.trim()) {
     throw new Error("Live preauthorization approval must be confirmed");
