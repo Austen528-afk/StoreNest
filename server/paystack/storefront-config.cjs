@@ -3,6 +3,7 @@
 const PRODUCTION_PROJECT_REF = "cypbjzbagezdelmemuhb";
 const PAYMENT_PREVIEW_PROJECT_REF = "dkslrhxristaoenngegx";
 const PAYMENT_BRANCH = "feat/paystack-card-payments";
+const { getPaymentAccess } = require("./mode.cjs");
 
 // This is a publishable key already used by the public production storefront.
 // It is returned only to production deployments. Payment Previews require the
@@ -11,6 +12,7 @@ const PRODUCTION_CONFIG = Object.freeze({
   url: `https://${PRODUCTION_PROJECT_REF}.supabase.co`,
   publishableKey: "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va",
   environment: "production",
+  paystackEnabled: false,
 });
 
 function resolveStorefrontConfig(env = process.env) {
@@ -22,7 +24,8 @@ function resolveStorefrontConfig(env = process.env) {
 
   const url = validateSupabaseUrl(env.STORENEST_PAYMENT_SUPABASE_URL, PAYMENT_PREVIEW_PROJECT_REF);
   const publishableKey = validatePublishableKey(env.STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY);
-  return Object.freeze({ url, publishableKey, environment: "payment-preview" });
+  return Object.freeze({ url, publishableKey, environment: "payment-preview",
+    paystackEnabled: getPaymentAccess(env).allowed });
 }
 
 function validateSupabaseUrl(value, expectedProjectRef) {
