@@ -20,6 +20,7 @@ function createPaymentHandlers({
   provider,
   pricingResolver = async () => { throw new HttpError(503, "customer_pricing_unresolved"); },
   initializePreflight = null,
+  capturePreflight = null,
   webhookSecret,
   apiSecret,
   callbackUrl,
@@ -324,6 +325,12 @@ function createPaymentHandlers({
     try {
       const order = await repository.getBusinessOrder(orderId, user.id);
       if (!order || order.payment_method !== "card") return send(res, 404, { error: "card_order_not_found" });
+      // Optional owner-side pilot restriction. Runs before the atomic capture claim.
+      if (capturePreflight !== null) {
+        if (typeof capturePreflight !== "function") throw new HttpError(503, "pilot_capture_gate_unavailable");
+        try { await capturePreflight({ order, businessOwnerUserId: user.id }); }
+        catch { throw new HttpError(403, "pilot_capture_not_allowed"); }
+      }
       const result = await exchange.requestCaptureAfterVerifiedCollection({
         orderId,
         repository,
