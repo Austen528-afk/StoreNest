@@ -5,23 +5,31 @@
 const { assertLiveConfiguration } = require("./live-configuration.cjs");
 const { assertDinosLivePilot } = require("./live-pilot-guard.cjs");
 const { createPaymentHandlers } = require("./handlers.cjs");
+const { createLivePilotProvider } = require("./live-provider.cjs");
 
 function createLivePilotInitialization({
-  env = process.env, repository, provider, pricingResolver, callbackUrl
+  env = process.env, repository, provider, pricingResolver, callbackUrl,
+  fetchImpl = globalThis.fetch
 } = {}) {
   assertLiveConfiguration(env);
   if (env.STORENEST_LIVE_PILOT_ENABLED !== "true") {
     throw new Error("DINOS live pilot is disabled");
   }
-  if (!repository || !provider || typeof provider.initializePreauthorization !== "function" ||
-      typeof pricingResolver !== "function" || typeof callbackUrl !== "string") {
+  if (!repository || typeof pricingResolver !== "function" || typeof callbackUrl !== "string") {
     throw new Error("Live payment dependencies are not configured");
+  }
+  // Reuse the dedicated live provider when one was not injected for testing.
+  // No provider request occurs during composition; there is no public route.
+  const liveProvider = provider === undefined
+    ? createLivePilotProvider({ env, fetchImpl }) : provider;
+  if (!liveProvider || typeof liveProvider.initializePreauthorization !== "function") {
+    throw new Error("Live Paystack provider unavailable");
   }
   // Keep a single trusted server-side preflight between the authenticated
   // Primary order lookup and any attempt creation or provider call.
   const handlers = createPaymentHandlers({
     repository,
-    provider,
+    provider: liveProvider,
     pricingResolver,
     callbackUrl,
     initializePreflight: ({ order, customerUserId }) =>
