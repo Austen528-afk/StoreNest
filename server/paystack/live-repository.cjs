@@ -47,4 +47,15 @@ function createLiveCaptureRepository({ env = process.env, fetchImpl = globalThis
   });
 }
 
-module.exports = { createLivePaymentRepository, createLiveCaptureRepository };
+// Settlement capability is separate and limited to evidence lookup and recording.
+// All order and ledger methods reuse the existing Primary Supabase adapter.
+function createLiveSettlementRepository({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  const base = verifiedBase({ env, fetchImpl });
+  return Object.freeze({
+    getBusinessOrder: (...args) => base.getBusinessOrder(...args),
+    getCardAttemptByOrderId: (...args) => base.getCardAttemptByOrderId(...args),
+    recordSettlementConfirmation: (...args) => base.recordSettlementConfirmation(...args),
+  });
+}
+
+module.exports = { createLivePaymentRepository, createLiveCaptureRepository, createLiveSettlementRepository };
