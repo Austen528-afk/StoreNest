@@ -2,7 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "feat/social-media-platforms": false,
-      "feat/paystack-main-integration": true
+      "feat/paystack-main-integration": false
     }
   },
   "functions": {
