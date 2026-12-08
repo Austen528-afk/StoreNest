@@ -294,6 +294,10 @@ DECLARE missing text; different text; extras text; begin
  SELECT string_agg(a.kind||':'||a.table_name||'.'||a.name,', ' ORDER BY a.kind,a.table_name,a.name)
  INTO extras FROM primary_actual_objects a LEFT JOIN primary_expected_objects e USING(table_name,kind,name)
  WHERE e.name IS NULL;
+ IF different IS NOT NULL THEN
+   RAISE NOTICE 'Constraint comparison expected: %', (SELECT definition FROM primary_expected_objects WHERE kind='constraint' AND name='storefront_orders_contact_email_check');
+   RAISE NOTICE 'Constraint comparison actual: %', (SELECT definition FROM primary_actual_objects WHERE kind='constraint' AND name='storefront_orders_contact_email_check');
+ END IF;
  IF missing IS NOT NULL OR different IS NOT NULL OR extras IS NOT NULL THEN
    RAISE EXCEPTION 'Primary DDL mismatch: missing=[%], altered=[%], extra=[%]',coalesce(missing,''),coalesce(different,''),coalesce(extras,'');
  END IF;
