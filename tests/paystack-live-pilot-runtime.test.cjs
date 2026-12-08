@@ -102,7 +102,7 @@ test("default live provider is wired but pilot rejection prevents all Paystack c
   assert.deepEqual(getPaymentAccess(liveEnv), {mode:"live",allowed:false});
 });
 
-test("production repository exposes only the four initialization methods", () => {
+test("production repository exposes only initialization and reservation methods", () => {
   const { createLivePaymentRepository } = require("../server/paystack/live-repository.cjs");
   const liveEnv = {
     ...env,
@@ -115,7 +115,8 @@ test("production repository exposes only the four initialization methods", () =>
   });
   assert.deepEqual(Object.keys(repo).sort(), [
     "authenticateUser", "createCardPaymentAttempt",
-    "getCardAttemptByOrderId", "getCustomerOrder"
+    "getCardAttemptByOrderId", "getCardAttemptByReference", "getCustomerOrder",
+    "recordCardFundsReserved"
   ].sort());
   for (const forbidden of [
     "claimCaptureForCompletedCollection", "recordCardFundsReserved",
