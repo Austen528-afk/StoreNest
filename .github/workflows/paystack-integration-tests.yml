@@ -123,6 +123,8 @@ jobs:
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-legacy-objects-fixture.sql
       - name: Mirror Primary existing function grants in isolated schema
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-function-grants-fixture.sql
+      - name: Match Primary public table grants in isolated PostgreSQL
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-table-grants-fixture.sql
       - name: Compare production constraint, index, trigger, policy and privilege metadata
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-objects-parity.sql
       - name: Apply six Paystack migrations after all existing StoreNest schema changes
