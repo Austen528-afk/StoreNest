@@ -6,22 +6,21 @@
   };
   let clientPromise = null;
   let runtimeConfigPromise = null;
-  const isPaymentIntegrationPreview = () =>
-    /^https?:$/.test(window.location.protocol) && window.location.hostname.includes("git-feat-paystack-main-integration-");
-
   async function getRuntimeConfig() {
-    if (!isPaymentIntegrationPreview()) return CONFIG;
     if (!runtimeConfigPromise) runtimeConfigPromise = fetch("/api/storefront-config", {
       credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { Accept: "application/json" }
     }).then(async response => {
       if (!response.ok) throw new Error("Payment Preview configuration is unavailable.");
       const config = await response.json();
-      if (config?.environment !== "payment-preview"
-          || config?.url !== "https://dkslrhxristaoenngegx.supabase.co"
+      const preview = config?.environment === "payment-preview"
+        && config?.url === "https://dkslrhxristaoenngegx.supabase.co";
+      const production = config?.environment === "production"
+        && config?.url === CONFIG.url;
+      if ((!preview && !production)
           || typeof config?.publishableKey !== "string"
           || !/^(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)$/.test(config.publishableKey)) {
-        throw new Error("Payment Preview cannot access this database.");
+        throw new Error("Invalid storefront database configuration.");
       }
       return { url: config.url, key: config.publishableKey };
     }).catch(error => { runtimeConfigPromise = null; throw error; });
