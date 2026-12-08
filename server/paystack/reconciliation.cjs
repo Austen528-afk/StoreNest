@@ -47,12 +47,14 @@ async function reconcileCapturedSettlement({ attempt, provider, repository, now 
   const [platformMatches, businessMatches] = await Promise.all([
     findSuccessfulSettlementEntries(provider, {
       reference: attempt.reference,
+      providerTransactionId: attempt.providerTransactionId,
       from,
       to,
       subaccountId: "none",
     }),
     findSuccessfulSettlementEntries(provider, {
       reference: attempt.reference,
+      providerTransactionId: attempt.providerTransactionId,
       from,
       to,
       subaccountId: String(subaccount.data.id),
@@ -177,7 +179,7 @@ function verifiedFlatSubaccountShare(split, subaccountCode) {
 }
 
 async function findSuccessfulSettlementEntries(provider, {
-  reference, from, to, subaccountId,
+  reference, providerTransactionId, from, to, subaccountId,
 }) {
   const summaries = await getAllPages(
     (page, perPage) => provider.listSettlements({
@@ -197,6 +199,7 @@ async function findSuccessfulSettlementEntries(provider, {
     );
     for (const transaction of transactions) {
       if (String(transaction?.reference) === reference
+          && String(transaction?.id) === providerTransactionId
           && transaction?.status === "success"
           && transaction?.currency === "ZAR") {
         matches.push({ settlement, transaction });
