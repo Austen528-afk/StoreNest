@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS private.approval_operation_control(
  reason text
 );
 INSERT INTO private.approval_operation_control(singleton,writes_enabled,reason)
-VALUES (true,false,'synthetic CI approval maintenance state')
-ON CONFLICT (singleton) DO NOTHING;
+VALUES (true,true,'synthetic functional fixture test gate')
+ON CONFLICT (singleton) DO UPDATE SET writes_enabled=true, reason='synthetic functional fixture test gate';
 CREATE OR REPLACE FUNCTION private.approval_operation_writes_enabled()
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $function$
