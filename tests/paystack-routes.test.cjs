@@ -10,6 +10,14 @@ const { createPaystackRouter, METHODS } = require("../server/paystack/router.cjs
 const ROOT = path.join(__dirname, "..");
 const PAYMENT_OPERATIONS = ["initialize", "callback", "webhook", "capture", "release", "status", "reconcile"];
 const EXPECTED_OPERATIONS = [...PAYMENT_OPERATIONS, "storefront-config"];
+const TEST_PAYMENT_ENV=Object.freeze({
+  PAYSTACK_PAYMENT_MODE:"test", PAYSTACK_TEST_MODE:"true", PAYSTACK_SECRET_KEY:"sk_test_synthetic_only",
+  VERCEL_ENV:"preview", VERCEL_GIT_COMMIT_REF:"feat/paystack-main-integration",
+  PAYSTACK_PREAUTHORIZATION_APPROVAL_REFERENCE:"synthetic_approval",
+  STORENEST_PAYMENT_SUPABASE_URL:"https://dkslrhxristaoenngegx.supabase.co",
+  STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY:"sb_publishable_synthetic_test_only",
+  STORENEST_PAYMENT_SUPABASE_SERVICE_ROLE_KEY:"sb_secret_synthetic_test_only",
+});
 
 function response() {
   const headers = {};
@@ -41,7 +49,7 @@ test("router dispatches each allowed operation and preserves the original query"
     calls.push({ operation, query: req.query });
     return res.status(200).json({ operation });
   }]));
-  const router = createPaystackRouter({ handlers });
+  const router = createPaystackRouter({ handlers, env:TEST_PAYMENT_ENV });
 
   for (const operation of EXPECTED_OPERATIONS) {
     const res = response();
@@ -56,7 +64,7 @@ test("router dispatches each allowed operation and preserves the original query"
 });
 
 test("router rejects unknown, repeated, and malformed operation selectors", async () => {
-  const router = createPaystackRouter({ handlers: Object.fromEntries(EXPECTED_OPERATIONS.map(name => [name, async () => assert.fail("unexpected dispatch")])) });
+  const router = createPaystackRouter({ handlers: Object.fromEntries(EXPECTED_OPERATIONS.map(name => [name, async () => assert.fail("unexpected dispatch")])), env:TEST_PAYMENT_ENV });
   for (const operation of ["unknown", ["initialize", "capture"], undefined]) {
     const res = response();
     await router({ method: "POST", query: { operation }, headers: {} }, res);
@@ -77,7 +85,7 @@ test("router parses bounded JSON for payment operations but leaves webhook bytes
     }
     return res.status(200).json({ operation });
   }]));
-  const router = createPaystackRouter({ handlers });
+  const router = createPaystackRouter({ handlers, env:TEST_PAYMENT_ENV });
   const initialize = Readable.from([Buffer.from('{"orderId":"00000000-0000-4000-8000-000000000101"}')]);
   initialize.method = "POST";
   initialize.query = { operation: "initialize" };
