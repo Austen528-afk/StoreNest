@@ -12,7 +12,7 @@ This branch adds a **read-only validation helper** for a future dedicated produc
 1. Confirm Paystack live preauthorization entitlement, correct merchant account and DINOS subaccount.
 2. Approve financial policies, verify a restorable production backup and rehearse the six financial migrations on a production-shaped isolated Supabase environment.
 3. Implement a separate production repository/client and authorization boundary, with explicit allowlisting for a designated DINOS test business, staff controls and an emergency off switch.
-4. Implement and test live webhook verification on **raw request bytes**, using the dedicated `whsec_` signing secret and `Paystack-Signature` timestamp/signature checks (Paystack docs: https://paystack.com/docs/payments/webhooks/).
+4. Implement and test live webhook verification on **raw request bytes**, using the live Paystack secret key and documented `x-paystack-signature` HMAC-SHA512 verification (Paystack docs: https://paystack.com/docs/payments/webhooks/).
 5. Verify idempotent reserve, PIN verification, capture, reconciliation and release paths, including failures and duplicate webhooks, before enabling money movement.
 6. Start with one explicitly approved, controlled real transaction, preserve the evidence and reconcile fully before the next test.
 
