@@ -61,8 +61,10 @@ test("integration Preview rejects production database response in customer and o
   const root = path.join(__dirname, "..");
   const customer = fs.readFileSync(path.join(root, "customer-auth.js"), "utf8");
   const owner = fs.readFileSync(path.join(root, "business-owner.html"), "utf8");
-  assert.match(customer, /config\?\.environment !== "payment-preview"/);
-  assert.match(customer, /config\?\.url !== "https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
-  assert.match(owner, /config\?\.environment!=="payment-preview"/);
-  assert.match(owner, /config\.url!=="https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
+  assert.match(customer, /config\?\.environment === "payment-preview"/);
+  assert.match(customer, /config\?\.url === "https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
+  assert.match(owner, /config\?\.environment==="payment-preview"/);
+  assert.match(owner, /config\.url==="https:\/\/dkslrhxristaoenngegx\.supabase\.co"/);
+  assert.match(customer, /if \(!response\.ok\) throw new Error/);
+  assert.match(owner, /if\(!response\.ok\)throw new Error/);
 });
