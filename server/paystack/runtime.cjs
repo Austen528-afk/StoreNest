@@ -3,8 +3,10 @@
 const { createPaystackTestClient } = require("./client.cjs");
 const { createPaymentRepository, assertIsolatedSupabaseEnvironment } = require("./repository.cjs");
 const { createPaymentHandlers } = require("./handlers.cjs");
+const { getPaymentAccess } = require("./mode.cjs");
 
 function createPaymentRuntime({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  if (!getPaymentAccess(env).allowed) throw new Error("Paystack payment mode is disabled");
   assertIsolatedSupabaseEnvironment(env);
   const repository = createPaymentRepository({ env, fetchImpl });
   let provider = null;
