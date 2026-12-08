@@ -16,7 +16,7 @@ try {
   allowed=new URL(base);
   if(allowed.protocol!=="https:" || !allowed.hostname.endsWith(".vercel.app")
     || allowed.pathname!=="/" || allowed.search || allowed.hash || allowed.port
-    || allowed.origin!==base.replace(/\\/$/,"")) throw new Error("Invalid Preview origin");
+    || (base!==allowed.origin && base!==allowed.origin+"/")) throw new Error("Invalid Preview origin");
 } catch {
   console.error("Protected Preview browser check blocked: invalid StoreNest Preview URL.");
   process.exit(2);
@@ -56,10 +56,10 @@ const headerForRequest=url=>{
    const page=await ctx.newPage();
    const errors=[];
    page.on("pageerror",e=>errors.push(String(e)));
-   const nav=await page.goto(base+"/storefront.html",{waitUntil:"domcontentloaded",timeout:45000});
+   const nav=await page.goto(allowed.origin+"/storefront.html",{waitUntil:"domcontentloaded",timeout:45000});
    assert.equal(nav?.status(),200,"Protected StoreNest storefront HTML response");
-   assert(await page.locator("storenest-payment-selection").count()>=1
-     || !(await page.title()).toLowerCase().includes("vercel"),
+   assert(!(await page.title()).toLowerCase().includes("vercel")
+     && await page.locator("storenest-payment-selection").count()>=1,
      "Vercel authentication page was returned instead of StoreNest");
    await page.locator("storenest-payment-selection").waitFor({state:"attached",timeout:12000});
    await page.evaluate(()=>{for(let el=document.querySelector("storenest-payment-selection");el;el=el.parentElement){el.hidden=false;el.style.display="block"}});
@@ -79,7 +79,7 @@ const headerForRequest=url=>{
    console.log("PASS deployed storefront "+width+"px selector and DEMO S customer auth");
    await page.close();
    const owner=await ctx.newPage();
-   const ownerRes=await owner.goto(base+"/business-owner.html",{waitUntil:"domcontentloaded",timeout:45000});
+   const ownerRes=await owner.goto(allowed.origin+"/business-owner.html",{waitUntil:"domcontentloaded",timeout:45000});
    assert.equal(ownerRes?.status(),200,"Live dashboard HTML response");
    const ownerResult=await owner.evaluate(async()=>{
      const client=await window.loadAuth();
