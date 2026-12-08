@@ -96,7 +96,7 @@ jobs:
           persist-credentials: false
       - name: Prepare isolated Supabase-compatible PostgreSQL baseline
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-full-migration-bootstrap.sql
-      - name: Apply all StoreNest migrations chronologically (including Paystack)
+      - name: Apply existing StoreNest migrations before Paystack (production order)
         run: |
           set -e
           for file in supabase/migrations/*.sql; do
@@ -104,11 +104,33 @@ jobs:
             if [[ "$file" == *"20261105150236_customer_profiles_and_order_access.sql" ]]; then
               psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql
             fi
+            case "$(basename "$file")" in
+              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql)
+                echo "::endgroup::"
+                continue
+                ;;
+            esac
             psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
             echo "::endgroup::"
           done
       - name: Add synthetic HQ approval fields required by consultation test fixtures
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-hq-approval-fixture.sql
+      - name: Verify baseline columns against read-only Primary Supabase schema metadata
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-column-parity.sql
+      - name: Apply six Paystack migrations after all existing StoreNest schema changes
+        run: |
+          set -e
+          for file in \
+            supabase/migrations/20261128233000_card_financial_ledger_and_atomic_reconciliation.sql \
+            supabase/migrations/20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql \
+            supabase/migrations/20261129130000_paystack_api_wrappers_and_order_gate.sql \
+            supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql \
+            supabase/migrations/20261203150000_paystack_zero_customer_adjustment.sql \
+            supabase/migrations/20261207170000_paystack_reservation_order_sync.sql; do
+              echo "::group::$(basename "$file")"
+              psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+              echo "::endgroup::"
+          done
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
         run: |
           set -e
