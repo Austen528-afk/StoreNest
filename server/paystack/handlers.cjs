@@ -19,6 +19,7 @@ function createPaymentHandlers({
   repository,
   provider,
   pricingResolver = async () => { throw new HttpError(503, "customer_pricing_unresolved"); },
+  initializePreflight = null,
   webhookSecret,
   apiSecret,
   callbackUrl,
@@ -64,6 +65,13 @@ function createPaymentHandlers({
       if (!order || order.payment_method !== "card") return send(res, 404, { error: "card_order_not_found" });
       if (order.status !== "new" || !["unpaid", "pending", "failed"].includes(order.payment_status)) {
         return send(res, 409, { error: "order_not_eligible" });
+      }
+      // Optional server-only pilot gate. Runs before any ledger write or Paystack call.
+      // No gate is installed for the existing DEMO S Test Mode runtime.
+      if (initializePreflight !== null) {
+        if (typeof initializePreflight !== "function") throw new HttpError(503, "pilot_gate_unavailable");
+        try { await initializePreflight({ order, customerUserId: user.id }); }
+        catch { throw new HttpError(403, "pilot_order_not_allowed"); }
       }
       const resolvedCallbackUrl = typeof callbackUrl === "function" ? callbackUrl(order) : callbackUrl;
       if (!isHttpsUrl(resolvedCallbackUrl)) return send(res, 503, { error: "preview_callback_url_unavailable" });
