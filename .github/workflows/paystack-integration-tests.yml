@@ -1,0 +1,183 @@
+name: Paystack integration regression checks
+on:
+  push:
+    branches: [feat/paystack-main-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax-check integrated browser and Paystack modules
+        run: |
+          node --check payment-selection.js
+          node --check customer-auth.js
+          node --check payments/paystack-checkout-flow.js
+          node --check payments/paystack-owner-capture.js
+          node --check server/paystack/runtime.cjs
+          node --check server/paystack/repository.cjs
+      - name: Checkout, bookings, ordering, dashboard, and cache regression tests
+        run: |
+          node --test tests/*.test.cjs
+      - name: Payment module unit tests
+        run: |
+          node --test payments/*.test.cjs
+  postgres-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: storenest_synthetic
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storenest_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: storenest_synthetic
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Synthetic ledger and concurrency tests
+        run: bash tests/postgres/run-financial-postgres-tests.sh
+      - name: Checkout price validation in separate temporary database
+        run: |
+          createdb storenest_checkout_test
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-baseline.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261108160500_checkout_fashion_color_size_prices.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname=storenest_checkout_test --file=tests/postgres/storefront-checkout-price-validation.sql
+
+  booking-full-migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: storenest_booking_integration
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d storenest_booking_integration"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: storenest_booking_integration
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Supabase-compatible PostgreSQL baseline
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-full-migration-bootstrap.sql
+      - name: Apply existing StoreNest migrations before Paystack (production order)
+        run: |
+          set -e
+          for file in supabase/migrations/*.sql; do
+            echo "::group::$(basename "$file")"
+            if [[ "$file" == *"20261105150236_customer_profiles_and_order_access.sql" ]]; then
+              psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql
+            fi
+            case "$(basename "$file")" in
+              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql)
+                echo "::endgroup::"
+                continue
+                ;;
+            esac
+            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            echo "::endgroup::"
+          done
+      - name: Add synthetic HQ approval fields required by consultation test fixtures
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-hq-approval-fixture.sql
+      - name: Reconcile production-only item columns in isolated fixture
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-drift-fixture.sql
+      - name: Verify baseline columns against read-only Primary Supabase schema metadata
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-column-parity.sql
+      - name: Reproduce missing Primary DDL structures in isolated PostgreSQL
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-legacy-objects-fixture.sql
+      - name: Mirror Primary existing function grants in isolated schema
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-function-grants-fixture.sql
+      - name: Match Primary public table grants in isolated PostgreSQL
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-table-grants-fixture.sql
+      - name: Compare production constraint, index, trigger, policy and privilege metadata
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-objects-parity.sql
+      - name: Verify code-only production schema without Paystack migrations
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/production-code-only-no-paystack.sql
+      - name: Seed synthetic historical cash/card orders and fee records before migrations
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-financial-historical-before-paystack.sql
+      - name: Apply six Paystack migrations after all existing StoreNest schema changes
+        run: |
+          set -e
+          for file in \
+            supabase/migrations/20261128233000_card_financial_ledger_and_atomic_reconciliation.sql \
+            supabase/migrations/20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql \
+            supabase/migrations/20261129130000_paystack_api_wrappers_and_order_gate.sql \
+            supabase/migrations/20261129193000_attach_storefront_order_price_validation.sql \
+            supabase/migrations/20261203150000_paystack_zero_customer_adjustment.sql \
+            supabase/migrations/20261207170000_paystack_reservation_order_sync.sql; do
+              echo "::group::$(basename "$file")"
+              psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+              echo "::endgroup::"
+          done
+      - name: Verify synthetic historical orders and fees survived all Paystack migrations
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-financial-historical-after-paystack.sql
+      - name: Assert actual Primary order and booking role restrictions
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-role-safeguards.sql
+      - name: Restore synthetic legacy booking grants for historical functional fixtures
+        run: |
+          psql --no-password --set=ON_ERROR_STOP=1 --command="GRANT UPDATE ON public.service_booking_requests, public.storefront_orders TO authenticated;"
+      - name: Reconstruct HQ approval control only for synthetic functional fixtures
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-approval-control-fixture.sql
+      - name: Appointment, consultation, payment selection, PIN and receipt fixtures
+        run: |
+          set -e
+          for file in tests/appointment-responses.sql tests/appointment-payment-selection.sql tests/appointment-completion-pin.sql tests/appointment-receipt.sql tests/consultation-booking-workflow.sql tests/consultation-pricing.sql; do
+            echo "::group::$(basename "$file")"
+            psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
+            echo "::endgroup::"
+          done
+
+  browser-payment-selector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Real Chromium checkout selector checks (no backend calls)
+        run: node tests/browser-payment-selector-smoke.cjs
+      - name: Deployed Preview customer and dashboard smoke (no database/payment calls)
+        run: node tests/browser-deployed-preview-smoke.cjs
