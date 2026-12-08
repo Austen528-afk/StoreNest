@@ -113,3 +113,14 @@ test("payment runtime refuses missing mode even when a DEMO S test key is presen
  }),/disabled/);
  assert.equal(calls,0);
 });
+
+test("storefront advertises card availability only for authorized isolated Test Mode",()=>{
+ const {resolveStorefrontConfig}=require("../server/paystack/storefront-config.cjs");
+ const safe=testEnvironment();
+ assert.equal(resolveStorefrontConfig(safe).paystackEnabled,true);
+ assert.equal(resolveStorefrontConfig({...safe,PAYSTACK_PAYMENT_MODE:"disabled"}).paystackEnabled,false);
+ assert.equal(resolveStorefrontConfig({...safe,PAYSTACK_PAYMENT_MODE:"live"}).paystackEnabled,false);
+ assert.equal(resolveStorefrontConfig({...safe,VERCEL_ENV:"production"}).paystackEnabled,false);
+ const source=require("node:fs").readFileSync(require("node:path").join(__dirname,"..","storefront.html"),"utf8");
+ assert.match(source,/config\\?\\.paystackEnabled===true/);
+});
