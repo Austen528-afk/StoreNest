@@ -30,7 +30,7 @@ function fixture({fees=0,businessShare=950,businessFound=true,platformFound=true
     }),
     listSettlementTransactions:async ({settlementId})=>({
       status:true,meta:{pageCount:1},data:[{
-        reference,currency:"ZAR",status:"success",settlement_id:settlementId
+        reference,currency:"ZAR",status:"success",amount:1000,settlement_id:settlementId
       }]
     })
   };
@@ -73,5 +73,29 @@ test("R10 provider fee above StoreNest 50-cent gross share is not falsely confir
   await assert.rejects(reconcileCapturedSettlement({
     attempt,provider:f.provider,repository:f.repository,now:Date.UTC(2026,11,8,10)
   }),e=>e instanceof SettlementEvidenceError&&e.code==="provider_processing_fee_invalid");
+  assert.equal(f.getWrites(),0);
+});
+
+test("matching reference with incorrect settled amount fails closed",async()=>{
+  const f=fixture();
+  f.provider.listSettlementTransactions=async ({settlementId})=>({
+    status:true,meta:{pageCount:1},data:[{reference,currency:"ZAR",status:"success",
+      amount:settlementId==="202"?900:1000}]
+  });
+  await assert.rejects(reconcileCapturedSettlement({
+    attempt,provider:f.provider,repository:f.repository,now:Date.UTC(2026,11,8,10)
+  }),e=>e instanceof SettlementEvidenceError&&e.code==="provider_settlement_amount_mismatch");
+  assert.equal(f.getWrites(),0);
+});
+
+test("duplicated successful settlement record is ambiguous and never confirmed",async()=>{
+  const f=fixture();
+  f.provider.listSettlementTransactions=async()=>({status:true,meta:{pageCount:1},
+    data:[{reference,currency:"ZAR",status:"success",amount:1000},
+          {reference,currency:"ZAR",status:"success",amount:1000}]
+  });
+  await assert.rejects(reconcileCapturedSettlement({
+    attempt,provider:f.provider,repository:f.repository,now:Date.UTC(2026,11,8,10)
+  }),e=>e instanceof SettlementEvidenceError&&e.code==="platform_settlement_ambiguous");
   assert.equal(f.getWrites(),0);
 });
