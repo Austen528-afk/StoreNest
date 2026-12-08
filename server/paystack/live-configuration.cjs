@@ -20,7 +20,7 @@ function assertLiveConfiguration(env = process.env) {
     throw new Error("A dedicated live Paystack credential is required");
   }
   if (typeof env.PAYSTACK_LIVE_WEBHOOK_SECRET !== "string" ||
-      env.PAYSTACK_LIVE_WEBHOOK_SECRET.length < 16) {
+      !/^whsec_[A-Za-z0-9_-]{8,}$/.test(env.PAYSTACK_LIVE_WEBHOOK_SECRET)) {
     throw new Error("A dedicated live webhook verification secret is required");
   }
   if (typeof env.PAYSTACK_LIVE_PREAUTHORIZATION_APPROVAL_REFERENCE !== "string" ||
