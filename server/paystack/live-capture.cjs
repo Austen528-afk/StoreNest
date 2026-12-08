@@ -4,24 +4,29 @@
 const { assertLiveConfiguration } = require("./live-configuration.cjs");
 const { requireUuid } = require("./repository.cjs");
 const { createPaymentHandlers } = require("./handlers.cjs");
+const { createDinosLiveCaptureProvider } = require("./live-capture-provider.cjs");
 
-function createDinosLiveCapture({env=process.env,repository,provider,now}={}) {
+function createDinosLiveCapture({env=process.env,repository,provider,now,fetchImpl=globalThis.fetch}={}) {
   assertLiveConfiguration(env);
   if (env.STORENEST_LIVE_PILOT_ENABLED !== "true" ||
       !repository || typeof repository.getBusinessOrder !== "function" ||
       typeof repository.getCardAttemptByOrderId !== "function" ||
       typeof repository.claimCaptureForCompletedCollection !== "function" ||
       typeof repository.recordCaptureProviderResponse !== "function" ||
-      typeof repository.recordCaptureTransportUncertainty !== "function" ||
-      !provider || typeof provider.capturePreauthorization !== "function") {
+      typeof repository.recordCaptureTransportUncertainty !== "function") {
     throw new Error("DINOS capture dependencies unavailable");
+  }
+  const captureProvider=provider===undefined
+    ? createDinosLiveCaptureProvider({env,fetchImpl}) : provider;
+  if (!captureProvider || typeof captureProvider.capturePreauthorization !== "function") {
+    throw new Error("DINOS capture provider unavailable");
   }
   const businessId=requireUuid(env.STORENEST_LIVE_PILOT_BUSINESS_ID,"pilot business id");
   const ownerId=requireUuid(env.STORENEST_LIVE_PILOT_OWNER_USER_ID,"pilot owner id");
   const subaccount=env.STORENEST_LIVE_PILOT_SUBACCOUNT_CODE;
   if (!/^ACCT_[A-Za-z0-9]+$/.test(subaccount || "")) throw new Error("DINOS subaccount missing");
   const handlers=createPaymentHandlers({
-    repository,provider,now,
+    repository,provider:captureProvider,now,
     capturePreflight:async ({order,businessOwnerUserId})=>{
       if (businessOwnerUserId!==ownerId || order.businessOwnerUserId!==ownerId ||
           order.business_id!==businessId || order.businessSlug!=="dinos" ||
