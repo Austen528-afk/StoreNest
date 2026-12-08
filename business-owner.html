@@ -1307,13 +1307,13 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
 let STORE_AUTH={url:"https://cypbjzbagezdelmemuhb.supabase.co",publishableKey:"sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"};
 let paymentIntegrationOwnerConfig=null;
 async function configurePaymentIntegrationOwner(){
- if(!location.hostname.includes("git-feat-paystack-main-integration-"))return;
  if(!paymentIntegrationOwnerConfig){
   paymentIntegrationOwnerConfig=fetch("/api/storefront-config",{cache:"no-store",credentials:"same-origin",redirect:"error"})
    .then(async response=>{
     if(!response.ok)throw new Error("Payment Preview is not configured.");
     const config=await response.json();
-    if(config?.environment!=="payment-preview"||config.url!=="https://dkslrhxristaoenngegx.supabase.co"
+    if(!((config?.environment==="payment-preview"&&config.url==="https://dkslrhxristaoenngegx.supabase.co")
+       ||(config?.environment==="production"&&config.url==="https://cypbjzbagezdelmemuhb.supabase.co"))
       ||typeof config.publishableKey!=="string"
       ||!/^(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)$/.test(config.publishableKey)){
       throw new Error("Payment Preview database configuration is invalid.");
