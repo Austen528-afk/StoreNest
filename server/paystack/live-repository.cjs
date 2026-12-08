@@ -18,13 +18,14 @@ function createLivePaymentRepository({ env = process.env, fetchImpl = globalThis
     }),
     fetchImpl
   });
-  // Restrict this pilot adapter to initialization-only methods. The original
-  // repository still owns all atomic ledger operations, but capture, release,
-  // settlement, and reconciliation must not be reachable from this adapter.
+  // Reuse the existing atomic reservation RPC, but do not expose capture,
+  // release, or settlement operations in this pilot adapter.
   return Object.freeze({
     authenticateUser: (...args) => base.authenticateUser(...args),
     getCustomerOrder: (...args) => base.getCustomerOrder(...args),
     getCardAttemptByOrderId: (...args) => base.getCardAttemptByOrderId(...args),
+    getCardAttemptByReference: (...args) => base.getCardAttemptByReference(...args),
+    recordCardFundsReserved: (...args) => base.recordCardFundsReserved(...args),
     createCardPaymentAttempt: (...args) => base.createCardPaymentAttempt(...args),
   });
 }
