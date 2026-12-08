@@ -2,6 +2,7 @@
 
 const { serverlessHandler } = require("./runtime.cjs");
 const { storefrontConfigHandler } = require("./storefront-config.cjs");
+const { getPaymentAccess } = require("./mode.cjs");
 
 const METHODS = Object.freeze({
   initialize: "POST",
@@ -27,6 +28,12 @@ function createPaystackRouter({ handlers, env = process.env } = {}) {
     const operation = resolveOperation(req?.query?.operation);
     if (!operation || typeof routeHandlers[operation] !== "function") {
       return sendError(res, 404, "payment_route_not_found");
+    }
+
+    // Evaluate before reading bodies or invoking any handler. The public storefront
+    // configuration endpoint remains available when card payments are disabled.
+    if (operation !== "storefront-config" && !getPaymentAccess(env).allowed) {
+      return sendError(res, 503, "paystack_payments_disabled");
     }
 
     if (req.method === METHODS[operation] && METHODS[operation] === "POST" && operation !== "webhook") {
