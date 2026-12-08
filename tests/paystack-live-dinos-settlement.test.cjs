@@ -113,3 +113,17 @@ test("settlement with correct reference and amount but another transaction ID is
   }),e=>e instanceof SettlementEvidenceError&&e.code==="provider_settlement_transaction_mismatch");
   assert.equal(f.getWrites(),0);
 });
+
+test("settlement with correct reference and amount but another transaction ID is rejected",async()=>{
+  const f=fixture();
+  f.provider.listSettlementTransactions=async ({settlementId})=>({
+    status:true,meta:{pageCount:1},data:[{
+      id:settlementId==="202"?9999:2001,reference,currency:"ZAR",
+      status:"success",amount:1000
+    }]
+  });
+  await assert.rejects(reconcileCapturedSettlement({
+    attempt,provider:f.provider,repository:f.repository,now:Date.UTC(2026,11,8,10)
+  }),e=>e instanceof SettlementEvidenceError&&e.code==="provider_settlement_transaction_mismatch");
+  assert.equal(f.getWrites(),0);
+});
