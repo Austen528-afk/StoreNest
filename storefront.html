@@ -1991,6 +1991,7 @@ async function submitCheckout(event,selectedProvider=null){
    const response=await fetch("/api/storefront-config",{credentials:"same-origin",cache:"no-store",redirect:"error"});
    if(response.ok){const config=await response.json();
     isolated=config?.environment==="payment-preview"
+      && config?.paystackEnabled===true
       && config?.url==="https://dkslrhxristaoenngegx.supabase.co"
       && String(storefrontClient?.supabaseUrl||"").replace(/\/$/,"")===config.url;
    }
