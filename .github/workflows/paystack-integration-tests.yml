@@ -127,6 +127,8 @@ jobs:
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-table-grants-fixture.sql
       - name: Compare production constraint, index, trigger, policy and privilege metadata
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-objects-parity.sql
+      - name: Seed synthetic historical cash/card orders and fee records before migrations
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-financial-historical-before-paystack.sql
       - name: Apply six Paystack migrations after all existing StoreNest schema changes
         run: |
           set -e
@@ -141,6 +143,8 @@ jobs:
               psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
               echo "::endgroup::"
           done
+      - name: Verify synthetic historical orders and fees survived all Paystack migrations
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-financial-historical-after-paystack.sql
       - name: Assert actual Primary order and booking role restrictions
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-role-safeguards.sql
       - name: Restore synthetic legacy booking grants for historical functional fixtures
