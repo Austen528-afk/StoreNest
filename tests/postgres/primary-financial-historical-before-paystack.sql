@@ -3,6 +3,7 @@
 -- No Primary or DEMO S records, customers, secrets or payment operations.
 INSERT INTO auth.users(id) VALUES ('00000000-0000-0000-0000-000000009101')
 ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.business_owner_profiles(user_id,full_name) VALUES ('00000000-0000-0000-0000-000000009101','Synthetic business owner') ON CONFLICT (user_id) DO NOTHING;
 INSERT INTO public.businesses(id,owner_id,name,slug,is_published)
 VALUES ('00000000-0000-0000-0000-000000009102','00000000-0000-0000-0000-000000009101','Synthetic history business','synthetic-historical-9102',true);
 ALTER TABLE public.storefront_orders DISABLE TRIGGER USER;
