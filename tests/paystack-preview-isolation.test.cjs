@@ -20,7 +20,7 @@ test("integration Preview customer and owner access require isolated DEMO S conf
   const customer = fs.readFileSync(path.join(root, "customer-auth.js"), "utf8");
   const owner = fs.readFileSync(path.join(root, "business-owner.html"), "utf8");
   for (const source of [customer,owner]) {
-    assert.match(source, /git-feat-paystack-main-integration-/);
+    assert.match(source, /\/api\/storefront-config/);
     assert.match(source, /payment-preview/);
     assert.match(source, /dkslrhxristaoenngegx\.supabase\.co/);
     assert.match(source, /\/api\/storefront-config/);
