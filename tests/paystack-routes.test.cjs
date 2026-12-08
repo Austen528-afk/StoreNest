@@ -116,6 +116,7 @@ test("public storefront config fails closed outside the isolated payment Preview
     url: "https://dkslrhxristaoenngegx.supabase.co",
     publishableKey: "sb_publishable_isolated_test_key_123456",
     environment: "payment-preview",
+    paystackEnabled: false,
   });
   assert.equal(ok.headers["Cache-Control"], "no-store, max-age=0");
 
