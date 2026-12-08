@@ -61,6 +61,14 @@ async function reconcileCapturedSettlement({ attempt, provider, repository, now 
 
   const platform = requireSingleSettlement(platformMatches, "platform");
   const business = requireSingleSettlement(businessMatches, "business");
+  // A matching reference alone is insufficient: the settled transaction must
+  // also match the captured amount on both independent settlement records.
+  for (const match of [platform, business]) {
+    if (!Number.isSafeInteger(match.transaction.amount) ||
+        match.transaction.amount !== attempt.amountCents) {
+      throw new SettlementEvidenceError("provider_settlement_amount_mismatch");
+    }
+  }
   const platformSettlementId = String(platform.settlement.id);
   const businessSettlementId = String(business.settlement.id);
   if (platformSettlementId === businessSettlementId) {
