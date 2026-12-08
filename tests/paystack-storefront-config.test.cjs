@@ -33,6 +33,7 @@ test("payment Preview receives only its exact isolated Supabase project config",
     url: "https://dkslrhxristaoenngegx.supabase.co",
     publishableKey: "sb_publishable_isolated_test_key_123456",
     environment: "payment-preview",
+    paystackEnabled: false,
   });
   assert.throws(() => resolveStorefrontConfig({ ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_URL: "https://cypbjzbagezdelmemuhb.supabase.co" }), /does not match/);
   assert.throws(() => resolveStorefrontConfig({ ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY: "sb_secret_private_123456" }), /publishable key/);
@@ -43,6 +44,7 @@ test("production config is isolated to production runtime and Preview handlers f
   const production = resolveStorefrontConfig({ VERCEL_ENV: "production" });
   assert.equal(new URL(production.url).hostname, "cypbjzbagezdelmemuhb.supabase.co");
   assert.equal(production.environment, "production");
+  assert.equal(production.paystackEnabled, false);
 
   const handler = storefrontConfigHandler({ env: { ...TEST_ENV, STORENEST_PAYMENT_SUPABASE_URL: undefined } });
   const failed = response();
