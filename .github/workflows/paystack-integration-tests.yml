@@ -141,6 +141,11 @@ jobs:
               psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
               echo "::endgroup::"
           done
+      - name: Assert actual Primary order and booking role restrictions
+        run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-schema-role-safeguards.sql
+      - name: Restore synthetic legacy booking grants for historical functional fixtures
+        run: |
+          psql --no-password --set=ON_ERROR_STOP=1 --command="GRANT UPDATE ON public.service_booking_requests, public.storefront_orders TO authenticated;"
       - name: Appointment, consultation, payment selection, PIN and receipt fixtures
         run: |
           set -e
