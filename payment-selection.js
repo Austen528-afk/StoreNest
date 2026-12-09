@@ -19,32 +19,34 @@ class StoreNestPaymentSelection extends HTMLElement {
     </fieldset>
     <fieldset class="checkout-payments payment-online-section" hidden disabled>
       <legend>Choose Payment Method</legend>
-      ${option("checkout_provider", "EFT", "EFT (Bank Transfer)", "Transfer from your bank using your order reference.", true)}
-      ${option("checkout_provider", "PayShap", "PayShap", "Fast bank payment to StoreNest, subject to bank support.")}
-      <p class="payment-online-guidance">Your payment reference and verified StoreNest banking instructions will be provided when this payment method is activated. Never pay before the instructions are available.</p>
-      <button type="button" class="payment-online-continue">Continue with EFT</button>
+      <button type="button" class="payment-method-button payment-eft-button"><span><strong>EFT (Bank Transfer)</strong><small>View StoreNest banking details</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="payment-method-button payment-payshap-button"><span><strong>PayShap</strong><small>Fast bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
+
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
     this.addEventListener("change", () => this.refresh());
-    this.querySelector(".payment-online-continue").addEventListener("click", () => {
-      const notice = this.querySelector('[role="status"]');
-      if (this.provider === "EFT" && !this.hasAttribute("booking")) {
-        notice.hidden = true;
-        this.dispatchEvent(new CustomEvent("storenest:eft-step", { bubbles: true }));
-        return;
+    this.querySelector(".payment-eft-button").addEventListener("click", () => {
+      if (!this.hasAttribute("booking")) {
+        this.dispatchEvent(new CustomEvent("storenest:payment-step", {
+          bubbles: true, detail: { method: "EFT" }
+        }));
+      } else {
+        this.showUnavailable("EFT");
       }
-      notice.textContent = this.provider + " payment instructions are not available yet.";
-      notice.hidden = false;
     });
+    this.querySelector(".payment-payshap-button").addEventListener("click", () => this.showUnavailable("PayShap"));
+
   }
-  get provider() {
-    return this.querySelector('[name="checkout_provider"]:checked').value;
+  showUnavailable(method) {
+    const notice = this.querySelector('[role="status"]');
+    notice.textContent = method + " instructions are not available yet.";
+    notice.hidden = false;
   }
+
   refresh() {
     const panel = this.querySelector(".payment-online-section");
     const online = this.querySelector('[value="online"]').checked;
     panel.hidden = panel.disabled = !online;
-    this.querySelector(".payment-online-continue").textContent = "Continue with " + this.provider;
     this.querySelector('[role="status"]').hidden = true;
   }
 }
