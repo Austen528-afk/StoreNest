@@ -15,12 +15,14 @@ class StoreNestPaymentSelection extends HTMLElement {
     this.innerHTML = `<fieldset class="checkout-payments">
       <legend>Payment method</legend>
       ${option(name, offline, label, hint, !booking || this.hasAttribute("confirmed"))}
-      ${option(name, "online", "Pay online", "Pay directly to StoreNest using EFT or PayShap.")}
+      ${option(name, "online", "Pay online", "Pay StoreNest using EFT, PayShap or Ozow.")}
     </fieldset>
     <fieldset class="checkout-payments payment-online-section" hidden disabled>
       <legend>Choose Payment Method</legend>
       <button type="button" class="payment-method-button payment-eft-button"><span><strong>EFT (Bank Transfer)</strong><small>View StoreNest banking details</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="payment-method-button payment-payshap-button"><span><strong>PayShap</strong><small>Fast bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
+
+      <button type="button" class="payment-method-button payment-ozow-button"><span><strong>Ozow</strong><small>Secure online bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
 
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
@@ -35,6 +37,7 @@ class StoreNestPaymentSelection extends HTMLElement {
       }
     });
     this.querySelector(".payment-payshap-button").addEventListener("click", () => this.showUnavailable("PayShap"));
+    this.querySelector(".payment-ozow-button").addEventListener("click", () => this.showUnavailable("Ozow"));
 
   }
   showUnavailable(method) {
