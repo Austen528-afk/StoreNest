@@ -188,3 +188,103 @@ test("Facebook authorization schema is keyed by business, not by Facebook accoun
   assert.match(sql,/vault\.create_secret\(p_access_token\)/i);
   assert.doesNotMatch(sql,/facebook_user_id\s+text\s+unique/i);
 });
+
+test("Facebook Page API rejects anonymous selection without contacting providers", async () => {
+  const pageApi = require("../server/facebook/pages.cjs");
+  const oldKey = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  const oldFetch = global.fetch;
+  process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY = "test-only";
+  global.fetch = () => {throw Error("No upstream requests allowed")};
+  try {
+    const res = response();
+    await pageApi({method:"POST",headers:{"content-type":"application/json"},
+      body:{action:"select",businessId:"00000000-0000-4000-8000-000000000001",pageId:"123"}},res);
+    assert.equal(res.statusCode,401);
+    assert.equal(res.body.error,"sign_in_required");
+  } finally {
+    global.fetch=oldFetch;
+    if(oldKey===undefined)delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=oldKey;
+  }
+});
+
+test("Facebook Page selections are authorized, validated against Meta and isolated by business", async () => {
+  const pageApi = require("../server/facebook/pages.cjs");
+  const oldKey=process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  const oldFetch=global.fetch;
+  process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY="test-only";
+  const businessA="00000000-0000-4000-8000-000000000001";
+  const businessB="00000000-0000-4000-8000-000000000002";
+  const writes=[];
+  global.fetch=async(url,opts)=>{
+    const u=String(url);
+    if(u.endsWith("/auth/v1/user")) return {ok:true,json:async()=>({id:"00000000-0000-4000-8000-000000000099"})};
+    if(u.endsWith("/facebook_page_server_context")) {
+      const b=JSON.parse(opts.body).p_business_id;
+      return {ok:true,json:async()=>[{
+        access_token:b===businessA?"secret-A":"secret-B",
+        selected_page_id:null,selected_page_name:null
+      }]};
+    }
+    if(u.startsWith("https://graph.facebook.com/")) {
+      assert.match(opts.headers.Authorization,/^Bearer secret-[AB]$/);
+      const isA=opts.headers.Authorization.endsWith("A");
+      return {ok:true,json:async()=>({data:[{id:isA?"111":"222",name:isA?"Page A":"Page B"}]})};
+    }
+    if(u.endsWith("/facebook_page_server_select")) {
+      writes.push(JSON.parse(opts.body));
+      return {ok:true,json:async()=>true};
+    }
+    throw Error("Unexpected request");
+  };
+  const invoke=async(b,action,pageId)=>{
+    const res=response();
+    await pageApi({method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+"t".repeat(30)},
+      body:{businessId:b,action,...(pageId?{pageId}:{})}},res);
+    return res;
+  };
+  try {
+    const a=await invoke(businessA,"list");
+    const b=await invoke(businessB,"list");
+    assert.deepEqual(a.body.pages,[{id:"111",name:"Page A"}]);
+    assert.deepEqual(b.body.pages,[{id:"222",name:"Page B"}]);
+    assert.equal(JSON.stringify(a.body).includes("secret-"),false);
+    const denied=await invoke(businessA,"select","222");
+    assert.equal(denied.statusCode,403);
+    assert.equal(writes.length,0);
+    const selected=await invoke(businessA,"select","111");
+    assert.equal(selected.statusCode,200);
+    assert.deepEqual(selected.body.selectedPage,{id:"111",name:"Page A"});
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].p_business_id,businessA);
+    assert.equal(writes[0].p_page_id,"111");
+  } finally {
+    global.fetch=oldFetch;
+    if(oldKey===undefined)delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=oldKey;
+  }
+});
+
+test("Facebook Page API rejects incomplete Meta pagination rather than losing Page choices", async () => {
+  const api=require("../server/facebook/pages.cjs");
+  const oldKey=process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  const oldFetch=global.fetch;
+  process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY="test-only";
+  global.fetch=async(url)=>{
+    const u=String(url);
+    if(u.endsWith("/auth/v1/user"))return {ok:true,json:async()=>({id:"00000000-0000-4000-8000-000000000099"})};
+    if(u.endsWith("/facebook_page_server_context"))return {ok:true,json:async()=>[{access_token:"secret"}]};
+    return {ok:true,json:async()=>({data:[{id:"111",name:"A"}],paging:{next:"https://example.test/next"}})};
+  };
+  try {
+    const res=response();
+    await api({method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+"t".repeat(30)},
+      body:{action:"list",businessId:"00000000-0000-4000-8000-000000000001"}},res);
+    assert.equal(res.statusCode,502);
+    assert.equal(res.body.error,"facebook_pages_unavailable");
+  } finally {
+    global.fetch=oldFetch;
+    if(oldKey===undefined)delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=oldKey;
+  }
+});

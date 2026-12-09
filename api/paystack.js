@@ -3,6 +3,7 @@
 const { createPaystackRouter } = require("../server/paystack/router.cjs");
 const facebookStart = require("../server/facebook/oauth-start.cjs");
 const facebookCallback = require("../server/facebook/oauth-callback.cjs");
+const facebookPages = require("../server/facebook/pages.cjs");
 const paystackRouter = createPaystackRouter();
 
 // Reuse the existing API entrypoint to stay within Vercel's Hobby function limit.
@@ -10,7 +11,7 @@ const paystackRouter = createPaystackRouter();
 module.exports = async function storeNestApiRouter(req, res) {
   const operation = req?.query?.operation;
   if (operation === "facebook-callback") return facebookCallback(req,res);
-  if (operation === "facebook-start") {
+  if (operation === "facebook-pages" || operation === "facebook-start") {
     if (req.method === "POST" && req.body === undefined) {
       if (!/^application\/json(?:\s*;|$)/i.test(req.headers?.["content-type"] || "")) {
         return res.status(415).json({error:"json_required"});
@@ -25,7 +26,7 @@ module.exports = async function storeNestApiRouter(req, res) {
       try { req.body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
       catch { return res.status(400).json({error:"invalid_json"}); }
     }
-    return facebookStart(req,res);
+    return operation === "facebook-pages" ? facebookPages(req,res) : facebookStart(req,res);
   }
   return paystackRouter(req,res);
 };

@@ -50,6 +50,10 @@
     {
       "source": "/api/facebook/oauth/callback",
       "destination": "/api/paystack?operation=facebook-callback"
+    },
+    {
+      "source": "/api/facebook/pages",
+      "destination": "/api/paystack?operation=facebook-pages"
     }
   ]
 }
