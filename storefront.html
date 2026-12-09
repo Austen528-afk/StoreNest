@@ -1216,7 +1216,7 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
     <section id="checkoutPaymentStep" class="checkout-step checkout-eft-step" hidden aria-labelledby="checkoutPaymentHeading">
       <button type="button" id="checkoutPaymentBack" class="checkout-back">← Back to payment methods</button>
       <h3 id="checkoutPaymentHeading">EFT Bank Transfer</h3>
-      <p>Pay StoreNest directly from your banking app using the banking information below.</p>
+      <p id="checkoutPaymentIntro">Pay StoreNest directly from your banking app using the banking information below.</p>
       <div id="checkoutPaymentDetails" class="checkout-payment-details" role="status" aria-live="polite">Loading bank details…</div>
       <div class="checkout-submit-row"><span>Total <strong id="checkoutPaymentTotal">R0.00</strong></span></div>
     </section>
@@ -2188,22 +2188,35 @@ $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
 async function openCheckoutPaymentStep(event) {
- if(event.detail?.method!=="EFT")return;
+ const method=event.detail?.method;
+ if(method!=="EFT" && method!=="Ozow")return;
+ const simulated=method==="Ozow";
+ const view=$("checkoutPaymentStep");
+ view.dataset.method=method;
  event.preventDefault();
  const details=$("checkoutPaymentDetails");
  $("checkoutForm").hidden=true;
  $("cartReviewView").hidden=true;
  $("checkoutSuccessView").hidden=true;
  $("checkoutPaymentStep").hidden=false;
- $("cartTitle").textContent="EFT Bank Transfer";
+ const title=simulated?"Ozow simulated checkout":"EFT Bank Transfer";
+ $("cartTitle").textContent=title;
+ $("checkoutPaymentHeading").textContent=title;
+ $("checkoutPaymentIntro").textContent=simulated
+  ?"Preview only. No money moves and no order is placed."
+  :"Pay StoreNest directly from your banking app using the banking information below.";
  $("checkoutPaymentTotal").textContent=$("checkoutSubmitTotal").textContent;
  details.replaceChildren();
- details.textContent="Loading verified StoreNest banking details…";
  $("checkoutPaymentBack").focus({preventScroll:true});
+ if(simulated){
+  details.textContent="Simulated payment reference: SIM-OZOW-"+crypto.randomUUID();
+  return;
+ }
+ details.textContent="Loading verified StoreNest banking details…";
  try{
   const {data,error}=await storefrontClient.rpc("get_storenest_eft_receiving_account");
   if(error)throw error;
-  if($("checkoutPaymentStep").hidden)return;
+  if(view.hidden || view.dataset.method!=="EFT")return;
   if(!data||!data.bank_name||!data.account_number){
    details.textContent="StoreNest EFT details are not activated. Please return to payment methods. No payment or order has been created.";
    return;
@@ -2225,14 +2238,15 @@ async function openCheckoutPaymentStep(event) {
   caution.textContent="This is a manual EFT paid directly into StoreNest's bank account. No order or unique payment reference has been created here. Arrange a reference with StoreNest before transferring so your payment can be identified. Payment is not automatically confirmed.";
   details.append(caution);
  }catch(_){
-  if(!$("checkoutPaymentStep").hidden)details.textContent="Could not load the StoreNest banking details. Return to payment methods and retry.";
+  if(!view.hidden && view.dataset.method==="EFT")details.textContent="Could not load the StoreNest banking details. Return to payment methods and retry.";
  }
 }
 function backToCheckoutPaymentMethods(){
  $("checkoutPaymentStep").hidden=true;
  $("checkoutForm").hidden=false;
  $("cartTitle").textContent="Checkout";
- $("checkoutForm").querySelector(".payment-eft-button")?.focus({preventScroll:true});
+ const button=$("checkoutPaymentStep").dataset.method==="Ozow"?".payment-ozow-button":".payment-eft-button";
+ $("checkoutForm").querySelector(button)?.focus({preventScroll:true});
 }
 $("checkoutPaymentBack").addEventListener("click",backToCheckoutPaymentMethods);
 $("checkoutForm").addEventListener("storenest:payment-step",openCheckoutPaymentStep);
