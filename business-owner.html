@@ -1567,6 +1567,7 @@ function renderBusinessSelector(){
  if(!ownerBusinesses.length)select.add(new Option("No stores yet",""));
  for(const b of ownerBusinesses){select.add(new Option(b.name?.trim()||"New business",b.id))}
  select.value=currentBusiness?.id||"";
+ window.dispatchEvent(new Event("storenest:business-selection-ready"));
 }
 async function fetchOwnerBusinesses(client){
  const {data,error}=await client.from("businesses").select("*").eq("owner_id",currentUser.id).order("created_at",{ascending:true});
