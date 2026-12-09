@@ -1,0 +1,101 @@
+"use strict";
+
+// Page access tokens never cross this boundary. Only Page IDs and names reach the browser.
+const SUPABASE = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
+const SERVICE_KEY = () => process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+const ID = /^[0-9]{1,40}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function reply(res, status, body) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  return res.status(status).json(body);
+}
+async function rpc(name, params, key) {
+  const response = await fetch(SUPABASE + "/rest/v1/rpc/" + name, {
+    method: "POST",
+    headers: {"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"},
+    body: JSON.stringify(params), redirect: "error", signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) {
+    const error = new Error("database_request_failed");
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+}
+async function verifyUser(token, key) {
+  const response = await fetch(SUPABASE + "/auth/v1/user", {
+    headers: {"apikey": key, "Authorization": "Bearer " + token},
+    redirect: "error", signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) return null;
+  const user = await response.json();
+  return UUID.test(user?.id || "") ? user.id : null;
+}
+async function managedPages(userToken) {
+  const response = await fetch("https://graph.facebook.com/v23.0/me/accounts?fields=id,name&limit=100", {
+    headers: {"Authorization": "Bearer " + userToken},
+    redirect: "error", signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) {
+    const error = new Error("facebook_pages_unavailable");
+    error.status = response.status;
+    throw error;
+  }
+  const payload = await response.json();
+  // Fail closed instead of presenting an incomplete list as authoritative.
+  if (!Array.isArray(payload?.data) || payload?.paging?.next) {
+    throw new Error("facebook_page_list_incomplete");
+  }
+  const unique = new Set();
+  return payload.data.filter(page => {
+    if (!ID.test(page?.id || "") || typeof page?.name !== "string" ||
+        page.name.trim().length < 1 || page.name.length > 200 || unique.has(page.id)) return false;
+    unique.add(page.id);
+    return true;
+  }).map(page => ({id: page.id, name: page.name}));
+}
+module.exports = async function facebookPages(req, res) {
+  if (req.method !== "POST") return reply(res,405,{error:"method_not_allowed"});
+  const key = SERVICE_KEY();
+  if (!key) return reply(res,503,{error:"facebook_server_not_ready"});
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers?.["content-type"] || "")) {
+    return reply(res,415,{error:"json_required"});
+  }
+  const header = req.headers?.authorization || "";
+  const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
+  if (!bearer) return reply(res,401,{error:"sign_in_required"});
+  const body = req.body;
+  if (!body || !UUID.test(body.businessId || "") || !["list","select"].includes(body.action)) {
+    return reply(res,400,{error:"invalid_request"});
+  }
+  if (body.action === "select" && !ID.test(body.pageId || "")) {
+    return reply(res,400,{error:"invalid_page"});
+  }
+  try {
+    const userId = await verifyUser(bearer[1], key);
+    if (!userId) return reply(res,401,{error:"sign_in_required"});
+    const rows = await rpc("facebook_page_server_context", {
+      p_business_id:body.businessId, p_user_id:userId
+    },key);
+    const record = Array.isArray(rows) ? rows[0] : rows;
+    if (!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
+    const pages = await managedPages(record.access_token);
+    if (body.action === "list") {
+      return reply(res,200,{pages,selectedPageId:record.selected_page_id || null});
+    }
+    const selected = pages.find(page => page.id === body.pageId);
+    if (!selected) return reply(res,403,{error:"page_not_authorized"});
+    const stored = await rpc("facebook_page_server_select",{
+      p_business_id:body.businessId, p_user_id:userId,
+      p_page_id:selected.id, p_page_name:selected.name
+    },key);
+    if (stored !== true) throw new Error("selection_not_saved");
+    return reply(res,200,{selectedPage:{id:selected.id,name:selected.name}});
+  } catch (error) {
+    // No token or response body is ever logged.
+    console.warn("Facebook Page operation failed", {reason:error.message === "facebook_page_list_incomplete"?"pagination":"upstream"});
+    return reply(res,502,{error:"facebook_pages_unavailable"});
+  }
+};
