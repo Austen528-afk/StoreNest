@@ -65,7 +65,12 @@ module.exports = async function facebookCallback(req,res) {
     await rpc("facebook_oauth_finish",{
       p_state_hash:digest(state),p_fb_user_id:String(account.id),p_access_token:token.access_token
     },key);
-    return respond(res,200,"Facebook account authorized for StoreNest. Page selection will be activated separately.");
+    // Send the owner back to the existing dashboard only after Vault storage succeeds.
+    // The dashboard verifies the saved authorization independently; a URL flag is never proof of connection.
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Referrer-Policy","no-referrer");
+    res.setHeader("Location","/business-owner.html?facebook=authorized");
+    return res.status(303).send("");
   } catch(error) {
     console.warn("Facebook OAuth callback rejected", {stage:"callback",reason:error.message?.startsWith("Database request failed")?"database":"provider"});
     return respond(res,400,"Facebook authorization could not be completed. Please retry from StoreNest.");
