@@ -47,8 +47,8 @@ end $$;
 revoke all on function public.facebook_page_server_select(uuid,uuid,text,text) from public,anon,authenticated;
 grant execute on function public.facebook_page_server_select(uuid,uuid,text,text) to service_role;
 
-create or replace function public.facebook_oauth_connection_status(p_business_id uuid)
-returns table(is_authorized boolean, authorized_at timestamptz, selected_page_id text, selected_page_name text)
+create or replace function public.facebook_page_selection_status(p_business_id uuid)
+returns table(is_authorized boolean, selected_page_id text, selected_page_name text)
 language plpgsql security definer set search_path=''
 as $$
 begin
@@ -58,10 +58,10 @@ begin
     raise exception using errcode='42501',message='Business owner access required';
   end if;
   return query
-    select a.business_id is not null, a.authorized_at, a.selected_page_id, a.selected_page_name
+    select a.business_id is not null, a.selected_page_id, a.selected_page_name
     from (select p_business_id as id) x
     left join private.facebook_user_authorizations a
       on a.business_id=x.id and a.user_id=auth.uid();
 end $$;
-revoke all on function public.facebook_oauth_connection_status(uuid) from public,anon;
-grant execute on function public.facebook_oauth_connection_status(uuid) to authenticated;
+revoke all on function public.facebook_page_selection_status(uuid) from public,anon;
+grant execute on function public.facebook_page_selection_status(uuid) to authenticated;
