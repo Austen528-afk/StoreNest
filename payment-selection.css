@@ -18,3 +18,5 @@ html[data-theme="dark"]  .payment-online-notice{color:#c5d4cb}
 
 .payment-online-guidance{margin:3px 0 0;padding:10px 11px;border-radius:9px;background:#eaf5ef;color:#365d4f;font-size:11px;line-height:1.55}
 html[data-theme="dark"] .payment-online-guidance{background:#264237;color:#d3e9dc}
+
+.payment-method-button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:62px;text-align:left;padding:12px;border:1px solid #dfe7e2;border-radius:11px;background:transparent;color:inherit;cursor:pointer;font:inherit}.payment-method-button span:first-child{display:grid;gap:4px}.payment-method-button strong{font-size:13px}.payment-method-button small{font-size:11px;color:#6b776f;line-height:1.4}.payment-method-button:focus-visible{outline:2px solid #187353;outline-offset:2px}.payment-method-button:hover{border-color:#36ad8b;background:#effaf5}

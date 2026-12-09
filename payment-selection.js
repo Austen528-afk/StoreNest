@@ -19,74 +19,34 @@ class StoreNestPaymentSelection extends HTMLElement {
     </fieldset>
     <fieldset class="checkout-payments payment-online-section" hidden disabled>
       <legend>Choose Payment Method</legend>
-      ${option("checkout_provider", "EFT", "EFT (Bank Transfer)", "Transfer from your bank using your order reference.", true)}
-      ${option("checkout_provider", "PayShap", "PayShap", "Fast bank payment to StoreNest, subject to bank support.")}
-      <p class="payment-online-guidance">Your payment reference and verified StoreNest banking instructions will be provided when this payment method is activated. Never pay before the instructions are available.</p>
-      <button type="button" class="payment-online-continue">Continue with EFT</button>
+      <button type="button" class="payment-method-button payment-eft-button"><span><strong>EFT (Bank Transfer)</strong><small>View StoreNest banking details</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="payment-method-button payment-payshap-button"><span><strong>PayShap</strong><small>Fast bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
+
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
     this.addEventListener("change", () => this.refresh());
-    this.querySelector(".payment-online-continue").addEventListener("click", async () => {
-      const notice = this.querySelector('[role="status"]');
-      if (this.provider !== "EFT") {
-        notice.textContent = "PayShap instructions are not available yet.";
-        notice.hidden = false;
-        return;
-      }
-      const button = this.querySelector(".payment-online-continue");
-      button.disabled = true;
-      notice.hidden = false;
-      notice.textContent = "Loading official StoreNest EFT details…";
-      try {
-        const client = window.storefrontClient || window.StoreNestCustomerClient ||
-          (window.StoreNestCustomerAuth && await window.StoreNestCustomerAuth.getClient());
-        if (!client || typeof client.rpc !== "function") throw Error("Banking service unavailable.");
-        const response = await client.rpc("get_storenest_eft_receiving_account");
-        if (response.error) throw response.error;
-        const details = response.data;
-        if (!details || !details.bank_name || !details.account_number) {
-          notice.textContent = "StoreNest EFT instructions are not activated yet. Do not transfer money.";
-          return;
-        }
-        const entries = [
-          ["Bank", details.bank_name],
-          ["Account holder", details.account_holder],
-          ["Account number", details.account_number],
-          ["Account type", details.account_type],
-          ["Branch code", details.branch_code]
-        ];
-        notice.replaceChildren();
-        const heading = document.createElement("strong");
-        heading.textContent = "StoreNest EFT banking details";
-        notice.appendChild(heading);
-        entries.forEach(([label, value]) => {
-          const line = document.createElement("div");
-          line.textContent = label + ": " + String(value || "");
-          notice.appendChild(line);
-        });
-        if (details.instructions) {
-          const line = document.createElement("div");
-          line.textContent = "Instructions: " + details.instructions;
-          notice.appendChild(line);
-        }
-        const warning = document.createElement("p");
-        warning.textContent = "No order has been created and no unique payment reference has been assigned. Do not send payment yet. EFT order creation and bank receipt verification are still being connected.";
-        notice.appendChild(warning);
-      } catch (_) {
-        notice.textContent = "Unable to load verified StoreNest EFT instructions. Please try again later.";
-      } finally {
-        button.disabled = false;
+    this.querySelector(".payment-eft-button").addEventListener("click", () => {
+      if (!this.hasAttribute("booking")) {
+        this.dispatchEvent(new CustomEvent("storenest:payment-step", {
+          bubbles: true, detail: { method: "EFT" }
+        }));
+      } else {
+        this.showUnavailable("EFT");
       }
     });
+    this.querySelector(".payment-payshap-button").addEventListener("click", () => this.showUnavailable("PayShap"));
+
   }
-  get provider() {
-    return this.querySelector('[name="checkout_provider"]:checked').value;
+  showUnavailable(method) {
+    const notice = this.querySelector('[role="status"]');
+    notice.textContent = method + " instructions are not available yet.";
+    notice.hidden = false;
   }
+
   refresh() {
     const panel = this.querySelector(".payment-online-section");
     const online = this.querySelector('[value="online"]').checked;
     panel.hidden = panel.disabled = !online;
-    this.querySelector(".payment-online-continue").textContent = "Continue with " + this.provider;
     this.querySelector('[role="status"]').hidden = true;
   }
 }

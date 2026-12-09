@@ -1157,6 +1157,7 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
 #catalog .fashion-photo-slide{flex:0 0 100%;width:100%;height:auto;min-width:0;min-height:0;overflow:hidden;scroll-snap-align:start;scroll-snap-stop:always}
 #catalog .fashion-photo-slide :is(img,video){display:block;width:100%;height:auto!important;max-height:none;object-fit:contain;pointer-events:none;user-select:none;-webkit-user-select:none}
 #catalog .fashion-photo-count{top:12px;right:12px;bottom:auto;pointer-events:none}
+.checkout-eft-step{padding:18px 20px;overflow:auto;min-height:0}.checkout-eft-step h3{font-size:21px;margin:12px 0 7px}.checkout-eft-step>p{font-size:13px;color:var(--muted,#63736c);line-height:1.5}.checkout-payment-details{border:1px solid #dfe7e2;border-radius:13px;padding:15px;margin:18px 0;background:#f7faf8;font-size:13px}.checkout-payment-detail-row{display:flex;justify-content:space-between;gap:18px;align-items:start;padding:10px 0;border-bottom:1px solid #e2ebe5}.checkout-payment-detail-row span{color:#66756e}.checkout-payment-detail-row strong{text-align:right;overflow-wrap:anywhere}.checkout-payment-details p{line-height:1.55;font-size:12px;color:#53675c}.checkout-payment-details p:last-child{padding:12px;border-radius:9px;background:#e6f3ec}.checkout-eft-step[hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/service-bookings.css">
@@ -1212,6 +1213,13 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
         <button id="placeOrderButton" type="submit">Place order</button>
       </div>
     </form>
+    <section id="checkoutPaymentStep" class="checkout-step checkout-eft-step" hidden aria-labelledby="checkoutPaymentHeading">
+      <button type="button" id="checkoutPaymentBack" class="checkout-back">← Back to payment methods</button>
+      <h3 id="checkoutPaymentHeading">EFT Bank Transfer</h3>
+      <p>Pay StoreNest directly from your banking app using the banking information below.</p>
+      <div id="checkoutPaymentDetails" class="checkout-payment-details" role="status" aria-live="polite">Loading bank details…</div>
+      <div class="checkout-submit-row"><span>Total <strong id="checkoutPaymentTotal">R0.00</strong></span></div>
+    </section>
     <section id="checkoutSuccessView" class="checkout-success" hidden aria-live="polite">
       <span class="checkout-success-mark" aria-hidden="true">✓</span>
       <h3>Order request sent</h3>
@@ -1705,6 +1713,7 @@ function renderCheckoutSummary(){
  $("checkoutStoreLocation").textContent=activePublicBusiness?.location||"Collection details provided by the business.";
 }
 function showBasketReview(){
+ $("checkoutPaymentStep").hidden=true;
  $("cartReviewView").hidden=false;$("checkoutForm").hidden=true;$("checkoutSuccessView").hidden=true;
  $("cartTitle").textContent="Your basket";
  renderCart();
@@ -1713,7 +1722,7 @@ function openCheckout(){
  if(!cart.size&&!globalCheckoutRows?.length)return;
  renderCheckoutSummary();
  $("checkoutError").hidden=true;
- $("cartReviewView").hidden=true;$("checkoutSuccessView").hidden=true;$("checkoutForm").hidden=false;
+ $("cartReviewView").hidden=true;$("checkoutSuccessView").hidden=true;$("checkoutPaymentStep").hidden=true;$("checkoutForm").hidden=false;
  const globalCheckout=Boolean(globalCheckoutRows?.length);
  $("checkoutBack").hidden=globalCheckout;
  $("checkoutDone").dataset.returnToBasket=String(globalCheckout);
@@ -2178,6 +2187,55 @@ $("closeCart").addEventListener("click",closeCart);
 $("checkoutStart").addEventListener("click",openCheckout);
 $("checkoutBack").addEventListener("click",showBasketReview);
 $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.returnToBasket==="true"){location.href="/basket.html";return}closeCart()});
+async function openCheckoutPaymentStep(event) {
+ if(event.detail?.method!=="EFT")return;
+ event.preventDefault();
+ const details=$("checkoutPaymentDetails");
+ $("checkoutForm").hidden=true;
+ $("cartReviewView").hidden=true;
+ $("checkoutSuccessView").hidden=true;
+ $("checkoutPaymentStep").hidden=false;
+ $("cartTitle").textContent="EFT Bank Transfer";
+ $("checkoutPaymentTotal").textContent=$("checkoutSubmitTotal").textContent;
+ details.replaceChildren();
+ details.textContent="Loading verified StoreNest banking details…";
+ $("checkoutPaymentBack").focus({preventScroll:true});
+ try{
+  const {data,error}=await storefrontClient.rpc("get_storenest_eft_receiving_account");
+  if(error)throw error;
+  if($("checkoutPaymentStep").hidden)return;
+  if(!data||!data.bank_name||!data.account_number){
+   details.textContent="StoreNest EFT details are not activated. Please return to payment methods. No payment or order has been created.";
+   return;
+  }
+  details.replaceChildren();
+  const rows=[["Bank name",data.bank_name],["Account holder",data.account_holder],
+   ["Account number",data.account_number],["Account type",data.account_type],
+   ["Branch code",data.branch_code]];
+  for(const [label,value] of rows){
+   const row=document.createElement("div");row.className="checkout-payment-detail-row";
+   const name=document.createElement("span");name.textContent=label;
+   const result=document.createElement("strong");result.textContent=String(value||"");
+   row.append(name,result);details.append(row);
+  }
+  if(data.instructions){
+   const guidance=document.createElement("p");guidance.textContent=data.instructions;details.append(guidance);
+  }
+  const caution=document.createElement("p");
+  caution.textContent="This is a manual EFT paid directly into StoreNest's bank account. No order or unique payment reference has been created here. Arrange a reference with StoreNest before transferring so your payment can be identified. Payment is not automatically confirmed.";
+  details.append(caution);
+ }catch(_){
+  if(!$("checkoutPaymentStep").hidden)details.textContent="Could not load the StoreNest banking details. Return to payment methods and retry.";
+ }
+}
+function backToCheckoutPaymentMethods(){
+ $("checkoutPaymentStep").hidden=true;
+ $("checkoutForm").hidden=false;
+ $("cartTitle").textContent="Checkout";
+ $("checkoutForm").querySelector(".payment-eft-button")?.focus({preventScroll:true});
+}
+$("checkoutPaymentBack").addEventListener("click",backToCheckoutPaymentMethods);
+$("checkoutForm").addEventListener("storenest:payment-step",openCheckoutPaymentStep);
 $("checkoutForm").addEventListener("submit",submitCheckout);
 $("checkoutForm").addEventListener("storenest:paystack-checkout",event=>{
  event.preventDefault();void submitCheckout({preventDefault(){}}, "Paystack");
