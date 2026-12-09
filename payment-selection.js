@@ -26,10 +26,57 @@ class StoreNestPaymentSelection extends HTMLElement {
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
     this.addEventListener("change", () => this.refresh());
-    this.querySelector(".payment-online-continue").addEventListener("click", () => {
+    this.querySelector(".payment-online-continue").addEventListener("click", async () => {
       const notice = this.querySelector('[role="status"]');
-      notice.textContent = this.provider + " payments are not available yet. No payment or order has been created.";
+      if (this.provider !== "EFT") {
+        notice.textContent = "PayShap instructions are not available yet.";
+        notice.hidden = false;
+        return;
+      }
+      const button = this.querySelector(".payment-online-continue");
+      button.disabled = true;
       notice.hidden = false;
+      notice.textContent = "Loading official StoreNest EFT details…";
+      try {
+        const client = window.storefrontClient || window.StoreNestCustomerClient ||
+          (window.StoreNestCustomerAuth && await window.StoreNestCustomerAuth.getClient());
+        if (!client || typeof client.rpc !== "function") throw Error("Banking service unavailable.");
+        const response = await client.rpc("get_storenest_eft_receiving_account");
+        if (response.error) throw response.error;
+        const details = response.data;
+        if (!details || !details.bank_name || !details.account_number) {
+          notice.textContent = "StoreNest EFT instructions are not activated yet. Do not transfer money.";
+          return;
+        }
+        const entries = [
+          ["Bank", details.bank_name],
+          ["Account holder", details.account_holder],
+          ["Account number", details.account_number],
+          ["Account type", details.account_type],
+          ["Branch code", details.branch_code]
+        ];
+        notice.replaceChildren();
+        const heading = document.createElement("strong");
+        heading.textContent = "StoreNest EFT banking details";
+        notice.appendChild(heading);
+        entries.forEach(([label, value]) => {
+          const line = document.createElement("div");
+          line.textContent = label + ": " + String(value || "");
+          notice.appendChild(line);
+        });
+        if (details.instructions) {
+          const line = document.createElement("div");
+          line.textContent = "Instructions: " + details.instructions;
+          notice.appendChild(line);
+        }
+        const warning = document.createElement("p");
+        warning.textContent = "No order has been created and no unique payment reference has been assigned. Do not send payment yet. EFT order creation and bank receipt verification are still being connected.";
+        notice.appendChild(warning);
+      } catch (_) {
+        notice.textContent = "Unable to load verified StoreNest EFT instructions. Please try again later.";
+      } finally {
+        button.disabled = false;
+      }
     });
   }
   get provider() {
