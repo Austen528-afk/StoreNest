@@ -4,11 +4,13 @@ on:
     branches:
       - feat/facebook-oauth-authorization
       - fix/facebook-oauth-vercel-function-limit
+      - feat/facebook-oauth-connection-status
   pull_request:
     paths:
       - 'api/paystack.js'
       - 'vercel.json'
       - 'facebook-oauth.js'
+      - 'server/facebook/oauth-status.sql'
       - 'server/facebook/**'
       - 'tests/facebook-oauth.test.cjs'
       - '.github/workflows/facebook-oauth.yml'
