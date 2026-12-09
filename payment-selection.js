@@ -21,7 +21,7 @@ class StoreNestPaymentSelection extends HTMLElement {
       <legend>Choose Payment Method</legend>
       ${option("checkout_provider", "EFT", "EFT (Bank Transfer)", "Transfer from your bank using your order reference.", true)}
       ${option("checkout_provider", "PayShap", "PayShap", "Fast bank payment to StoreNest, subject to bank support.")}
-      <p class="payment-online-guidance">Your payment reference and verified StoreNest banking instructions will be provided when this payment method is activated. Never pay before the instructions are available.</p>
+      <p class="payment-online-guidance">Once StoreNest activates its account, use the displayed banking details to make a manual EFT from your banking app. Arrange a payment reference with StoreNest so the transfer can be identified.</p>
       <button type="button" class="payment-online-continue">Continue with EFT</button>
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
@@ -70,7 +70,7 @@ class StoreNestPaymentSelection extends HTMLElement {
           notice.appendChild(line);
         }
         const warning = document.createElement("p");
-        warning.textContent = "No order has been created and no unique payment reference has been assigned. Do not send payment yet. EFT order creation and bank receipt verification are still being connected.";
+        warning.textContent = "To pay by EFT, open your banking app and transfer the amount to the StoreNest account shown above. The funds go to that bank account, not to HQ. EFT payments are not processed inside StoreNest. This screen does not create or confirm an order, supply an order reference, or verify payment. Arrange an identifiable payment reference with StoreNest before transferring so your payment can be matched to your order.";
         notice.appendChild(warning);
       } catch (_) {
         notice.textContent = "Unable to load verified StoreNest EFT instructions. Please try again later.";
