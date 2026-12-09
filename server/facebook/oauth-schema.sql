@@ -59,6 +59,24 @@ begin
  where c.singleton=true;
 end $$;
 
+create or replace function public.facebook_oauth_validate(p_state_hash text)
+returns boolean
+language plpgsql security definer set search_path=''
+as $
+begin
+ if auth.role() <> 'service_role' then
+   raise exception using errcode='42501',message='Service access required';
+ end if;
+ return exists(
+   select 1 from private.facebook_oauth_attempts a
+   join public.businesses b on b.id=a.business_id and b.owner_id=a.user_id
+   where a.state_hash=p_state_hash
+     and a.consumed_at is null and a.expires_at>now()
+ );
+end $;
+revoke all on function public.facebook_oauth_validate(text) from public,anon,authenticated;
+grant execute on function public.facebook_oauth_validate(text) to service_role;
+
 create or replace function public.facebook_oauth_finish(
  p_state_hash text, p_fb_user_id text, p_access_token text
 ) returns boolean
