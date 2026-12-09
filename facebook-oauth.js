@@ -8,9 +8,12 @@
   let client = window.StoreNestBusinessClient || null;
   let ready = false;
   let pending = false;
+  let connected = false;
+  let statusEpoch = 0;
   const say = (text) => { message.textContent = text; };
   function updateButton() {
-    button.disabled = !ready || pending || !client || !businessSelector.value;
+    button.disabled = !ready || pending || !client || !businessSelector.value || connected;
+    button.textContent = connected ? "Facebook Authorized" : "Connect Facebook";
   }
   async function checkAvailability() {
     ready = false;
@@ -27,11 +30,42 @@
     }
     updateButton();
   }
+  async function loadBusinessStatus() {
+    const epoch = ++statusEpoch;
+    connected = false;
+    updateButton();
+    if (!client || !businessSelector.value) return;
+    try {
+      const {data,error} = await client.rpc("facebook_oauth_connection_status", {
+        p_business_id:businessSelector.value
+      });
+      if (epoch !== statusEpoch) return;
+      if (error) {
+        say(ready ? "Facebook connection status is unavailable. Please refresh before connecting." :
+          "Facebook authorization is not enabled yet.");
+        return;
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      connected = row?.is_authorized === true;
+      if (connected) {
+        say("Facebook account authorized. Page selection and posting are not active yet.");
+        if (previewLabel) previewLabel.textContent = "AUTHORIZED";
+      } else if (ready) {
+        say("Ready to authorize Facebook. Page selection will follow.");
+        if (previewLabel) previewLabel.textContent = "READY";
+      }
+    } catch {
+      if (epoch === statusEpoch) say("Facebook connection status could not be checked.");
+    } finally {
+      if (epoch === statusEpoch) updateButton();
+    }
+  }
   window.addEventListener("storenest:business-client-ready", (event) => {
     client = event.detail?.client || window.StoreNestBusinessClient || null;
     updateButton();
+    loadBusinessStatus();
   });
-  businessSelector.addEventListener("change", updateButton);
+  businessSelector.addEventListener("change", loadBusinessStatus);
   button.addEventListener("click", async () => {
     if (!ready || pending || !client || !businessSelector.value) return;
     pending = true;
@@ -58,5 +92,5 @@
     }
   });
   updateButton();
-  checkAvailability();
+  checkAvailability().then(loadBusinessStatus);
 })();
