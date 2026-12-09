@@ -983,7 +983,7 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
 </form></article></section>
       <section class="dashboard-section" data-section-view="settings" hidden><div class="section-heading"><div><h3>Business Settings</h3><p>Manage your business profile and storefront details.</p></div></div><article class="panel settings-panel"><div class="settings-top"><div class="store-logo-preview" id="settingsLogoPreview">SN</div><div><strong>Business profile</strong><p>Your details appear on your public storefront.</p></div></div><form id="businessForm" class="business-form"><div class="form-grid"><div class="field"><label for="businessName">Business name <em>*</em></label><input id="businessName" maxlength="120" placeholder="e.g. Molo & Co." required></div><div class="field"><label for="businessCategory">Business category <em>*</em></label><select id="businessCategory" required><option value="">Choose a category</option></select><small class="category-help">Choose the main category customers will find you under. You can create other offering sections within your storefront.</small></div><div class="field full-field"><label for="businessDescription">Business description</label><textarea id="businessDescription" maxlength="500" rows="3" placeholder="Tell customers what makes your business special"></textarea></div><div class="field"><label for="businessCountry">Country</label><select id="businessCountry" required><option value="South Africa">South Africa</option></select></div><div class="field"><label for="businessProvince">Province</label><select id="businessProvince"><option value="">Select province</option></select></div><div class="field"><label for="businessLocation">Exact Location</label><input id="businessLocation" placeholder="Village, township, town or area"></div><div class="field"><label for="businessPhone">Contact number</label><input id="businessPhone" type="tel" placeholder="e.g. 060 000 0000"></div><div class="field"><label for="businessEmail">Contact email</label><input id="businessEmail" type="email" placeholder="business@example.com"></div><div class="field"><label for="businessWebsite">Website or social link</label><input id="businessWebsite" type="url" placeholder="https://"></div><div class="field"><label for="businessHours">Operating hours</label><input id="businessHours" placeholder="e.g. Mon–Sat, 08:00–17:00"></div><fieldset class="field full-field shop-hours-fields"><legend>Working hours</legend><div class="shop-times"><label>Opening time <input type="time" id="shopOpening"></label><label>Closing time <input type="time" id="shopClosing"></label><label>Business time zone <input id="shopTimeZone" list="shopZones" value="Africa/Johannesburg"><datalist id="shopZones"></datalist></label></div><div class="shop-days" id="shopDays" aria-label="Open days"></div></fieldset><div class="field full-field"><label for="businessLogo">Business logo</label><div class="upload-box"><input id="businessLogo" type="file" accept="image/*"><span>＋</span><div><strong>Upload your logo</strong><small>Choose a photo up to 20 MB · resized automatically (GIF max 2 MB)</small></div></div><div class="upload-note" id="logoUploadNote">Select a logo and save changes to upload.</div></div></div><div class="form-actions"><span id="profileSavedNote">Changes save to your private business profile.</span><button class="primary-button" type="submit">Save changes <span>→</span></button></div><div class="message" id="businessFormMessage" role="status" aria-live="polite" hidden></div></form></article></section>
       <section class="dashboard-section" data-section-view="social-media-platforms" id="socialMediaPlatformsDashboard" hidden>
-        <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Preview the Facebook connection steps. No Facebook account is linked from this page.</p></div></div>
+        <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Enter the Meta app credentials to set up the real Facebook integration.</p></div></div>
 
         <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
           <div class="social-card-heading">
@@ -1004,85 +1004,13 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
           </div>
         </article>
 
-        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookAuthorizationHeading">
+        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookNextStepHeading">
           <div class="social-card-heading">
-            <div><h4 id="facebookAuthorizationHeading">Facebook Login &amp; Authorization</h4><p>When available, StoreNest will send you to Facebook’s official authorization page.</p></div>
-            <span class="social-preview-label">PREVIEW ONLY</span>
+            <div><h4 id="facebookNextStepHeading">Facebook Connection</h4><p>Next step after entering your Meta App ID and App Secret.</p></div>
+            <span class="social-preview-label">NOT CONNECTED</span>
           </div>
-          <p class="social-flow-copy">Review the Facebook permissions, then approve StoreNest to access the Page you choose. You will sign in directly on Facebook. StoreNest will never ask for or collect your Facebook password.</p>
-          <button type="button" class="button button-primary social-action-button" disabled>Connect Facebook</button>
-          <p class="social-disabled-note">Facebook authorization is not active yet.</p>
+          <p class="social-flow-copy">An authorized StoreNest administrator must save the platform's Meta credentials above first. Facebook Login, Page selection and automatic publishing are not active yet. No Facebook Page is currently connected through this setup.</p>
         </article>
-
-        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookPageSelectionHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookPageSelectionHeading">Select a Facebook Page</h4><p>Choose the Page StoreNest should connect to this business.</p></div>
-            <span class="social-preview-label">DEMO DATA</span>
-          </div>
-          <div class="social-demo-notice">Example Pages only. Choose one to preview the selection; no Facebook Pages were loaded.</div>
-          <fieldset class="social-page-options">
-            <legend class="social-visually-hidden">Facebook Page selection preview</legend>
-            <label class="social-page-option">
-              <input type="radio" name="facebookPagePreview" value="demo-storenest" checked>
-              <span class="social-page-avatar" aria-hidden="true">SN</span>
-              <span class="social-page-name"><strong>StoreNest Demo Page</strong><small>Example Page · not connected</small></span>
-              <span class="social-page-tag">DEMO</span>
-            </label>
-            <label class="social-page-option">
-              <input type="radio" name="facebookPagePreview" value="demo-sample-business">
-              <span class="social-page-avatar social-page-avatar-alt" aria-hidden="true">SB</span>
-              <span class="social-page-name"><strong>Sample Business Page</strong><small>Example Page · not connected</small></span>
-              <span class="social-page-tag">DEMO</span>
-            </label>
-          </fieldset>
-          <button type="button" class="button button-primary social-action-button" disabled>Continue</button>
-        </article>
-
-        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookConnectedAccountHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookConnectedAccountHeading">Connected Account</h4><p>This sample shows how a linked Page will appear.</p></div>
-            <span class="social-preview-label">DEMO STATE</span>
-          </div>
-          <div class="social-demo-notice">Illustration only. There is no connected Facebook account.</div>
-          <div class="social-connected-account">
-            <span class="social-page-avatar" aria-hidden="true">SN</span>
-            <span class="social-connected-details"><strong>StoreNest Demo Page</strong><small>Facebook account: Demo Business Owner</small></span>
-            <span class="social-connection-badge connected">Connected · Demo</span>
-          </div>
-          <div class="social-account-actions">
-            <button type="button" class="button button-secondary" disabled>Disconnect</button>
-            <button type="button" class="button button-secondary" disabled>Reconnect</button>
-          </div>
-        </article>
-
-        <section class="social-states-preview" aria-labelledby="facebookConnectionStatesHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookConnectionStatesHeading">Connection States</h4><p>Visual examples of the statuses StoreNest will display.</p></div>
-            <span class="social-preview-label">UI PREVIEW</span>
-          </div>
-          <div class="social-state-grid">
-            <article class="social-state-card">
-              <span class="social-connection-badge not-connected">Not Connected</span>
-              <p>No Facebook Page is linked.</p>
-              <small>Current state</small>
-            </article>
-            <article class="social-state-card">
-              <span class="social-connection-badge connecting">Connecting</span>
-              <p>Waiting for Facebook authorization to finish.</p>
-              <small>Preview state</small>
-            </article>
-            <article class="social-state-card">
-              <span class="social-connection-badge connected">Connected</span>
-              <p>The selected Facebook Page is linked.</p>
-              <small>Preview state</small>
-            </article>
-            <article class="social-state-card">
-              <span class="social-connection-badge failed">Connection Failed</span>
-              <p>Facebook did not complete the connection.</p>
-              <small>Preview state</small>
-            </article>
-          </div>
-        </section>
       </section>
       <section class="dashboard-section" data-section-view="orders" hidden>
   <div class="section-heading owner-orders-heading"><div><h3 id="ownerOrdersHeading">Orders</h3><p id="ownerOrdersDescription">Review customer orders, item choices and payment method.</p></div><div class="owner-orders-controls"><button type="button" id="ownerOrdersHistory" class="outline-button owner-orders-history" aria-pressed="false">▤ History</button><button type="button" id="ownerOrdersRefresh" class="outline-button owner-orders-refresh">↻ Refresh</button></div></div>
