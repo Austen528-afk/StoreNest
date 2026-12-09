@@ -7,13 +7,13 @@ alter table private.facebook_user_authorizations
 
 -- Reauthorizing a Facebook account invalidates a previously selected Page until reverified.
 create or replace function public.facebook_page_clear_on_reauth()
-returns trigger language plpgsql set search_path='' as $
+returns trigger language plpgsql set search_path='' as $$
 begin
   new.selected_page_id := null;
   new.selected_page_name := null;
   new.page_selected_at := null;
   return new;
-end $;
+end $$;
 drop trigger if exists facebook_page_clear_on_reauth on private.facebook_user_authorizations;
 create trigger facebook_page_clear_on_reauth
 before update of token_secret_id, facebook_user_id, authorized_at
