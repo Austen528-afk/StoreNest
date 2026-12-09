@@ -42,6 +42,14 @@
     {
       "source": "/api/storefront-config",
       "destination": "/api/paystack?operation=storefront-config"
+    },
+    {
+      "source": "/api/facebook/oauth/start",
+      "destination": "/api/facebook?operation=start"
+    },
+    {
+      "source": "/api/facebook/oauth/callback",
+      "destination": "/api/facebook?operation=callback"
     }
   ]
 }
