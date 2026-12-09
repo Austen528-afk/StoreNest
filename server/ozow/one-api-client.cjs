@@ -72,12 +72,14 @@ function createOzowClient({ environment = "production", clientId, clientSecret, 
         expireAt
       }
     });
-    if (!data || typeof data.id !== "string" || typeof data.redirectUrl !== "string") {
+    // One API wraps payment details under 'payment', unlike older Ozow APIs.
+    const payment = data?.payment;
+    if (!payment || typeof payment.id !== "string" || typeof payment.redirectUrl !== "string") {
       throw new Error("Ozow payment response is incomplete");
     }
-    const destination = new URL(data.redirectUrl);
+    const destination = new URL(payment.redirectUrl);
     if (destination.protocol !== "https:") throw new Error("Ozow returned a non-HTTPS checkout URL");
-    return { paymentId: data.id, redirectUrl: data.redirectUrl, status: data.status || "Created" };
+    return { paymentId: payment.id, redirectUrl: payment.redirectUrl, status: payment.status || "Created" };
   }
   return Object.freeze({ createPayment });
 }
