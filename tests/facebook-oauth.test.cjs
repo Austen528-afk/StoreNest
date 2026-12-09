@@ -1,8 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const start = require("../api/facebook/oauth/start.js");
-const callback = require("../api/facebook/oauth/callback.js");
+const start = require("../server/facebook/oauth-start.cjs");
+const callback = require("../server/facebook/oauth-callback.cjs");
 
 function response() {
   return {
