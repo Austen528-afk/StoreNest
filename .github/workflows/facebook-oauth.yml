@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feat/facebook-oauth-authorization
+      - fix/facebook-oauth-vercel-function-limit
   pull_request:
     paths:
       - 'api/facebook/**'
@@ -22,8 +23,9 @@ jobs:
           node-version: '22'
       - name: Syntax check
         run: |
-          node --check api/facebook/oauth/start.js
-          node --check api/facebook/oauth/callback.js
+          node --check api/facebook.js
+          node --check server/facebook/oauth-start.cjs
+          node --check server/facebook/oauth-callback.cjs
           node --check facebook-oauth.js
           node --check tests/facebook-oauth.test.cjs
       - name: OAuth unit tests
