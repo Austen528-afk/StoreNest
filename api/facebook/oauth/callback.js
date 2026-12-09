@@ -34,6 +34,8 @@ module.exports = async function facebookCallback(req,res) {
   }
   const key = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
   try {
+    const valid = await rpc("facebook_oauth_validate", {p_state_hash:digest(state)},key);
+    if (valid !== true) return respond(res,400,"Facebook authorization expired or was already used.");
     // Credential retrieval is restricted to server-side service-role callers.
     const credentialRows = await rpc("facebook_oauth_credentials",{},key);
     const config = Array.isArray(credentialRows) ? credentialRows[0] : credentialRows;
