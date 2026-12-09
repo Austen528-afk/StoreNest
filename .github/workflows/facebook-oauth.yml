@@ -5,6 +5,7 @@ on:
       - feat/facebook-oauth-authorization
       - fix/facebook-oauth-vercel-function-limit
       - feat/facebook-oauth-connection-status
+      - test/facebook-independent-business-connections
   pull_request:
     paths:
       - 'api/paystack.js'
