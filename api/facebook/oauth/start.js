@@ -11,9 +11,9 @@ function reply(res,code,body){
  return res.status(code).json(body);
 }
 module.exports = async function facebookStart(req,res) {
- if (req.method==="GET") return reply(res,200,{available:Boolean(process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY)});
+ if (req.method==="GET") return reply(res,200,{available:Boolean(process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY && /^[0-9]{5,30}$/.test(process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID||""))});
  if (req.method!=="POST") return reply(res,405,{error:"method_not_allowed"});
- if(!process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY)
+ if(!process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY || !/^[0-9]{5,30}$/.test(process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID||""))
    return reply(res,503,{error:"facebook_server_not_ready"});
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"]||""))
    return reply(res,415,{error:"json_required"});
@@ -41,7 +41,7 @@ module.exports = async function facebookStart(req,res) {
    url.searchParams.set("redirect_uri",REDIRECT);
    url.searchParams.set("response_type","code");
    url.searchParams.set("state",state);
-   url.searchParams.set("scope","pages_show_list,pages_manage_posts");
+   url.searchParams.set("config_id", process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID);
    return reply(res,200,{authorization_url:url.toString()});
  }catch(_error){return reply(res,502,{error:"facebook_authorization_unavailable"})}
 };
