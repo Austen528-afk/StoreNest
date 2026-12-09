@@ -62,7 +62,7 @@ end $$;
 create or replace function public.facebook_oauth_validate(p_state_hash text)
 returns boolean
 language plpgsql security definer set search_path=''
-as $
+as $$
 begin
  if auth.role() <> 'service_role' then
    raise exception using errcode='42501',message='Service access required';
@@ -73,7 +73,7 @@ begin
    where a.state_hash=p_state_hash
      and a.consumed_at is null and a.expires_at>now()
  );
-end $;
+end $$;
 revoke all on function public.facebook_oauth_validate(text) from public,anon,authenticated;
 grant execute on function public.facebook_oauth_validate(text) to service_role;
 
