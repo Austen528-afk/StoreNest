@@ -1,0 +1,30 @@
+name: Facebook OAuth validation
+on:
+  push:
+    branches:
+      - feat/facebook-oauth-authorization
+  pull_request:
+    paths:
+      - 'api/facebook/**'
+      - 'facebook-oauth.js'
+      - 'server/facebook/**'
+      - 'tests/facebook-oauth.test.cjs'
+      - '.github/workflows/facebook-oauth.yml'
+jobs:
+  oauth-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check api/facebook/oauth/start.js
+          node --check api/facebook/oauth/callback.js
+          node --check facebook-oauth.js
+          node --check tests/facebook-oauth.test.cjs
+      - name: OAuth unit tests
+        run: node --test tests/facebook-oauth.test.cjs

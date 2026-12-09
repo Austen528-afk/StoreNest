@@ -1010,8 +1010,8 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
             <span class="social-preview-label">PREVIEW ONLY</span>
           </div>
           <p class="social-flow-copy">Review the Facebook permissions, then approve StoreNest to access the Page you choose. You will sign in directly on Facebook. StoreNest will never ask for or collect your Facebook password.</p>
-          <button type="button" class="button button-primary social-action-button" disabled>Connect Facebook</button>
-          <p class="social-disabled-note">Facebook authorization is not active yet.</p>
+          <button id="facebookConnectButton" type="button" class="button button-primary social-action-button" disabled>Connect Facebook</button>
+          <p id="facebookOAuthMessage" class="social-disabled-note" role="status">Checking Facebook connection availability…</p>
         </article>
 
         <article class="panel settings-panel social-flow-card" aria-labelledby="facebookPageSelectionHeading">
@@ -3477,5 +3477,6 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/overview-dashboard.js?v=2"></script>
 <script src="/chat-launcher.js" defer></script>
 <script src="/facebook-api-config.js"></script>
+<script src="/facebook-oauth.js"></script>
 </body>
 </html>
