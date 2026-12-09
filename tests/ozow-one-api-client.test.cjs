@@ -77,3 +77,14 @@ test("rejects HTTPS checkout URL outside Ozow domain", async () => {
   });
   await assert.rejects(api.createPayment(valid), /untrusted/);
 });
+
+test("rejects non-Ozow HTTPS checkout URL", async () => {
+  let count = 0;
+  const api = createOzowClient({
+    clientId: "id", clientSecret: "secret", siteCode: "SITE-001",
+    fetchImpl: async () => ({ ok: true, json: async () => ++count === 1
+      ? { access_token: "token" }
+      : { id: "uuid", redirectUrl: "https://phishing.example/checkout" } })
+  });
+  await assert.rejects(api.createPayment(valid), /untrusted/);
+});
