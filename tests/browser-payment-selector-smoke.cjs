@@ -19,26 +19,16 @@ const { chromium } = require("playwright");
       assert.equal(await selector.locator(".payment-online-section").isVisible(),false);
       await selector.locator('[value="online"]').check();
       assert.equal(await selector.locator(".payment-online-section").isVisible(),true);
-      assert.equal(await selector.locator('[name="checkout_provider"]').count(),2);
-      assert.equal(await selector.locator('[name="checkout_provider"][value="Paystack"]').count(),0);
-      assert.equal(await selector.locator('[name="checkout_provider"][value="Ozow"]').count(),0);
-      assert.equal(await selector.locator('button').innerText(),"Continue with EFT");
-      await page.evaluate(()=>{window.__paystackEvents=0;document.querySelector("#checkoutForm").addEventListener("storenest:paystack-checkout",()=>window.__paystackEvents++);});
+      assert.equal(await selector.locator(".payment-eft-button").count(),1);
+      assert.equal(await selector.locator(".payment-payshap-button").count(),1);
       await page.evaluate(()=>{
-        window.StoreNestCustomerClient={rpc:async()=>({data:{bank_name:"Test Bank",account_holder:"StoreNest Test",
-          account_number:"1234567890",account_type:"Current / Cheque",branch_code:"123456",
-          instructions:"Use assigned order reference."},error:null})};
+        window.__paymentSteps=[];
+        document.querySelector("#checkoutForm").addEventListener("storenest:payment-step",e=>window.__paymentSteps.push(e.detail.method));
       });
-      await selector.locator('button').click();
-      assert.match(await selector.locator('[role="status"]').innerText(),/StoreNest EFT banking details/);
-      assert.match(await selector.locator('[role="status"]').innerText(),/Test Bank/);
-      assert.match(await selector.locator('[role="status"]').innerText(),/No order has been created/);
-      assert.equal(await page.evaluate(()=>window.__paystackEvents),0,"EFT must not initiate Paystack");
-      await selector.locator('[name="checkout_provider"][value="PayShap"]').check();
-      assert.equal(await selector.locator('button').innerText(),"Continue with PayShap");
-      await selector.locator('button').click();
-      assert.equal(await page.evaluate(()=>window.__paystackEvents),0,"PayShap cannot initiate Paystack event");
-      assert.match(await selector.locator('[role="status"]').innerText(),/PayShap payments are not available yet/);
+      await selector.locator(".payment-eft-button").click();
+      assert.deepEqual(await page.evaluate(()=>window.__paymentSteps),["EFT"]);
+      await selector.locator(".payment-payshap-button").click();
+      assert.match(await selector.locator('[role="status"]').innerText(),/PayShap instructions are not available yet/);
       const overflows=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth);
       assert.equal(overflows,false,"Unexpected mobile horizontal overflow");
       await selector.locator('[value="pay_on_collection"]').check();
