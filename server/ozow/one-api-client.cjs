@@ -15,14 +15,14 @@ function createOzowClient({ environment = "production", clientId, clientSecret, 
   if (typeof fetchImpl !== "function") throw new Error("A fetch implementation is required");
   const base = API_BASE[environment];
 
-  async function request(path, { body, token, idempotencyKey } = {}) {
-    const headers = { "Content-Type": "application/json" };
+  async function request(path, { body, token, idempotencyKey, formEncoded = false } = {}) {
+    const headers = { "Content-Type": formEncoded ? "application/x-www-form-urlencoded" : "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
     if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
     const response = await fetchImpl(base + path, {
       method: "POST",
       headers,
-      body: JSON.stringify(body),
+      body: formEncoded ? new URLSearchParams(body).toString() : JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(15000)
     });
@@ -33,6 +33,7 @@ function createOzowClient({ environment = "production", clientId, clientSecret, 
 
   async function getToken() {
     const result = await request("/token", {
+      formEncoded: true,
       body: {
         client_id: clientId,
         client_secret: clientSecret,
