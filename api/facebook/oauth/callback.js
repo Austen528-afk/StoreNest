@@ -1,0 +1,65 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const SUPABASE_URL = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
+const PUBLISHABLE_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
+const REDIRECT = "https://storenest-eight.vercel.app/api/facebook/oauth/callback";
+
+function respond(res, code, message) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+  return res.status(code).send('<!doctype html><title>StoreNest Facebook</title><p>' + message + '</p><p><a href="/business-owner.html">Return to StoreNest</a></p>');
+}
+function digest(state) { return crypto.createHash("sha256").update(state).digest("hex"); }
+async function rpc(name, values, key) {
+  const r = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
+    method: "POST", redirect:"error",
+    headers: {"apikey":key, "Authorization":"Bearer "+key, "Content-Type":"application/json"},
+    body:JSON.stringify(values),signal:AbortSignal.timeout(10000)
+  });
+  if (!r.ok) throw new Error("Database request failed ("+r.status+")");
+  return r.json();
+}
+module.exports = async function facebookCallback(req,res) {
+  if(req.method!=="GET") return respond(res,405,"Method not allowed.");
+  if(!process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY) {
+    return respond(res,503,"Facebook authorization is not enabled yet.");
+  }
+  const state = req.query?.state;
+  const code = req.query?.code;
+  if(typeof state!=="string" || !/^[a-f0-9]{64}$/.test(state) ||
+     typeof code!=="string" || code.length>2048 || !code) {
+    return respond(res,400,"Facebook authorization was cancelled or invalid.");
+  }
+  const key = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    // Credential retrieval is restricted to server-side service-role callers.
+    const credentialRows = await rpc("facebook_oauth_credentials",{},key);
+    const config = Array.isArray(credentialRows) ? credentialRows[0] : credentialRows;
+    if (!config?.meta_app_id || !config?.meta_app_secret || config.oauth_redirect_url !== REDIRECT) {
+      throw new Error("Meta configuration unavailable");
+    }
+    const tokenURL = new URL("https://graph.facebook.com/v23.0/oauth/access_token");
+    tokenURL.searchParams.set("client_id",config.meta_app_id);
+    tokenURL.searchParams.set("client_secret",config.meta_app_secret);
+    tokenURL.searchParams.set("redirect_uri",REDIRECT);
+    tokenURL.searchParams.set("code",code);
+    const tokenResponse = await fetch(tokenURL,{redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!tokenResponse.ok) return respond(res,400,"Facebook could not authorize this request.");
+    const token = await tokenResponse.json();
+    if(typeof token.access_token!=="string") return respond(res,400,"Facebook returned no authorization.");
+    const me = await fetch("https://graph.facebook.com/v23.0/me?fields=id",{
+      headers:{Authorization:"Bearer "+token.access_token},redirect:"error",signal:AbortSignal.timeout(10000)
+    });
+    if(!me.ok) return respond(res,400,"Facebook could not verify the account.");
+    const account = await me.json();
+    await rpc("facebook_oauth_finish",{
+      p_state_hash:digest(state),p_fb_user_id:String(account.id),p_access_token:token.access_token
+    },key);
+    return respond(res,200,"Facebook account authorized for StoreNest. Page selection will be activated separately.");
+  } catch(error) {
+    console.warn("Facebook OAuth callback rejected", {stage:"callback",reason:error.message?.startsWith("Database request failed")?"database":"provider"});
+    return respond(res,400,"Facebook authorization could not be completed. Please retry from StoreNest.");
+  }
+};
