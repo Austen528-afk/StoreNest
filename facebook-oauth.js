@@ -3,6 +3,7 @@
   const button = document.getElementById("facebookConnectButton");
   const message = document.getElementById("facebookOAuthMessage");
   const businessSelector = document.getElementById("businessSelect");
+  const previewLabel = document.querySelector('[aria-labelledby="facebookAuthorizationHeading"] .social-preview-label');
   if (!button || !message || !businessSelector) return;
   let client = window.StoreNestBusinessClient || null;
   let ready = false;
@@ -18,6 +19,7 @@
       const result = await fetch("/api/facebook/oauth/start", {cache:"no-store"});
       const status = await result.json();
       ready = result.ok && status.available === true;
+      if (previewLabel) previewLabel.textContent = ready ? "READY" : "PREVIEW ONLY";
       say(ready ? "Ready to authorize Facebook. Page selection will follow." :
         "Facebook authorization is not enabled yet. Meta Login configuration and secure server access are required.");
     } catch {
