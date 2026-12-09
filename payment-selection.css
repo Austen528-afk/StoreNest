@@ -15,3 +15,6 @@ storenest-payment-selection{display:block;min-width:0}
 html[data-theme="dark"]  .payment-online-section{border-color:#34483d;background:#22352c}
 html[data-theme="dark"]  .payment-online-notice{color:#c5d4cb}
 @media(max-width:550px){ .payment-online-section{margin-left:0;padding:10px}}
+
+.payment-online-guidance{margin:3px 0 0;padding:10px 11px;border-radius:9px;background:#eaf5ef;color:#365d4f;font-size:11px;line-height:1.55}
+html[data-theme="dark"] .payment-online-guidance{background:#264237;color:#d3e9dc}
