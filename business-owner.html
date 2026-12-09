@@ -1020,8 +1020,8 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
             <span class="social-preview-label">DEMO DATA</span>
           </div>
           <div class="social-demo-notice">Example Pages only. Choose one to preview the selection; no Facebook Pages were loaded.</div>
-          <fieldset class="social-page-options">
-            <legend class="social-visually-hidden">Facebook Page selection preview</legend>
+          <fieldset class="social-page-options" id="facebookPageOptions">
+            <legend class="social-visually-hidden">Facebook Page selection</legend>
             <label class="social-page-option">
               <input type="radio" name="facebookPagePreview" value="demo-storenest" checked>
               <span class="social-page-avatar" aria-hidden="true">SN</span>
@@ -1035,7 +1035,8 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
               <span class="social-page-tag">DEMO</span>
             </label>
           </fieldset>
-          <button type="button" class="button button-primary social-action-button" disabled>Continue</button>
+          <button id="facebookPageContinue" type="button" class="button button-primary social-action-button" disabled>Continue</button>
+          <p id="facebookPageMessage" class="social-disabled-note" role="status">Authorize Facebook to load your Pages.</p>
         </article>
 
         <article class="panel settings-panel social-flow-card" aria-labelledby="facebookConnectedAccountHeading">
@@ -3479,5 +3480,6 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/chat-launcher.js" defer></script>
 <script src="/facebook-api-config.js"></script>
 <script src="/facebook-oauth.js"></script>
+<script src="/facebook-pages.js"></script>
 </body>
 </html>
