@@ -27,7 +27,7 @@ module.exports = async function facebookCallback(req,res) {
     return respond(res,503,"Facebook authorization is not enabled yet.");
   }
   const state = req.query?.state;
-  const cookieMatch = /(?:^|;\\s*)storenest_fb_oauth=([a-f0-9]{64})(?:;|$)/.exec(req.headers?.cookie || "");
+  const cookieMatch = /(?:^|;\s*)storenest_fb_oauth=([a-f0-9]{64})(?:;|$)/.exec(req.headers?.cookie || "");
   res.setHeader("Set-Cookie","storenest_fb_oauth=; Path=/api/facebook/oauth; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
   const code = req.query?.code;
   if(typeof state!=="string" || !/^[a-f0-9]{64}$/.test(state) || !cookieMatch || cookieMatch[1]!==state ||
