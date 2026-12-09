@@ -44,12 +44,16 @@ module.exports = async function facebookCallback(req,res) {
     if (!config?.meta_app_id || !config?.meta_app_secret || config.oauth_redirect_url !== REDIRECT) {
       throw new Error("Meta configuration unavailable");
     }
-    const tokenURL = new URL("https://graph.facebook.com/v23.0/oauth/access_token");
-    tokenURL.searchParams.set("client_id",config.meta_app_id);
-    tokenURL.searchParams.set("client_secret",config.meta_app_secret);
-    tokenURL.searchParams.set("redirect_uri",REDIRECT);
-    tokenURL.searchParams.set("code",code);
-    const tokenResponse = await fetch(tokenURL,{redirect:"error",signal:AbortSignal.timeout(10000)});
+    const tokenResponse = await fetch("https://graph.facebook.com/v23.0/oauth/access_token",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({
+        client_id:config.meta_app_id,
+        client_secret:config.meta_app_secret,
+        redirect_uri:REDIRECT,
+        code
+      }).toString()
+    });
     if(!tokenResponse.ok) return respond(res,400,"Facebook could not authorize this request.");
     const token = await tokenResponse.json();
     if(typeof token.access_token!=="string") return respond(res,400,"Facebook returned no authorization.");
