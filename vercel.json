@@ -45,11 +45,11 @@
     },
     {
       "source": "/api/facebook/oauth/start",
-      "destination": "/api/facebook?operation=start"
+      "destination": "/api/paystack?operation=facebook-start"
     },
     {
       "source": "/api/facebook/oauth/callback",
-      "destination": "/api/facebook?operation=callback"
+      "destination": "/api/paystack?operation=facebook-callback"
     }
   ]
 }
