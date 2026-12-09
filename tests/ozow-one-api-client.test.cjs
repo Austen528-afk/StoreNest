@@ -17,7 +17,7 @@ test("token and payment requests match One API and stay server-side", async () =
     calls.push({ url, ...options });
     return { ok: true, json: async () => calls.length === 1
       ? { access_token: "private-token" }
-      : { payment: { id: "payment-uuid", redirectUrl: "https://checkout.ozow.com/continue", status: "Created" } }
+      : { id: "payment-uuid", redirectUrl: "https://pay.ozow.com/continue", status: "Created" }
     };
   };
   const api = createOzowClient({
@@ -62,7 +62,18 @@ test("rejects untrusted checkout URLs", async () => {
     clientId: "id", clientSecret: "secret", siteCode: "SITE-001",
     fetchImpl: async () => ({ ok: true, json: async () => ++count === 1
       ? { access_token: "token" }
-      : { payment: { id: "uuid", redirectUrl: "http://invalid.example" } } })
+      : { id: "uuid", redirectUrl: "http://invalid.example" } })
   });
-  await assert.rejects(api.createPayment(valid), /non-HTTPS/);
+  await assert.rejects(api.createPayment(valid), /untrusted/);
+});
+
+test("rejects HTTPS checkout URL outside Ozow domain", async () => {
+  let count = 0;
+  const api = createOzowClient({
+    clientId: "id", clientSecret: "secret", siteCode: "SITE-001",
+    fetchImpl: async () => ({ ok: true, json: async () => ++count === 1
+      ? { access_token: "token" }
+      : { id: "uuid", redirectUrl: "https://phishing.example/checkout" } })
+  });
+  await assert.rejects(api.createPayment(valid), /untrusted/);
 });
