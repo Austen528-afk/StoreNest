@@ -73,6 +73,7 @@
     loadBusinessStatus();
   });
   businessSelector.addEventListener("change", loadBusinessStatus);
+  window.addEventListener("storenest:business-selection-ready", loadBusinessStatus);
   button.addEventListener("click", async () => {
     if (!ready || !statusVerified || connected || pending || !client || !businessSelector.value) return;
     pending = true;
