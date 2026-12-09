@@ -22,7 +22,7 @@ class StoreNestPaymentSelection extends HTMLElement {
       <button type="button" class="payment-method-button payment-eft-button"><span><strong>EFT (Bank Transfer)</strong><small>View StoreNest banking details</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="payment-method-button payment-payshap-button"><span><strong>PayShap</strong><small>Fast bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
 
-      <button type="button" class="payment-method-button payment-ozow-button"><span><strong>Ozow</strong><small>Secure online bank payment (coming soon)</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="payment-method-button payment-ozow-button"><span><strong>Ozow</strong><small>${booking ? "Secure online bank payment (coming soon)" : "Simulate a bank payment"}</small></span><span aria-hidden="true">›</span></button>
 
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
@@ -37,7 +37,12 @@ class StoreNestPaymentSelection extends HTMLElement {
       }
     });
     this.querySelector(".payment-payshap-button").addEventListener("click", () => this.showUnavailable("PayShap"));
-    this.querySelector(".payment-ozow-button").addEventListener("click", () => this.showUnavailable("Ozow"));
+    this.querySelector(".payment-ozow-button").addEventListener("click", () => {
+      if (booking) return this.showUnavailable("Ozow");
+      this.dispatchEvent(new CustomEvent("storenest:payment-step", {
+        bubbles: true, detail: { method: "Ozow" }
+      }));
+    });
 
   }
   showUnavailable(method) {
