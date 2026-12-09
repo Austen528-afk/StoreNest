@@ -111,3 +111,26 @@ test("OAuth callback rejects mismatched cookie without contacting Meta", async (
     else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=prev;
   }
 });
+
+test("Shared API router keeps Facebook operations gated and original Paystack routing", async () => {
+  const api = require("../api/paystack.js");
+  const oldKey = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  const oldMode = process.env.PAYSTACK_TEST_MODE;
+  delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  process.env.PAYSTACK_TEST_MODE="false";
+  try {
+    const fb = response();
+    await api({method:"GET",headers:{},query:{operation:"facebook-start"}},fb);
+    assert.equal(fb.statusCode,200);
+    assert.equal(fb.body.available,false);
+    const payment = response();
+    await api({method:"POST",headers:{},query:{operation:"initialize"}},payment);
+    assert.equal(payment.statusCode,503);
+    assert.equal(payment.body.error,"paystack_payments_disabled");
+  } finally {
+    if(oldKey===undefined) delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=oldKey;
+    if(oldMode===undefined)delete process.env.PAYSTACK_TEST_MODE;
+    else process.env.PAYSTACK_TEST_MODE=oldMode;
+  }
+});
