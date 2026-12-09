@@ -9,10 +9,11 @@
   let ready = false;
   let pending = false;
   let connected = false;
+  let statusVerified = false;
   let statusEpoch = 0;
   const say = (text) => { message.textContent = text; };
   function updateButton() {
-    button.disabled = !ready || pending || !client || !businessSelector.value || connected;
+    button.disabled = !ready || !statusVerified || pending || !client || !businessSelector.value || connected;
     button.textContent = connected ? "Facebook Authorized" : "Connect Facebook";
   }
   async function checkAvailability() {
@@ -33,6 +34,7 @@
   async function loadBusinessStatus() {
     const epoch = ++statusEpoch;
     connected = false;
+    statusVerified = false;
     updateButton();
     if (!client || !businessSelector.value) return;
     try {
@@ -46,7 +48,12 @@
         return;
       }
       const row = Array.isArray(data) ? data[0] : data;
-      connected = row?.is_authorized === true;
+      if (typeof row?.is_authorized !== "boolean") {
+        say("Facebook connection status is unavailable. Please refresh before connecting.");
+        return;
+      }
+      statusVerified = true;
+      connected = row.is_authorized;
       if (connected) {
         say("Facebook account authorized. Page selection and posting are not active yet.");
         if (previewLabel) previewLabel.textContent = "AUTHORIZED";
@@ -67,7 +74,7 @@
   });
   businessSelector.addEventListener("change", loadBusinessStatus);
   button.addEventListener("click", async () => {
-    if (!ready || pending || !client || !businessSelector.value) return;
+    if (!ready || !statusVerified || connected || pending || !client || !businessSelector.value) return;
     pending = true;
     updateButton();
     say("Opening Facebook authorization…");
