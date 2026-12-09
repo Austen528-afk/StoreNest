@@ -30,7 +30,8 @@ test("token and payment requests match One API and stay server-side", async () =
   assert.equal(result.paymentId, "payment-uuid");
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "https://one.ozow.com/v1/token");
-  assert.equal(JSON.parse(calls[0].body).grant_type, "client_credentials");
+  assert.equal(calls[0].headers["Content-Type"], "application/x-www-form-urlencoded");
+  assert.equal(new URLSearchParams(calls[0].body).get("grant_type"), "client_credentials");
   assert.equal(calls[1].url, "https://one.ozow.com/v1/payments");
   assert.equal(calls[1].headers.Authorization, "Bearer private-token");
   assert.equal(calls[1].headers["Idempotency-Key"], valid.idempotencyKey);
