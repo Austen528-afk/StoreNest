@@ -6,6 +6,7 @@ on:
       - fix/facebook-oauth-vercel-function-limit
       - feat/facebook-oauth-connection-status
       - test/facebook-independent-business-connections
+      - feat/facebook-real-page-selection
   pull_request:
     paths:
       - 'api/paystack.js'
@@ -13,6 +14,7 @@ on:
       - 'facebook-oauth.js'
       - 'server/facebook/oauth-status.sql'
       - 'server/facebook/**'
+      - 'facebook-pages.js'
       - 'tests/facebook-oauth.test.cjs'
       - '.github/workflows/facebook-oauth.yml'
 jobs:
@@ -30,6 +32,8 @@ jobs:
           node --check api/paystack.js
           node --check server/facebook/oauth-start.cjs
           node --check server/facebook/oauth-callback.cjs
+          node --check server/facebook/pages.cjs
+          node --check facebook-pages.js
           node --check facebook-oauth.js
           node --check tests/facebook-oauth.test.cjs
       - name: OAuth unit tests
