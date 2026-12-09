@@ -77,7 +77,7 @@ function createOzowClient({ environment = "production", clientId, clientSecret, 
       throw new Error("Ozow payment response is incomplete");
     }
     const destination = new URL(data.redirectUrl);
-    if (destination.protocol !== "https:" || !/(^|\\.)ozow\\.com$/i.test(destination.hostname)) {
+    if (destination.protocol !== "https:" || !/(^|\.)ozow\.com$/i.test(destination.hostname)) {
       throw new Error("Ozow returned an untrusted checkout URL");
     }
     return { paymentId: data.id, redirectUrl: data.redirectUrl, status: data.status || "Created" };
