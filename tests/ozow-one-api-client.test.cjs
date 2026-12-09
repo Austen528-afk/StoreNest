@@ -78,13 +78,33 @@ test("rejects HTTPS checkout URL outside Ozow domain", async () => {
   await assert.rejects(api.createPayment(valid), /untrusted/);
 });
 
-test("rejects non-Ozow HTTPS checkout URL", async () => {
-  let count = 0;
+
+test("staging uses only staging endpoints", async () => {
+  const calls = [];
   const api = createOzowClient({
-    clientId: "id", clientSecret: "secret", siteCode: "SITE-001",
-    fetchImpl: async () => ({ ok: true, json: async () => ++count === 1
-      ? { access_token: "token" }
-      : { id: "uuid", redirectUrl: "https://phishing.example/checkout" } })
+    environment: "staging", clientId: "id", clientSecret: "secret", siteCode: "SITE-001",
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return { ok: true, json: async () => calls.length === 1
+        ? { access_token: "token" }
+        : { id: "test-uuid", redirectUrl: "https://pay.ozow.com/test" } };
+    }
   });
-  await assert.rejects(api.createPayment(valid), /untrusted/);
+  await api.createPayment(valid);
+  assert.deepEqual(calls, [
+    "https://stagingone.ozow.com/v1/token",
+    "https://stagingone.ozow.com/v1/payments"
+  ]);
+});
+
+test("provider errors do not expose response bodies or credentials", async () => {
+  const api = createOzowClient({
+    clientId: "id", clientSecret: "secret-value", siteCode: "SITE-001",
+    fetchImpl: async () => ({ ok: false, status: 401 })
+  });
+  await assert.rejects(api.createPayment(valid), err => {
+    assert.match(err.message, /HTTP 401/);
+    assert.equal(err.message.includes("secret-value"), false);
+    return true;
+  });
 });
