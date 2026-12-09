@@ -42,6 +42,7 @@ module.exports = async function facebookStart(req,res) {
    url.searchParams.set("response_type","code");
    url.searchParams.set("state",state);
    url.searchParams.set("config_id", process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID);
+   res.setHeader("Set-Cookie","storenest_fb_oauth="+state+"; Path=/api/facebook/oauth; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
    return reply(res,200,{authorization_url:url.toString()});
  }catch(_error){return reply(res,502,{error:"facebook_authorization_unavailable"})}
 };
