@@ -5,6 +5,22 @@ alter table private.facebook_user_authorizations
   add column if not exists selected_page_name text,
   add column if not exists page_selected_at timestamptz;
 
+-- Reauthorizing a Facebook account invalidates a previously selected Page until reverified.
+create or replace function public.facebook_page_clear_on_reauth()
+returns trigger language plpgsql set search_path='' as $
+begin
+  new.selected_page_id := null;
+  new.selected_page_name := null;
+  new.page_selected_at := null;
+  return new;
+end $;
+drop trigger if exists facebook_page_clear_on_reauth on private.facebook_user_authorizations;
+create trigger facebook_page_clear_on_reauth
+before update of token_secret_id, facebook_user_id, authorized_at
+on private.facebook_user_authorizations
+for each row when (old.authorized_at is distinct from new.authorized_at)
+execute function public.facebook_page_clear_on_reauth();
+
 create or replace function public.facebook_page_server_context(p_business_id uuid, p_user_id uuid)
 returns table(access_token text, selected_page_id text, selected_page_name text)
 language plpgsql security definer set search_path=''
