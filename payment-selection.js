@@ -1,4 +1,4 @@
-/* Shared customer payment selector. Hosts handle their existing offline actions. */
+/* Shared customer payment selector. Existing pay-on-collection behavior stays with the host. */
 class StoreNestPaymentSelection extends HTMLElement {
   connectedCallback() {
     if (this.firstElementChild) return;
@@ -15,23 +15,20 @@ class StoreNestPaymentSelection extends HTMLElement {
     this.innerHTML = `<fieldset class="checkout-payments">
       <legend>Payment method</legend>
       ${option(name, offline, label, hint, !booking || this.hasAttribute("confirmed"))}
-      ${option(name, "online", "Pay online", "Card or bank payment.")}
+      ${option(name, "online", "Pay online", "Pay directly to StoreNest using EFT or PayShap.")}
     </fieldset>
     <fieldset class="checkout-payments payment-online-section" hidden disabled>
-      <legend>Choose Payment Provider</legend>
-      ${option("checkout_provider", "Paystack", "Paystack", "Card Payment", true)}
-      ${option("checkout_provider", "Ozow", "Ozow", "Bank Payment")}
-      <button type="button" class="payment-online-continue">Continue with Paystack</button>
+      <legend>Choose Payment Method</legend>
+      ${option("checkout_provider", "EFT", "EFT (Bank Transfer)", "Transfer from your bank using your order reference.", true)}
+      ${option("checkout_provider", "PayShap", "PayShap", "Fast bank payment to StoreNest, subject to bank support.")}
+      <p class="payment-online-guidance">Your payment reference and verified StoreNest banking instructions will be provided when this payment method is activated. Never pay before the instructions are available.</p>
+      <button type="button" class="payment-online-continue">Continue with EFT</button>
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
     this.addEventListener("change", () => this.refresh());
-    this.querySelector("button").addEventListener("click", () => {
+    this.querySelector(".payment-online-continue").addEventListener("click", () => {
       const notice = this.querySelector('[role="status"]');
-      if (!this.hasAttribute("booking") && this.provider === "Paystack") {
-        this.dispatchEvent(new CustomEvent("storenest:paystack-checkout", { bubbles: true }));
-        return;
-      }
-      notice.textContent = this.provider + " payments are currently unavailable.";
+      notice.textContent = this.provider + " payments are not available yet. No payment or order has been created.";
       notice.hidden = false;
     });
   }
@@ -42,7 +39,7 @@ class StoreNestPaymentSelection extends HTMLElement {
     const panel = this.querySelector(".payment-online-section");
     const online = this.querySelector('[value="online"]').checked;
     panel.hidden = panel.disabled = !online;
-    this.querySelector("button").textContent = "Continue with " + this.provider;
+    this.querySelector(".payment-online-continue").textContent = "Continue with " + this.provider;
     this.querySelector('[role="status"]').hidden = true;
   }
 }
