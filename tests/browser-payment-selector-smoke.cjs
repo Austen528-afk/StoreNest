@@ -41,8 +41,8 @@ const { chromium } = require("playwright");
     await booking.addStyleTag({content:css});
     await booking.addScriptTag({path:path.join(__dirname,"..","payment-selection.js")});
     await booking.locator('[value="online"]').check();
-    await booking.locator('button').click();
-    assert.match(await booking.locator('[role="status"]').innerText(),/Unable to load verified StoreNest EFT instructions/);
+    await booking.locator('.payment-eft-button').click();
+    assert.match(await booking.locator('[role="status"]').innerText(),/EFT instructions are not available yet/);
     await booking.close();
     console.log("PASS booking payment selector remains non-operational for online payments");
   } finally {await browser.close();}
