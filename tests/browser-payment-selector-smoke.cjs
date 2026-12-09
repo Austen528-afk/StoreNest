@@ -24,7 +24,15 @@ const { chromium } = require("playwright");
       assert.equal(await selector.locator('[name="checkout_provider"][value="Ozow"]').count(),0);
       assert.equal(await selector.locator('button').innerText(),"Continue with EFT");
       await page.evaluate(()=>{window.__paystackEvents=0;document.querySelector("#checkoutForm").addEventListener("storenest:paystack-checkout",()=>window.__paystackEvents++);});
+      await page.evaluate(()=>{
+        window.StoreNestCustomerClient={rpc:async()=>({data:{bank_name:"Test Bank",account_holder:"StoreNest Test",
+          account_number:"1234567890",account_type:"Current / Cheque",branch_code:"123456",
+          instructions:"Use assigned order reference."},error:null})};
+      });
       await selector.locator('button').click();
+      assert.match(await selector.locator('[role="status"]').innerText(),/StoreNest EFT banking details/);
+      assert.match(await selector.locator('[role="status"]').innerText(),/Test Bank/);
+      assert.match(await selector.locator('[role="status"]').innerText(),/No order has been created/);
       assert.equal(await page.evaluate(()=>window.__paystackEvents),0,"EFT must not initiate Paystack");
       await selector.locator('[name="checkout_provider"][value="PayShap"]').check();
       assert.equal(await selector.locator('button').innerText(),"Continue with PayShap");
@@ -44,7 +52,7 @@ const { chromium } = require("playwright");
     await booking.addScriptTag({path:path.join(__dirname,"..","payment-selection.js")});
     await booking.locator('[value="online"]').check();
     await booking.locator('button').click();
-    assert.match(await booking.locator('[role="status"]').innerText(),/EFT payments are not available yet/);
+    assert.match(await booking.locator('[role="status"]').innerText(),/Unable to load verified StoreNest EFT instructions/);
     await booking.close();
     console.log("PASS booking payment selector remains non-operational for online payments");
   } finally {await browser.close();}
