@@ -84,6 +84,10 @@ jobs:
           export BRIDGE_LAB_CERT=$(openssl x509 -in "$lab_dir/cert.pem" -outform DER | base64 -w0)
           echo "BRIDGE_LAB_DIR=$lab_dir" >> "$GITHUB_ENV"
           gradle -PbridgeQueueLab=true :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+      - name: Restore and verify emulator accelerator access
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Verify durable uploads on a clean API 35 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -91,4 +95,5 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: android/bank-bridge
+          disable-linux-hw-accel: false
           script: node ../../tests/bank-bridge/queue-recovery.cjs
