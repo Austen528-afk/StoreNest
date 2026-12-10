@@ -47,12 +47,14 @@ async function reconcileCapturedSettlement({ attempt, provider, repository, now 
   const [platformMatches, businessMatches] = await Promise.all([
     findSuccessfulSettlementEntries(provider, {
       reference: attempt.reference,
+      providerTransactionId: attempt.providerTransactionId,
       from,
       to,
       subaccountId: "none",
     }),
     findSuccessfulSettlementEntries(provider, {
       reference: attempt.reference,
+      providerTransactionId: attempt.providerTransactionId,
       from,
       to,
       subaccountId: String(subaccount.data.id),
@@ -61,6 +63,18 @@ async function reconcileCapturedSettlement({ attempt, provider, repository, now 
 
   const platform = requireSingleSettlement(platformMatches, "platform");
   const business = requireSingleSettlement(businessMatches, "business");
+  // A matching reference alone is insufficient: the settled transaction must
+  // also match the captured amount on both independent settlement records.
+  for (const match of [platform, business]) {
+    if (!Number.isSafeInteger(match.transaction.amount) ||
+        match.transaction.amount !== attempt.amountCents) {
+      throw new SettlementEvidenceError("provider_settlement_amount_mismatch");
+    }
+    if (match.transaction.id != null &&
+        String(match.transaction.id) !== attempt.providerTransactionId) {
+      throw new SettlementEvidenceError("provider_settlement_transaction_mismatch");
+    }
+  }
   const platformSettlementId = String(platform.settlement.id);
   const businessSettlementId = String(business.settlement.id);
   if (platformSettlementId === businessSettlementId) {
@@ -169,7 +183,7 @@ function verifiedFlatSubaccountShare(split, subaccountCode) {
 }
 
 async function findSuccessfulSettlementEntries(provider, {
-  reference, from, to, subaccountId,
+  reference, providerTransactionId, from, to, subaccountId,
 }) {
   const summaries = await getAllPages(
     (page, perPage) => provider.listSettlements({
@@ -189,6 +203,7 @@ async function findSuccessfulSettlementEntries(provider, {
     );
     for (const transaction of transactions) {
       if (String(transaction?.reference) === reference
+          && String(transaction?.id) === providerTransactionId
           && transaction?.status === "success"
           && transaction?.currency === "ZAR") {
         matches.push({ settlement, transaction });
