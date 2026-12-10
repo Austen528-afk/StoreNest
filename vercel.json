@@ -13,6 +13,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/eft/webhook",
+      "destination": "/api/paystack?operation=eft-webhook"
+    },
+    {
       "source": "/api/paystack/initialize",
       "destination": "/api/paystack?operation=initialize"
     },
