@@ -15,4 +15,5 @@ for i in {1..50}; do
   sleep .1
 done
 node tests/postgres/eft-receiver-http.cjs
+psql -X -1 -v ON_ERROR_STOP=1 -f tests/postgres/eft-detection.sql
 node tests/postgres/eft-simulator-http.cjs
