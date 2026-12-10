@@ -15,3 +15,4 @@ for i in {1..50}; do
   sleep .1
 done
 node tests/postgres/eft-receiver-http.cjs
+node tests/postgres/eft-simulator-http.cjs
