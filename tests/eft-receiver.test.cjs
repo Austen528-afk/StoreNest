@@ -10,15 +10,15 @@ const event={event_id:"event-1",transaction_id:"credit-1",provider:env.EFT_DEV_P
   direction:"credit",reference:"SN123",amount_cents:1500,currency:"ZAR",event_time:"2026-12-10T10:00:00.000Z",
   status:"settled",metadata:{source_note:"synthetic fixture"}};
 const time=1796896800;
-async function request({body=JSON.stringify(event),timestamp=time,headers={},method="POST",environment=env,outcome="stored"}={}) {
+async function request({body=JSON.stringify(event),timestamp=time,headers={},method="POST",chunks,clock=()=>time*1000,environment=env,outcome="stored"}={}) {
   const signature=createHmac("sha256",Buffer.from(env.EFT_DEV_SIGNING_KEY,"hex"))
     .update("eft-dev-v1\nlocal-test\n"+timestamp+"\n"+body).digest("hex");
-  const req=Readable.from([Buffer.from(body)]);
+  const req=Readable.from(chunks || [Buffer.from(body)]);
   req.method=method;
   req.headers={"content-type":"application/json","x-eft-source":"local-test","x-eft-timestamp":String(timestamp),"x-eft-signature":signature,...headers};
   const calls=[];
   const res={setHeader(){},status(code){this.code=code;return this;},json(value){this.result=value.result;}};
-  await createReceiver({env:environment,now:()=>time*1000,store:async(...args)=>{calls.push(args);return outcome;}})(req,res);
+  await createReceiver({env:environment,now:clock,store:async(...args)=>{calls.push(args);return outcome;}})(req,res);
   return {code:res.code,result:res.result,calls};
 }
 test("authenticated original bytes, timestamp and signature reach storage",async()=>{
@@ -53,4 +53,35 @@ test("hosted and unconfigured environments are closed",async()=>{
 test("duplicate, conflicting and unknown storage outcomes use distinct responses",async()=>{
   for(const [outcome,status] of [["duplicate",200],["conflict",409],["unknown",503]])
     assert.equal((await request({outcome})).code,status);
+});
+
+test("signature must still be current when the body finishes arriving", async () => {
+  const body = JSON.stringify(event);
+  let seconds = time;
+  async function* delivery() {
+    yield Buffer.from(body.slice(0, 10));
+    seconds++;
+    yield Buffer.from(body.slice(10));
+  }
+  const response = await request({body, timestamp: time - 300, chunks: delivery(), clock: () => seconds * 1000});
+  assert.equal(response.code, 401);
+  assert.equal(response.calls.length, 0);
+});
+
+test("signed cents must be an integer in the original JSON", async () => {
+  const body = JSON.stringify(event).replace('"amount_cents":1500', '"amount_cents":1500.00000000000000001');
+  const response = await request({body});
+  assert.equal(response.code, 400);
+  assert.equal(response.calls.length, 0);
+  const nested = JSON.stringify({...event, metadata: {amount_cents: 0.5}});
+  assert.equal((await request({body: nested})).code, 201);
+});
+
+test("ambiguous field names are rejected before storage", async () => {
+  const body = JSON.stringify(event).replace('"status":', '"sta\\u0074us":"pending","status":');
+  const response = await request({body});
+  assert.equal(response.code, 400);
+  assert.equal(response.calls.length, 0);
+  const metadata = {notes: [{message: 'text with } and "status": inside'}, {message: "second"}]};
+  assert.equal((await request({body: JSON.stringify({...event, metadata})})).code, 201);
 });

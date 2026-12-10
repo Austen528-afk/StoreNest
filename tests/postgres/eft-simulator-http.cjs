@@ -45,6 +45,7 @@ async function run(){
   try{
     const retry=join(dir,"retry");
     await cli("prepare",retry,"correct",ref,"3500");
+    await assert.rejects(cli("send",retry)); // Receiver offline; retry the same saved event.
     server=await start("invalid-fixture-token");
     await assert.rejects(cli("send",retry),e=>e.stderr.includes("HTTP 503"));
     await stop(server);server=await start(jwt);
@@ -102,12 +103,15 @@ async function run(){
     sql("create sequence test_detection_fault; create function test_fail_once() returns trigger language plpgsql as $$ "+
       "begin if new.detection_state='detected' and nextval('public.test_detection_fault')=1 then raise exception 'synthetic transient failure' using errcode='40001'; end if; return new; end $$; "+
       "create trigger test_detection_fault before update on storenest_private.development_eft_detections for each row execute function test_fail_once()");
+    const startWorker=()=>spawn(process.execPath,["server/eft/retry-detections.cjs"],{env:{...env,PGUSER:"test_detection_worker"},stdio:"ignore"});
+    worker=startWorker();
     const failure=join(dir,"retry-detection");
     await cli("prepare",failure,"correct",ref,"3500");
     await cli("send",failure);
     await cli("send",failure);
     assert.equal(sql("select count(*) from "+history+" where detection_state='error' and error_sqlstate='40001' and attempts=1"),"1");
-    worker=spawn(process.execPath,["server/eft/retry-detections.cjs"],{env:{...env,PGUSER:"test_detection_worker"},stdio:"ignore"});
+    await stop(worker);
+    worker=startWorker();
     for(let n=0;n<100 && sql("select count(*) from "+history+" where detection_state='error'")!=="0";n++)
       await new Promise(resolve=>setTimeout(resolve,50));
     assert.equal(sql("select count(*) from "+history+" where detection_state='detected' and attempts=2 and retry_at is null and error_sqlstate is null"),"1");

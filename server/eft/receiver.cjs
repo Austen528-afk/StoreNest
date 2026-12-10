@@ -17,6 +17,29 @@ function validEvent(event, provider, account) {
     && event.metadata !== null && typeof event.metadata === "object" && !Array.isArray(event.metadata);
 }
 
+// JSON.parse validates syntax, but discards repeated names and rounds numbers.
+// Inspect the tokens of the validated body before accepting signed evidence.
+function unambiguousBody(body) {
+  const objects = [];
+  const tokens = /"(?:\\.|[^"\\])*"\s*:?|[{}]/g;
+  for (const match of body.matchAll(tokens)) {
+    const token = match[0];
+    if (token === "{") objects.push(new Set());
+    else if (token === "}") objects.pop();
+    else if (token.endsWith(":")) {
+      const key = JSON.parse(token.slice(0, -1));
+      const keys = objects.at(-1);
+      if (keys.has(key)) return false;
+      keys.add(key);
+      if (objects.length === 1 && key === "amount_cents") {
+        const literal = body.slice(match.index + token.length);
+        if (!/^\s*[1-9][0-9]*\s*[,}]/.test(literal)) return false;
+      }
+    }
+  }
+  return true;
+}
+
 async function storeEvent(eventBody, signedAt, signature, token) {
   // Fixed loopback destination. The token grants only the dedicated ingestion RPC.
   const response = await fetch("http://127.0.0.1:54331/rpc/ingest_dev_eft_event", {
@@ -43,7 +66,7 @@ function createReceiver({env=process.env, store=storeEvent, now=Date.now}={}) {
       return reply(415,"unsupported_encoding");
     const timestamp=h["x-eft-timestamp"], signature=h["x-eft-signature"];
     if (h["x-eft-source"]!==provider || typeof signature!=="string" || !/^[0-9a-f]{64}$/.test(signature)
-        || !/^\d{10}$/.test(timestamp||"") || Math.abs(Math.floor(now()/1000)-Number(timestamp))>300)
+        || !/^\d{10}$/.test(timestamp||""))
       return reply(401,"unauthorized");
     if (Number(h["content-length"])>MAX_BYTES) return reply(413,"too_large");
     const chunks=[];
@@ -56,13 +79,14 @@ function createReceiver({env=process.env, store=storeEvent, now=Date.now}={}) {
         chunks.push(bytes);
       }
     } catch { return reply(400,"invalid_body"); }
+    if (Math.abs(Math.floor(now()/1000)-Number(timestamp))>300) return reply(401,"unauthorized");
     const bytes=Buffer.concat(chunks);
     const mac=createHmac("sha256",Buffer.from(key,"hex")).update("eft-dev-v1\n"+provider+"\n"+timestamp+"\n").update(bytes).digest();
     if (!timingSafeEqual(mac,Buffer.from(signature,"hex"))) return reply(401,"unauthorized");
     let body;
     try {
       body=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
-      if (!validEvent(JSON.parse(body),provider,account)) return reply(400,"invalid_event");
+      if (!validEvent(JSON.parse(body),provider,account) || !unambiguousBody(body)) return reply(400,"invalid_event");
     } catch { return reply(400,"invalid_event"); }
     try {
       const result=await store(body,Number(timestamp),signature,env.EFT_DEV_INGEST_TOKEN);
