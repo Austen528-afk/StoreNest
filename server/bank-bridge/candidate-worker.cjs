@@ -13,7 +13,14 @@ function connect(env=process.env) {
 async function drain(pool,limit=16) {
   if (!Number.isInteger(limit) || limit<1 || limit>32) throw Error("Invalid candidate batch");
   const {rows}=await pool.query("select * from bridge.claim_candidates($1)",[limit]);
-  for (const {id,token} of rows) await pool.query("select bridge.decide_candidate($1,$2)",[id,token]);
+  for (const {id,token} of rows) {
+    try {
+      await pool.query("select bridge.decide_candidate($1,$2)",[id,token]);
+    } catch (error) {
+      await pool.query("select bridge.defer_candidate($1,$2)",[id,token]);
+      throw error;
+    }
+  }
   return rows.length;
 }
 if (require.main===module) (async()=>{

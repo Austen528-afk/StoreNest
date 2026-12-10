@@ -67,6 +67,36 @@ async function verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,d
     assert.equal((await db.query("select count(*) from storenest_private.eft_dev_payment_claims where payment_id=$1",[expected.id])).rows[0].count,"1");
     await admin.query("select bridge.redrive_candidate($1)",[id]);
     await waitFor(async()=>{await drain(worker,32);return (await db.query("select reason from bridge.decisions where receipt=$1",[id])).rows[0].reason==="checkout_ineligible";},"verified claim respected");
+    const verifiedBefore=await snapshot(db);
+    await stage("notification",{reference:expected.reference});
+    await launch();
+    const later=async()=>(await db.query("select receipt from bridge.evidence where device=$1 and reference=$2 and receipt<>$3",
+      [challenge.device,expected.reference,id])).rows[0]?.receipt;
+    await waitFor(async()=>Boolean(await later()),"fresh notification after verified event");
+    const laterReceipt=await later();
+    await waitFor(async()=>{
+      await drain(worker,32);
+      return (await db.query("select reason from bridge.decisions where receipt=$1",[laterReceipt])).rows[0]?.reason==="checkout_ineligible";
+    },"independent claim predating new evidence");
+    // Hold the first claim transaction open while another connection claims the second
+    // receipt. Only these two redrives are due immediately.
+    await admin.query("select bridge.redrive_candidate($1)",[id]);
+    await admin.query("select bridge.redrive_candidate($1)",[laterReceipt]);
+    const left=await worker.connect(), right=await worker.connect();
+    try {
+      await left.query("begin");
+      await right.query("begin");
+      const first=(await left.query("select * from bridge.claim_candidates(1)")).rows[0];
+      const second=(await right.query("select * from bridge.claim_candidates(1)")).rows[0];
+      assert.deepEqual(new Set([first.id,second.id]),new Set([id,laterReceipt]));
+      await Promise.all([left.query("commit"),right.query("commit")]);
+      await Promise.all([[left,first],[right,second]].map(([client,job])=>
+        client.query("select bridge.decide_candidate($1,$2)",[job.id,job.token])));
+    } finally {
+      await Promise.all([left.query("rollback"),right.query("rollback")]);
+      left.release();right.release();
+    }
+    assert.deepEqual(await snapshot(db),verifiedBefore);
     console.log("PASS: Android notification, signed replay, one candidate, two pending orders; all "+Object.keys(before).length+" financial/application table snapshots unchanged; independent HMAC event claimed the checkout");
   } finally {await worker.end();await adb("shell","cmd","notification","disallow_listener",pkg+"/za.storenest.bankbridge.BridgeListener");}
 }

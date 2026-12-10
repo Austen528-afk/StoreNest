@@ -77,13 +77,27 @@ begin
  update storenest_private.eft_payment_orders set order_id=(select id from public.storefront_orders o where payment_method='eft'
  and not exists(select from storenest_private.eft_payment_orders l where l.order_id=o.id))
  where order_id='00000000-0000-0000-0000-000000009103';
+ -- A cancelled order is likewise ineligible. This is a cash-only historical
+ -- fixture in this rolled-back test; frozen EFT orders are never updated.
+ update public.storefront_orders set status='cancelled' where id='00000000-0000-0000-0000-000000009104';
+ update storenest_private.eft_payment_orders set order_id='00000000-0000-0000-0000-000000009104'
+ where order_id=(select min(order_id::text)::uuid from storenest_private.eft_payment_orders where payment_id=p.id);
+ perform pg_temp.check_decision(rec,'review_required');
+ update storenest_private.eft_payment_orders set order_id=(select id from public.storefront_orders o where payment_method='eft'
+ and not exists(select from storenest_private.eft_payment_orders l where l.order_id=o.id))
+ where order_id='00000000-0000-0000-0000-000000009104';
  -- Exercise the ambiguity guard beyond the checkout schema's unique reference constraint.
  alter table storenest_private.expected_eft_payments drop constraint expected_eft_payments_reference_key;
- insert into storenest_private.expected_eft_payments(reference,customer_id,basket,amount_cents,destination)
- values(p.reference,p.customer_id,p.basket,3500,p.destination) returning id into other;
+ insert into public.customer_profiles(user_id,profile_name,place)
+ values ('00000000-0000-4000-8000-000000000102','Second fixture shopper','Local test');
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000102',true);
+ perform public.open_expected_eft_checkout(p.basket,'0000000000',null);
+ select id into strict other from storenest_private.expected_eft_payments where id<>p.id;
+ update storenest_private.expected_eft_payments set reference=p.reference,created_at=p.created_at where id=other;
+ assert (select count(*)=2 from bridge.checkout_projection(p.reference,d) where eligible and bound);
  perform pg_temp.check_decision(rec,'review_required');
  assert (select reason='ambiguous_reference' from bridge.decisions where receipt=rec);
- delete from storenest_private.expected_eft_payments where id=other;
+ update storenest_private.expected_eft_payments set reference='SNFFFFFFFFFFFFFD' where id=other;
  update bridge.evidence set received_at=snap+interval '20 minutes' where receipt=rec;
  perform pg_temp.check_decision(rec,detected);
  update bridge.devices set revoked_at=snap where id=dev;

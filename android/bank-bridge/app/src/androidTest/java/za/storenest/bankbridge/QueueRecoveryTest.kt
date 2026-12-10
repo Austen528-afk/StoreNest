@@ -31,14 +31,21 @@ class QueueRecoveryTest {
                 val channel = "candidate_fixture"
                 manager.createNotificationChannel(android.app.NotificationChannel(channel, "Candidate fixture",
                     android.app.NotificationManager.IMPORTANCE_LOW))
+                val occurrence = java.util.UUID.randomUUID().toString()
                 val note = android.app.Notification.Builder(c,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
                     .setContentTitle(FixtureParser.TITLE).setContentText("CREDIT|ZAR|35.00|$reference")
-                    .addExtras(android.os.Bundle().apply { putString(CaptureVariant.INSTANCE,java.util.UUID.randomUUID().toString()) })
+                    .addExtras(android.os.Bundle().apply { putString(CaptureVariant.INSTANCE,occurrence) })
                     .build()
+                android.service.notification.NotificationListenerService.requestRebind(
+                    android.content.ComponentName(c, BridgeListener::class.java))
+                val bindDeadline = android.os.SystemClock.elapsedRealtime()+15000
+                while (ListenerHealth.connected.value!=true && android.os.SystemClock.elapsedRealtime()<bindDeadline) Thread.sleep(100)
+                check(ListenerHealth.connected.value==true) { "Fixture listener did not bind" }
                 manager.notify(86,note)
                 val deadline = android.os.SystemClock.elapsedRealtime()+15000
-                while (box.heartbeat().pending+box.heartbeat().leased==0 && box.heartbeat().lastAck==null &&
+                while (db.observations().get(occurrence)==null &&
                         android.os.SystemClock.elapsedRealtime()<deadline) Thread.sleep(100)
+                checkNotNull(db.observations().get(occurrence)) { "Fixture callback did not reach Room" }
             }
             "seed" -> {
                 val count = args.getString("count")!!.toInt()

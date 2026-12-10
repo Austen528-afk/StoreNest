@@ -21,6 +21,7 @@ grant execute on function bind_destination(uuid,bytea) to bridge_admin_local;
 alter table queue add column lease uuid, add column due timestamptz not null default '-infinity',
   add column attempts integer not null default 0, add column finished boolean not null default false;
 create index candidate_due on queue(due,queued_at) where not finished;
+create index matching_observations on evidence(reference,destination,amount_cents) where reference is not null;
 create table decisions (
   receipt uuid primary key references evidence,
   state text not null check(state in ('detected_awaiting_independent_verification','review_required','not_eligible','conflicting_evidence')),
@@ -98,7 +99,11 @@ begin
         or greatest(e.received_at,e.captured_at::timestamptz,clock_timestamp())>=p.expires then why:='outside_window';
       else
         cid:=p.checkout; uid:=p.customer; linked:=p.orders;
-        if exists(select from bridge.decisions where checkout=cid and receipt<>id) then
+        if exists(select from bridge.decisions where checkout=cid and receipt<>id)
+          or exists(select from bridge.evidence other where other.receipt<>id
+            and other.reference=e.reference and other.destination=e.destination
+            and other.amount_cents=e.amount_cents and other.posted_at::timestamptz>=p.created
+            and other.received_at<p.expires) then
           state_value:='conflicting_evidence'; why:='competing_evidence';
           update bridge.decisions set state=state_value,reason=why,decided_at=clock_timestamp()
             where checkout=cid and state='detected_awaiting_independent_verification';
@@ -115,6 +120,18 @@ begin
   insert into bridge.audit(event,detail) values('candidate_decision',id::text||' '||why);
   return state_value;
 end $$;
+-- Failure codes are generated here. No exception text or checkout data enters the audit.
+create function defer_candidate(id uuid,token uuid) returns void language plpgsql security definer
+set search_path=pg_catalog,bridge,pg_temp as $$
+declare tries integer;
+begin
+  update bridge.queue set finished=attempts>=8,lease=null,
+    due=clock_timestamp()+make_interval(secs=>least(300,5*(1<<least(attempts,6))))
+    where receipt=id and lease=token and due>clock_timestamp() and not finished returning attempts into tries;
+  if found then
+    insert into bridge.audit(event,detail) values(case when tries>=8 then 'candidate_exhausted' else 'candidate_retry' end,id::text);
+  end if;
+end $$;
 create function redrive_candidate(id uuid) returns void language plpgsql security definer
 set search_path=pg_catalog,bridge,pg_temp as $$ begin
   update bridge.queue set lease=null,due='-infinity',finished=false,attempts=0 where receipt=id;
@@ -130,6 +147,6 @@ begin
 end $$;
 create trigger candidate_conflict after insert on conflicts for each row execute function flag_receipt_conflict();
 grant usage on schema bridge to bridge_match_local;
-grant execute on function claim_candidates(integer),decide_candidate(uuid,uuid) to bridge_match_local;
+grant execute on function claim_candidates(integer),decide_candidate(uuid,uuid),defer_candidate(uuid,uuid) to bridge_match_local;
 grant execute on function redrive_candidate(uuid) to bridge_admin_local;
 commit;
