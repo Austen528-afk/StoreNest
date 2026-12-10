@@ -75,3 +75,20 @@ jobs:
           script: |
             python3 checks/emulator_smoke.py
             node ../../tests/bank-bridge/emulator-proof.cjs
+      - name: Build opt-in synthetic TLS lab APK
+        run: |
+          lab_dir=$(mktemp -d)
+          chmod 700 "$lab_dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=StoreNest-Disposable-Loopback -addext subjectAltName=IP:127.0.0.1 -keyout "$lab_dir/key.pem" -out "$lab_dir/cert.pem"
+          chmod 600 "$lab_dir/key.pem"
+          export BRIDGE_LAB_CERT=$(openssl x509 -in "$lab_dir/cert.pem" -outform DER | base64 -w0)
+          echo "BRIDGE_LAB_DIR=$lab_dir" >> "$GITHUB_ENV"
+          gradle -PbridgeQueueLab=true :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+      - name: Verify durable uploads on a clean API 35 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: android/bank-bridge
+          script: node ../../tests/bank-bridge/queue-recovery.cjs

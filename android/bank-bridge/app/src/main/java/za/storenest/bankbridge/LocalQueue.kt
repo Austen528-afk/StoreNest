@@ -27,9 +27,10 @@ abstract class LocalQueue {
     }
 }
 
-@Database(entities = [TestRow::class, FixtureObservation::class], version = 2, exportSchema = false)
+@Database(entities = [TestRow::class, FixtureObservation::class, UploadRow::class, Enrollment::class], version = 3, exportSchema = false)
 abstract class BridgeDb : RoomDatabase() {
     abstract fun queue(): LocalQueue
+    abstract fun outbox(): Outbox
     abstract fun observations(): FixtureObservations
     companion object {
         private val addObservations = object : androidx.room.migration.Migration(1, 2) {
@@ -42,7 +43,11 @@ abstract class BridgeDb : RoomDatabase() {
         private var instance: BridgeDb? = null
         @Synchronized fun open(context: Context): BridgeDb =
             instance ?: Room.databaseBuilder(context.applicationContext, BridgeDb::class.java, "synthetic.db")
-                .addMigrations(addObservations).build().also { instance = it }
+                .addMigrations(addObservations, object : androidx.room.migration.Migration(2, 3) {
+                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = OutboxSchema.migrate(db)
+                }).addCallback(object : RoomDatabase.Callback() {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = OutboxSchema.triggers(db)
+                }).build().also { instance = it }
     }
 }
 

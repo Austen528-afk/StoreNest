@@ -35,12 +35,12 @@ object SyntheticSigner {
         return proof(listOf("storenest-bridge-enroll-synthetic-v1", "POST", "/api/bank-bridge/v1/enroll",
             device, destination, DeviceIdentity.fingerprint(), token))
     }
-    fun headers(device: String, evidence: TestRow): Map<String, String> {
+    fun headers(device: String, evidence: TestRow, bytes: ByteArray = evidence.body.toByteArray(Charsets.UTF_8)): Map<String, String> {
         require(uuid(device) && SyntheticEvidence.validate(evidence.body) == evidence)
         val fingerprint = DeviceIdentity.fingerprint()
         val timestamp = Instant.now().epochSecond.toString()
         val nonce = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
-        val digest = hex(MessageDigest.getInstance("SHA-256").digest(evidence.body.toByteArray(Charsets.UTF_8)))
+        val digest = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
         val signature = proof(listOf("storenest-bridge-synthetic-v1", "POST", "/api/bank-bridge/v1/evidence",
             device, fingerprint, timestamp, nonce, digest))
         return mapOf("x-bridge-device" to device, "x-bridge-key" to fingerprint,

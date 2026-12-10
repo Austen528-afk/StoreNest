@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 
 class BridgeActivity : ComponentActivity() {
     private lateinit var layout: LinearLayout
+    private var healthSource: androidx.lifecycle.LiveData<QueueHealth>? = null
     private var device = "Checking local key…"
     private var screen = ""
     private var statusText: TextView? = null
@@ -41,6 +42,7 @@ class BridgeActivity : ComponentActivity() {
         scroll.addView(layout)
         setContentView(scroll)
         welcome()
+        UploadSchedule.recover(this)
         ListenerHealth.connected.observe(this) { refreshDeviceStatus() }
         ListenerHealth.captureIssue.observe(this) { refreshDeviceStatus() }
         runLocal({ DeviceIdentity.fingerprint() }) { device = it; refreshDeviceStatus() }
@@ -63,6 +65,7 @@ class BridgeActivity : ComponentActivity() {
     }
 
     fun page(title: String) {
+        healthSource?.removeObservers(this)
         screen = title
         statusText = null
         layout.removeAllViews()
@@ -114,6 +117,18 @@ class BridgeActivity : ComponentActivity() {
                 }
             }
         }
+        val healthText = line("Checking delivery state…")
+        healthSource = BridgeDb.open(this).outbox().observe().also { source ->
+            source.observe(this) { h ->
+                val age = h.oldest?.let { "${((System.currentTimeMillis()-it)/1000).coerceAtLeast(0)} s" } ?: "None"
+                healthText.text = listOf("Local enrollment · ${h.enrollment ?: "Unprovisioned"}",
+                    "Pending ${h.pending} · In flight ${h.leased} · Retryable ${h.retryable}",
+                    "Quarantined ${h.quarantined} · Revoked ${h.blocked}",
+                    "Oldest unacknowledged · $age",
+                    "Last acknowledgment · ${h.lastAck?.let(java.time.Instant::ofEpochMilli) ?: "None"}",
+                    "Last upload error · ${QueueDiagnostics.lastError(this) ?: h.error ?: "None"}").joinToString("\n")
+            }
+        }
         DeveloperPanel.link(this)
         button("Notification access settings and consent") { welcome() }
     }
@@ -132,7 +147,6 @@ class BridgeActivity : ComponentActivity() {
             "Notification access · " + if (granted) "Granted" else "Off",
             "Listener · " + ListenerHealth.label(granted, ListenerHealth.connected.value == true),
             "Local device identity · $device",
-            "Server enrollment · Disabled",
             "Internet · $internet",
             "Cloud transmission · Disabled",
             ListenerHealth.captureIssue.value.orEmpty()

@@ -37,13 +37,13 @@ function createReceiver({env=process.env,now=Date.now,connect=openPool}={}) {
     return pools.get(kind);
   }
   async function receive(req,res) {
-    const reply=(status,receipt)=>{
+    const reply=(status,receipt,identity)=>{
       res.statusCode=status;
       res.setHeader("Content-Type","application/json");
       res.setHeader("Cache-Control","no-store");
       if(status===429) res.setHeader("Retry-After","60");
       if(!req.complete) res.setHeader("Connection","close");
-      res.end(JSON.stringify(receipt?{receipt,provenance:"synthetic_unverified"}:{status}));
+      res.end(JSON.stringify(receipt?{receipt,provenance:"synthetic_unverified",...identity}:{status}));
     };
     try {
       const ip=req.socket?.remoteAddress;
@@ -81,7 +81,7 @@ function createReceiver({env=process.env,now=Date.now,connect=openPool}={}) {
       P.verify(P.publicKey(der),P.requestMessage(device,key,ts,nonce,digest),h["x-bridge-signature"]);
       const result=await one(db,"select bridge.accept($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) result",
         [device,key,ts,nonce,e.evidence_id,digest,e.amount_cents,e.reference,e.posted_at,e.captured_at]);
-      return reply(result.status,result.receipt);
+      return reply(result.status,result.receipt,{evidence_id:e.evidence_id,body_sha256:digest});
     } catch (err) { return reply(err instanceof P.Rejection ? err.status : 503); }
   }
   receive.close=()=>Promise.all([...pools.values()].map(p=>p.end()));

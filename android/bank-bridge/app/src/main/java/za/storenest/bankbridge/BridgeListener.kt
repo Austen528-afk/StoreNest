@@ -31,6 +31,7 @@ class BridgeListener : NotificationListenerService() {
     override fun onListenerConnected() {
         session++
         connected = true
+        UploadSchedule.recover(this)
         ListenerHealth.connected.value = true
     }
     override fun onListenerDisconnected() = disconnect()
@@ -63,6 +64,8 @@ class BridgeListener : NotificationListenerService() {
                     }
                 } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
                     // Package removed or invisible.
+                } catch (_: android.database.sqlite.SQLiteException) {
+                    QueueDiagnostics.storageFailure(this)
                 } catch (_: RuntimeException) {
                     ListenerHealth.captureIssue.postValue("Capture unavailable; review device health")
                 }

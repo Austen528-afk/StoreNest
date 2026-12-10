@@ -3,7 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.20"
     id("com.google.devtools.ksp") version "2.1.20-2.0.1"
 }
+val queueLab = providers.gradleProperty("bridgeQueueLab").orNull == "true"
+val labCert = if (queueLab) providers.environmentVariable("BRIDGE_LAB_CERT").get() else ""
+require(labCert.matches(Regex("[A-Za-z0-9+/=]*")) && (!queueLab || labCert.isNotEmpty()))
 android {
+    buildFeatures { buildConfig = true }
+    if (queueLab) sourceSets.getByName("debug").manifest.srcFile("src/queueLab/AndroidManifest.xml")
     namespace = "za.storenest.bankbridge"
     compileSdk = 35
     defaultConfig {
@@ -18,7 +23,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildTypes { debug { applicationIdSuffix = ".debug" } }
+    buildTypes {
+        debug {
+            applicationIdSuffix = if (queueLab) ".lab" else ".debug"
+            buildConfigField("String", "LAB_CERT", "\"" + labCert + "\"")
+        }
+    }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
@@ -26,6 +36,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
     implementation("androidx.work:work-runtime:2.10.1")
+    debugImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("com.google.code.gson:gson:2.11.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("junit:junit:4.13.2")
