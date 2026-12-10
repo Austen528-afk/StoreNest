@@ -1269,7 +1269,7 @@ const CUSTOMER_ORDER_STAGES=[
  {key:"prepared",label:"Prepared"},
  {key:"ready",label:"Ready for collection"}
 ];
-const CUSTOMER_ORDER_STATUS_LABELS={new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
+const CUSTOMER_ORDER_STATUS_LABELS={awaiting_payment:"Awaiting payment",new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
 function readStoredCustomerOrders(){
  const orders=[];
  try{
@@ -1424,7 +1424,7 @@ overallOrdersList.addEventListener("keydown",event=>{
 function renderCustomerOrderCard(order){
  const status=String(order.status||"new");
  const statusLabel=CUSTOMER_ORDER_STATUS_LABELS[status]||"Awaiting acceptance";
- const statusIndex={new:0,accepted:1,preparing:2,prepared:3,ready:4,completed:4,cancelled:-1}[status]??0;
+ const statusIndex={awaiting_payment:-1,new:0,accepted:1,preparing:2,prepared:3,ready:4,completed:4,cancelled:-1}[status]??0;
  const collected=status==="completed";
  const reference=String(order.id).replace(/-/g,"").slice(0,8).toUpperCase();
  const collectionPin=/^[0-9]{6}$/.test(String(order.collectionPin||""))?String(order.collectionPin):"";

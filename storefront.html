@@ -1992,7 +1992,8 @@ async function submitCheckout(event,selectedProvider=null){
  const form=$("checkoutForm");
  const method=form.elements.payment_method?.value;
  const cardSelected=method==="online"&&selectedProvider==="Paystack";
- if(method!=="pay_on_collection"&&!cardSelected)return;
+ const eftSelected=method==="online"&&selectedProvider==="EFT";
+ if(method!=="pay_on_collection"&&!cardSelected&&!eftSelected)return;
  // Do not create production card orders until Live Mode has separate approval.
  if(cardSelected){
   let isolated=false;
@@ -2029,7 +2030,7 @@ async function submitCheckout(event,selectedProvider=null){
   $("checkoutError").textContent="Your profile could not be checked. Refresh the page and try again.";
   $("checkoutError").hidden=false;return;
  }
- finishCheckoutProfile(user,profile);
+ if(!eftSelected||checkoutVerifiedUser?.id!==user.id)finishCheckoutProfile(user,profile);
  checkoutVerifiedUser=user;checkoutVerifiedProfile=profile;
  form.querySelector('[name="customer_name"]').value=profile.profile_name||"";
  const phoneField=form.querySelector('[name="contact_phone"]'),emailField=form.querySelector('[name="contact_email"]');
@@ -2079,6 +2080,10 @@ async function submitCheckout(event,selectedProvider=null){
    selection:row.selection||{},note:String(row.note||"")
   }))
  }));
+ if(eftSelected){
+  await showEftCheckout(payloads.map(({business_id,items})=>({business_id,items})),phone,email);
+  return;
+ }
  payloads.forEach(payload=>window.StoreNestAnalyticsTracker?.checkoutStart(payload.business_id));
  const button=$("placeOrderButton");button.disabled=true;button.textContent=multiStoreCheckout?"Sending orders…":"Sending order…";
  try{
@@ -2190,55 +2195,53 @@ $("checkoutDone").addEventListener("click",()=>{if($("checkoutDone").dataset.ret
 async function openCheckoutPaymentStep(event) {
  const method=event.detail?.method;
  if(method!=="EFT" && method!=="Ozow")return;
- const simulated=method==="Ozow";
+ if(method==="EFT")return submitCheckout(event,"EFT");
+ showPaymentPanel("Ozow","Ozow simulated checkout","Preview only. No money moves and no order is placed.");
+ $("checkoutPaymentTotal").textContent=$("checkoutSubmitTotal").textContent;
+ $("checkoutPaymentDetails").textContent="Simulated payment reference: SIM-OZOW-"+crypto.randomUUID();
+}
+function showPaymentPanel(method,title,intro){
  const view=$("checkoutPaymentStep");
  view.dataset.method=method;
- event.preventDefault();
  const details=$("checkoutPaymentDetails");
  $("checkoutForm").hidden=true;
  $("cartReviewView").hidden=true;
  $("checkoutSuccessView").hidden=true;
  $("checkoutPaymentStep").hidden=false;
- const title=simulated?"Ozow simulated checkout":"EFT Bank Transfer";
  $("cartTitle").textContent=title;
  $("checkoutPaymentHeading").textContent=title;
- $("checkoutPaymentIntro").textContent=simulated
-  ?"Preview only. No money moves and no order is placed."
-  :"Pay StoreNest directly from your banking app using the banking information below.";
- $("checkoutPaymentTotal").textContent=$("checkoutSubmitTotal").textContent;
+ $("checkoutPaymentIntro").textContent=intro;
  details.replaceChildren();
  $("checkoutPaymentBack").focus({preventScroll:true});
- if(simulated){
-  details.textContent="Simulated payment reference: SIM-OZOW-"+crypto.randomUUID();
-  return;
- }
- details.textContent="Loading verified StoreNest banking details…";
+}
+let eftRequest=0;
+async function showEftCheckout(groups,phone,email){
+ const request=++eftRequest;
+ showPaymentPanel("EFT","EFT Bank Transfer","Preparing your payment reference…");
+ const view=$("checkoutPaymentStep"),details=$("checkoutPaymentDetails");
+ $("checkoutPaymentTotal").textContent="—";
  try{
-  const {data,error}=await storefrontClient.rpc("get_storenest_eft_receiving_account");
-  if(error)throw error;
-  if(view.hidden || view.dataset.method!=="EFT")return;
-  if(!data||!data.bank_name||!data.account_number){
-   details.textContent="StoreNest EFT details are not activated. Please return to payment methods. No payment or order has been created.";
-   return;
-  }
-  details.replaceChildren();
-  const rows=[["Bank name",data.bank_name],["Account holder",data.account_holder],
-   ["Account number",data.account_number],["Account type",data.account_type],
-   ["Branch code",data.branch_code]];
+  const {data,error}=await storefrontClient.rpc("open_expected_eft_checkout",{p_groups:groups,p_phone:phone,p_email:email});
+  if(request!==eftRequest||view.hidden||view.dataset.method!=="EFT")return;
+  if(error||data?.status!=="pending"||data.currency!=="ZAR"||!Number.isSafeInteger(data.amount_cents)
+     ||data.amount_cents<=0||!/^SN[A-F0-9]{14}$/.test(data.reference)||!data.account?.account_number)throw new Error();
+  $("checkoutPaymentIntro").textContent="Awaiting payment. Use this reference for one transfer to StoreNest.";
+  $("checkoutPaymentTotal").textContent=money(data.amount_cents/100);
+  const account=data.account;
+  const rows=[["Payment reference",data.reference],["Bank name",account.bank_name],["Account holder",account.account_holder],
+   ["Account number",account.account_number],["Branch code",account.branch_code],["Reference expires",new Date(data.expires_at).toLocaleString("en-ZA")]];
+  if(account.account_type)rows.push(["Account type",account.account_type]);
+  if(account.instructions)rows.push(["Instructions",account.instructions]);
   for(const [label,value] of rows){
    const row=document.createElement("div");row.className="checkout-payment-detail-row";
    const name=document.createElement("span");name.textContent=label;
-   const result=document.createElement("strong");result.textContent=String(value||"");
+   const result=document.createElement("strong");result.textContent=value;
    row.append(name,result);details.append(row);
   }
-  if(data.instructions){
-   const guidance=document.createElement("p");guidance.textContent=data.instructions;details.append(guidance);
-  }
-  const caution=document.createElement("p");
-  caution.textContent="This is a manual EFT paid directly into StoreNest's bank account. No order or unique payment reference has been created here. Arrange a reference with StoreNest before transferring so your payment can be identified. Payment is not automatically confirmed.";
-  details.append(caution);
  }catch(_){
-  if(!view.hidden && view.dataset.method==="EFT")details.textContent="Could not load the StoreNest banking details. Return to payment methods and retry.";
+  if(request!==eftRequest||view.hidden||view.dataset.method!=="EFT")return;
+  $("checkoutPaymentIntro").textContent="Payment instructions unavailable.";
+  details.textContent="Return to checkout and retry. Only transfer once StoreNest displays the saved reference and amount.";
  }
 }
 function backToCheckoutPaymentMethods(){

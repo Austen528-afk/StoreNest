@@ -1,6 +1,6 @@
 -- Small synthetic schema for testing the real storefront order preparation
 -- function without connecting to StoreNest or Supabase.
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- gen_random_uuid() is built into supported PostgreSQL versions.
 
 CREATE TABLE public.businesses (
   id uuid PRIMARY KEY,

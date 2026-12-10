@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/social-media-platforms": false,
-      "feat/paystack-main-integration": false
+      "feat/paystack-main-integration": false,
+      "feat/eft-realtime-detection": false
     }
   },
   "functions": {
@@ -11,6 +12,10 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/eft/webhook",
+      "destination": "/api/paystack?operation=eft-webhook"
+    },
     {
       "source": "/api/paystack/initialize",
       "destination": "/api/paystack?operation=initialize"

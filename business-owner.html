@@ -2405,12 +2405,12 @@ function renderBusinessOrders(rows){
   ?visibleRows.length+" past order"+(visibleRows.length===1?"":"s")
   :visibleRows.length+" active order"+(visibleRows.length===1?"":"s")+" · "+newCount+" awaiting acceptance";
  summary.hidden=false;empty.hidden=true;
- const orderStatus={new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
+ const orderStatus={awaiting_payment:"Awaiting payment",new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
  list.innerHTML=visibleRows.map(order=>{
   const ref=String(order.id||"").replace(/-/g,"").slice(0,8).toUpperCase();
   const created=new Date(order.created_at);
   const submitted=Number.isNaN(created.getTime())?"":created.toLocaleString("en-ZA",{dateStyle:"medium",timeStyle:"short"});
-  const method=order.payment_method==="card"?"Pay with card":"Pay on collection";
+  const method=order.payment_method==="eft"?"EFT (Bank Transfer)":order.payment_method==="card"?"Pay with card":"Pay on collection";
   const payment=order.payment_status==="pending"?"Awaiting payment":order.payment_status==="paid"?"Paid":order.payment_status==="failed"?"Payment failed":order.payment_status==="refunded"?"Refunded":"Unpaid";
   const paymentClass=order.payment_status==="pending"?"payment-pending":order.payment_status==="unpaid"?"payment-unpaid":"";
   const status=orderStatus[order.status]||"New";
