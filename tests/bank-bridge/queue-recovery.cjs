@@ -115,8 +115,10 @@ async function main(){
         return committed===40 && attempts.some(a=>a.status===200);
       },"automatic drain of 40 and lost-ACK replay");
     } catch (error) {
-      const jobs = await adb("shell","dumpsys","jobscheduler",pkg);
+      const jobs = await adb("shell","dumpsys","jobscheduler","-a",pkg);
       console.error(jobs.split("\n").filter(line=>/Required constraints:|Satisfied constraints:|Unsatisfied constraints:|Standby bucket:|Ready:/.test(line)).slice(-45).join("\n"));
+      const log = await adb("logcat","-d","-s","WM-WorkerWrapper:I","WM-SystemJobScheduler:D","WM-RescheduleReceiver:D","AndroidRuntime:E");
+      console.error(log.split("\n").filter(line=>/Worker result|Scheduling work|Reschedule|Exception|FATAL EXCEPTION/.test(line)).slice(-24).map(line=>line.replace(/[a-f0-9-]{36}/ig,"[id]")).join("\n"));
       const reverse = await adb("reverse","--list");
       const local = await stage("inspect");
       console.error("Timeout state",JSON.stringify({counts:local.counts,network:local.network,
