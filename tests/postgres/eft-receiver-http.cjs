@@ -29,14 +29,30 @@ async function run(){
     const event={event_id:"development-1",transaction_id:"external-1",account_id:"fixture-account",provider:"local-test",
       direction:"credit",amount_cents:3500,currency:"ZAR",reference,event_time:"2026-12-10T10:00:00.000Z",status:"settled",metadata:{test:true}};
     const signedAt=Math.floor(Date.now()/1000);
-    async function post(value){
+    async function post(value, interrupt=false){
       const body=JSON.stringify(value,null,2);
       const sig=createHmac("sha256",Buffer.from(process.env.EFT_DEV_SIGNING_KEY,"hex"))
         .update("eft-dev-v1\nlocal-test\n"+signedAt+"\n"+body).digest("hex");
+      if (interrupt) {
+        await new Promise((resolve,reject) => {
+          const partial = http.request({hostname:"127.0.0.1",port:server.address().port,path:route.source,method:"POST",
+            headers:{"content-type":"application/json","content-length":Buffer.byteLength(body),
+              "x-eft-source":"local-test","x-eft-signature":sig,"x-eft-timestamp":String(signedAt)}});
+          partial.on("error",error => { if (error.code!=="ECONNRESET") reject(error); });
+          server.once("request",request => request.once("data",() => {
+            request.once("aborted",resolve);
+            partial.destroy();
+          }));
+          partial.write(body.slice(0,32));
+        });
+        return;
+      }
       const res=await fetch("http://127.0.0.1:"+server.address().port+route.source,{method:"POST",body,
         headers:{"content-type":"application/json","x-eft-source":"local-test","x-eft-signature":sig,"x-eft-timestamp":String(signedAt)}});
       return res.status;
     }
+    await post(event,true);
+    assert.equal(sql("select count(*) from storenest_private.development_eft_events"),"0");
     const statuses=await Promise.all(Array.from({length:8},()=>post(event)));
     assert.deepEqual(statuses.sort(),[200,200,200,200,200,200,200,201]);
     assert.equal(await post({...event,amount_cents:25}),409);

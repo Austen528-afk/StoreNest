@@ -118,6 +118,10 @@ async function run(){
     console.log("PASS historical backfill, lifecycle reordering, isolated inspection and automatic durable retry");
     assert.equal(snapshot(),before);
     await require("./eft-matching-cases.cjs")({dir,cli,sql,snapshot});
+    if (process.env.EFT_BROWSER_E2E === "1") {
+      await require("./eft-storefront-e2e.cjs")({dir, cli, sql, snapshot, timingFile: env.EFT_TEST_TIMES,
+        restart: async () => { await stop(server); server = await start(jwt); }});
+    }
     console.log("PASS simulator CLI -> local receiver -> PostgREST -> PostgreSQL; 17 synthetic rows, retry after HTTP 503, all scenarios, financial records unchanged");
   }finally{await stop(worker);await stop(server);await rm(dir,{recursive:true,force:true});}
 }

@@ -1,20 +1,10 @@
 "use strict";
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const { chromium } = require("playwright");
 
 // Exercise the checked-in selector, form, validation, submission and receipt
 // handlers. Only the signed-in customer, basket and database transport are fixtures.
-const source = fs.readFileSync("storefront.html","utf8");
-function section(start,end) {
-  const first = source.indexOf(start), last = source.indexOf(end,first);
-  assert.ok(first >= 0 && last > first);
-  return source.slice(first,last);
-}
-const markup = section('<form id="checkoutForm"','<section id="checkoutSuccessView"');
-const handlers = section("function validateCheckoutContact", "function openCart()")
-  + section("async function openCheckoutPaymentStep", '$("checkoutForm").addEventListener("submit"');
-const selector = fs.readFileSync("payment-selection.js","utf8");
+const {markup, handlers, selector} = require("./eft-checkout-browser-fixture.cjs");
 const user = {id:"test-customer",phone:"0000000000"};
 const receipt = {reference:"SN0123456789ABCD",status:"pending",currency:"ZAR",amount_cents:5000,
   expires_at:"2030-01-01T00:00:00Z",account:{bank_name:"Test bank",account_holder:"Test holder",

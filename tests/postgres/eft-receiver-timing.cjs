@@ -7,6 +7,6 @@ subscribe("http.server.request.start",({request,response})=>{
   const arrival=performance.timeOrigin+performance.now();
   response.once("finish",()=>{
     if(response.statusCode===201)
-      appendFileSync(process.env.EFT_TEST_TIMES,JSON.stringify([request.headers["x-eft-signature"],arrival])+"\n");
+      appendFileSync(process.env.EFT_TEST_TIMES,JSON.stringify([request.headers["x-eft-signature"],arrival,performance.timeOrigin+performance.now()])+"\n");
   });
 });
