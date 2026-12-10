@@ -59,7 +59,10 @@ class BridgeActivity : ComponentActivity() {
 
     fun runLocal(job: () -> String, done: (String) -> Unit) {
         io.execute {
-            val result = try { job() } catch (_: Exception) { "Unavailable: local operation failed" }
+            val result = try { job() } catch (_: android.database.sqlite.SQLiteException) {
+                QueueDiagnostics.storageFailure(this)
+                "Local storage unavailable; a capture gap is possible"
+            } catch (_: Exception) { "Unavailable: local operation failed" }
             runOnUiThread { if (!isDestroyed && !isFinishing) done(result) }
         }
     }
@@ -123,6 +126,7 @@ class BridgeActivity : ComponentActivity() {
                 val age = h.oldest?.let { "${((System.currentTimeMillis()-it)/1000).coerceAtLeast(0)} s" } ?: "None"
                 healthText.text = listOf("Local enrollment · ${h.enrollment ?: "Unprovisioned"}",
                     "Pending ${h.pending} · In flight ${h.leased} · Retryable ${h.retryable}",
+                    "App storage available · ${android.os.StatFs(filesDir.path).availableBytes / (1024*1024)} MiB",
                     "Quarantined ${h.quarantined} · Revoked ${h.blocked}",
                     "Oldest unacknowledged · $age",
                     "Last acknowledgment · ${h.lastAck?.let(java.time.Instant::ofEpochMilli) ?: "None"}",
@@ -149,7 +153,8 @@ class BridgeActivity : ComponentActivity() {
             "Local device identity · $device",
             "Internet · $internet",
             "Cloud transmission · Disabled",
-            ListenerHealth.captureIssue.value.orEmpty()
+            UploadSchedule.status,
+            ListenerHealth.captureIssue.value ?: if (QueueDiagnostics.captureGap(this)) "Prior storage failure; a capture gap is possible" else ""
         ).joinToString("\n\n")
     }
 }

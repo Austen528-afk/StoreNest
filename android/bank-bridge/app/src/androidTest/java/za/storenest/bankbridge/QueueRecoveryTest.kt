@@ -42,15 +42,40 @@ class QueueRecoveryTest {
                 val row = requireNotNull(box.claim(System.currentTimeMillis()))
                 output.put("leaseId",row.id)
             }
+            "migration" -> {
+                val name = "fixture-v2.db"
+                val sample = SyntheticEvidence.generate(3500)
+                c.openOrCreateDatabase(name,0,null).use { old ->
+                    old.execSQL("CREATE TABLE synthetic_queue(id TEXT NOT NULL PRIMARY KEY, body TEXT NOT NULL, captured TEXT NOT NULL)")
+                    old.execSQL("""CREATE TABLE synthetic_observations(instance TEXT NOT NULL PRIMARY KEY,
+                        evidenceId TEXT NOT NULL,cents INTEGER NOT NULL,reference TEXT,reason TEXT NOT NULL,review INTEGER NOT NULL)""")
+                    old.execSQL("INSERT INTO synthetic_queue VALUES(?,?,?)",arrayOf(sample.id,sample.body,sample.captured))
+                    old.version = 2
+                }
+                val upgraded = BridgeDb.builder(c,name).build()
+                try {
+                    val out = upgraded.outbox()
+                    out.enroll(Enrollment(device=java.util.UUID.randomUUID().toString(),fingerprint="fixture",state="active"))
+                    val now = System.currentTimeMillis()
+                    val dead = requireNotNull(out.claim(now))
+                    assertEquals(sample.id,dead.id)
+                    assertArrayEquals(sample.body.toByteArray(),dead.bytes)
+                    assertNull(out.claim(now+1))
+                    val recovered = requireNotNull(out.claim(now+90_001))
+                    assertNotEquals(dead.lease,recovered.lease)
+                    assertEquals(0,out.finish(dead.id,dead.lease!!,"acknowledged",0,null,"obsolete",now,now))
+                    assertEquals(1,out.finish(recovered.id,recovered.lease!!,"retry",now,"network",null,null,now))
+                } finally { upgraded.close() }
+                c.deleteDatabase(name)
+            }
             "faults" -> {
                 val sample = SyntheticEvidence.generate(3500)
                 val sql = db.openHelper.writableDatabase
                 sql.execSQL("""CREATE TEMP TRIGGER injected_write BEFORE INSERT ON synthetic_queue
                     BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END""")
                 try {
-                    assertTrue(runCatching { db.queue().record(sample) }.isFailure)
+                    assertTrue(runCatching { QueueDiagnostics.persist(c) { db.queue().record(sample) } }.isFailure)
                     assertNull(db.queue().find(sample.id))
-                    QueueDiagnostics.storageFailure(c)
                     assertEquals("local_storage",QueueDiagnostics.lastError(c))
                 } finally { sql.execSQL("DROP TRIGGER injected_write") }
             }

@@ -42,12 +42,14 @@ abstract class BridgeDb : RoomDatabase() {
         }
         private var instance: BridgeDb? = null
         @Synchronized fun open(context: Context): BridgeDb =
-            instance ?: Room.databaseBuilder(context.applicationContext, BridgeDb::class.java, "synthetic.db")
+            instance ?: builder(context,"synthetic.db").build().also { instance = it }
+        internal fun builder(context: Context, name: String) =
+            Room.databaseBuilder(context.applicationContext, BridgeDb::class.java, name)
                 .addMigrations(addObservations, object : androidx.room.migration.Migration(2, 3) {
                     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = OutboxSchema.migrate(db)
                 }).addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = OutboxSchema.triggers(db)
-                }).build().also { instance = it }
+                })
     }
 }
 

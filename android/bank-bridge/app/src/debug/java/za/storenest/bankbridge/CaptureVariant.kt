@@ -19,7 +19,9 @@ object CaptureVariant {
     }
 
     fun receive(context: Context, sbn: StatusBarNotification, observed: Instant, active: () -> Boolean) {
-        capture(sbn.notification, Instant.ofEpochMilli(sbn.postTime), observed, active) { BridgeDb.open(context) }
+        QueueDiagnostics.persist(context) {
+            capture(sbn.notification, Instant.ofEpochMilli(sbn.postTime), observed, active) { BridgeDb.open(context) }
+        }
         UploadSchedule.wake(context)
     }
 

@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 object UploadSchedule {
+    val status get() = if (LabTransport.enabled) "Synthetic loopback TLS · Available after enrollment" else "Synthetic upload · Disabled"
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun wake(c: Context) {
         if (!LabTransport.enabled) return
@@ -57,6 +58,7 @@ class UploadWorker(c: Context,p: WorkerParameters): Worker(c,p) {
                         val delay = maxOf(Random.nextLong(ceiling/2,ceiling+1),result.delayMs)
                         box.defer(row,now+delay,result.reason!!,now,result.reason in setOf("rate_limit","storage_unavailable"))
                     }
+                    "acknowledged" -> box.acknowledge(row,requireNotNull(result.receipt),now)
                     "auth_review" -> {
                         QueueDiagnostics.error(context,result.reason!!)
                         box.pauseAuth(row,now)

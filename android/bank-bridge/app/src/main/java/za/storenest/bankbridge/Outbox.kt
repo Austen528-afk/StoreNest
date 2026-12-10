@@ -70,6 +70,13 @@ abstract class Outbox {
     @Transaction open fun defer(row: UploadRow, due: Long, category: String, now: Long, global: Boolean) {
         if (finish(row.id, row.lease!!, "retry", due, category, null, null, now) == 1 && global) cooldown(due)
     }
+    @Query("SELECT id FROM upload_queue WHERE receipt=:receipt") protected abstract fun receiptOwner(receipt: String): String?
+    @Transaction open fun acknowledge(row: UploadRow, receipt: String, now: Long) {
+        val owner = receiptOwner(receipt)
+        if (owner != null && owner != row.id) {
+            finish(row.id,row.lease!!,"quarantined",0,"receipt_conflict",null,null,now)
+        } else finish(row.id,row.lease!!,"acknowledged",0,null,receipt,now,now)
+    }
     @Transaction open fun pauseAuth(row: UploadRow, now: Long) {
         if (finish(row.id, row.lease!!, "retry", now, "auth_review", null, null, now) == 1) changeEnrollment("auth_review")
     }

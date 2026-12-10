@@ -79,7 +79,8 @@ async function main(){
   await new Promise(r=>tls.listen(54335,"127.0.0.1",r));
   try{
     await adb("reverse","tcp:54335","tcp:54335");
-    await stage("faults");
+    await stage("migration");await stage("faults");
+    console.log("PASS: historical v2 body backfill and stale lease fencing");
     await network(false);
     const capacity=await stage("seed",{count:1000});
     assert.equal(capacity.network,false);assert.equal(capacity.counts.queued,1000);
@@ -97,9 +98,8 @@ async function main(){
     await network(false);
     const offline=await stage("seed",{count:40});assert.equal(offline.network,false);assert.equal(offline.counts.queued,40);
     const leased=await stage("lease");assert.ok(leased.leaseId);
-    await adb("shell","am","force-stop",pkg);await launch();await reboot();
-    await launch();
-    assert.equal(await count(),0);fault="lost";await network(true);
+    await adb("shell","am","force-stop",pkg);await launch();fault="lost";await reboot();
+    assert.equal(await count(),0);await network(true);
     await waitFor(async()=>await count()===40 && attempts.some(a=>a.status===200),"automatic drain of 40 and lost-ACK replay");
     await delay(2000);
     const done=await stage("inspect");assert.equal(done.counts.acknowledged,40);assert.equal(done.hash,offline.hash);

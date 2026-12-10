@@ -124,9 +124,11 @@ test("atomic concurrent commit, lost ACK retry, nonce replay, conflict and disti
   const raw=body(), initial=await count("queue"), h=headers(a,raw);
   const pair=await Promise.all([send(a,raw,h),send(a,raw,h)]);
   assert.deepEqual(pair.map(x=>x.code).sort(),[202,401]);
-  const receipt=pair.find(x=>x.code===202).receipt;
+  const first=pair.find(x=>x.code===202);
+  const receipt=first.receipt;
+  assert.equal(first.evidence_id,JSON.parse(raw).evidence_id);assert.equal(first.body_sha256,P.sha(raw));
   const retries=await Promise.all(Array.from({length:10},()=>send(a,raw)));
-  assert.ok(retries.every(r=>r.code===200 && r.receipt===receipt));
+  assert.ok(retries.every(r=>r.code===200 && r.receipt===receipt && r.evidence_id===first.evidence_id && r.body_sha256===first.body_sha256));
   const conflict=raw.replace("3500","3501");
   for(let i=0;i<2;i++)assert.equal((await send(a,conflict)).code,409);
   assert.equal((await root.query("select * from bridge.conflicts where receipt=$1",[receipt])).rowCount,1);

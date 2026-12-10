@@ -7,7 +7,8 @@ object DeveloperPanel {
 
     private fun show(a: BridgeActivity) {
         a.page("Developer testing")
-        a.line("Synthetic test data only. Events stay on this device.")
+        a.line(if (LabTransport.enabled) "Synthetic evidence can be sent to the enrolled local TLS receiver."
+            else "Synthetic test data only. Events stay on this device.")
         a.line("R30 coverage · " + CoverageThreshold().describe(3000))
         fun add(label: String, build: (LocalQueue) -> List<TestRow>) {
             a.button(label) {
