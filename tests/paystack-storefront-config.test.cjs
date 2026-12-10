@@ -70,3 +70,10 @@ test("integration Preview rejects production database response in customer and o
   assert.match(customer, /if \(!response\.ok\) throw new Error/);
   assert.match(owner, /if\(!response\.ok\)throw new Error/);
 });
+
+test("EFT branch can use only the isolated checkout database with card payments disabled", () => {
+  const env = { ...TEST_ENV, VERCEL_GIT_COMMIT_REF: "feat/eft-realtime-detection" };
+  assert.equal(resolveStorefrontConfig(env).paystackEnabled, false);
+  assert.throws(() => resolveStorefrontConfig({ ...env, STORENEST_PAYMENT_SUPABASE_URL:
+    "https://cypbjzbagezdelmemuhb.supabase.co" }), /does not match/);
+});

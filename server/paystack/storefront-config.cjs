@@ -18,14 +18,14 @@ const PRODUCTION_CONFIG = Object.freeze({
 function resolveStorefrontConfig(env = process.env) {
   if (env.VERCEL_ENV === "production") return PRODUCTION_CONFIG;
 
-  if (env.VERCEL_ENV !== "preview" || ![PAYMENT_BRANCH, "feat/paystack-main-integration"].includes(env.VERCEL_GIT_COMMIT_REF)) {
+  if (env.VERCEL_ENV !== "preview" || ![PAYMENT_BRANCH, "feat/paystack-main-integration", "feat/eft-realtime-detection"].includes(env.VERCEL_GIT_COMMIT_REF)) {
     throw new Error("Storefront database access is disabled on this deployment.");
   }
 
   const url = validateSupabaseUrl(env.STORENEST_PAYMENT_SUPABASE_URL, PAYMENT_PREVIEW_PROJECT_REF);
   const publishableKey = validatePublishableKey(env.STORENEST_PAYMENT_SUPABASE_PUBLISHABLE_KEY);
   return Object.freeze({ url, publishableKey, environment: "payment-preview",
-    paystackEnabled: getPaymentAccess(env).allowed });
+    paystackEnabled: env.VERCEL_GIT_COMMIT_REF !== "feat/eft-realtime-detection" && getPaymentAccess(env).allowed });
 }
 
 function validateSupabaseUrl(value, expectedProjectRef) {

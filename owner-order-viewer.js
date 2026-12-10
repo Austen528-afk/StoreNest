@@ -20,8 +20,8 @@
  }
  function render(order){
   const ref=String(order.id).replace(/-/g,"").slice(0,8).toUpperCase();
-  const statusLabels={new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
-  const payment=order.payment_method==="card"?"Pay with card":"Pay on collection";
+  const statusLabels={awaiting_payment:"Awaiting payment",new:"Awaiting acceptance",accepted:"Order received",preparing:"In progress",prepared:"Prepared",ready:"Ready for collection",completed:"Collected",cancelled:"Cancelled"};
+  const payment=order.payment_method==="eft"?"EFT (Bank Transfer)":order.payment_method==="card"?"Pay with card":"Pay on collection";
   const paymentRecord=order.payment_status==="paid"?"Marked paid in order record":order.payment_status==="pending"&&order.payment_method==="card"?"Card payment not processed (preview)":order.payment_status==="pending"?"Payment status pending":order.payment_status==="unpaid"?"Payment not recorded":order.payment_status==="failed"?"Payment failed":order.payment_status==="refunded"?"Refund recorded":"Payment status unavailable";
   const status=statusLabels[order.status]||"New";
   const items=Array.isArray(order.items)?order.items:[];

@@ -105,7 +105,7 @@ jobs:
               psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql
             fi
             case "$(basename "$file")" in
-              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql)
+              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql|20261210120000_expected_eft_checkout.sql)
                 echo "::endgroup::"
                 continue
                 ;;
