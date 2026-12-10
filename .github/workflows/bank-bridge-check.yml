@@ -23,3 +23,16 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: gradle :app:assembleDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintDebug --no-daemon --stacktrace
+      - name: Allow the runner to use its emulator accelerator
+        run: |
+          if [ -c /dev/kvm ] && [ ! -w /dev/kvm ]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+      - name: Exercise the shell on a disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: android/bank-bridge
+          script: python3 checks/emulator_smoke.py
