@@ -1,5 +1,6 @@
 -- Run after the disposable full migration replay and synthetic historical financial fixtures.
 begin;
+\ir ../postgres/primary-schema-approval-control-fixture.sql
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000000101');
 insert into public.customer_profiles(user_id,profile_name,place)
 values ('00000000-0000-4000-8000-000000000101','Synthetic customer','Local test');
