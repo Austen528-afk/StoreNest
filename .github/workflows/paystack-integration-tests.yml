@@ -105,7 +105,7 @@ jobs:
               psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/booking-order-legacy-base.sql
             fi
             case "$(basename "$file")" in
-              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql|20261210120000_expected_eft_checkout.sql)
+              20261128233000_card_financial_ledger_and_atomic_reconciliation.sql|20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql|20261129130000_paystack_api_wrappers_and_order_gate.sql|20261129193000_attach_storefront_order_price_validation.sql|20261203150000_paystack_zero_customer_adjustment.sql|20261207170000_paystack_reservation_order_sync.sql|20261210120000_expected_eft_checkout.sql|20261210130000_development_eft_events.sql|20261210140000_development_eft_detection.sql|20261210150000_development_eft_matching.sql)
                 echo "::endgroup::"
                 continue
                 ;;
@@ -144,6 +144,15 @@ jobs:
               echo "::group::$(basename "$file")"
               psql --no-password --set=ON_ERROR_STOP=1 --file="$file"
               echo "::endgroup::"
+          done
+      - name: Apply EFT migrations to the historical fixture
+        run: |
+          set -e
+          for file in supabase/migrations/20261210120000_expected_eft_checkout.sql \
+            supabase/migrations/20261210130000_development_eft_events.sql \
+            supabase/migrations/20261210140000_development_eft_detection.sql \
+            supabase/migrations/20261210150000_development_eft_matching.sql; do
+            psql -X --no-password -1 --set=ON_ERROR_STOP=1 --file="$file"
           done
       - name: Verify synthetic historical orders and fees survived all Paystack migrations
         run: psql --no-password --set=ON_ERROR_STOP=1 --file=tests/postgres/primary-financial-historical-after-paystack.sql

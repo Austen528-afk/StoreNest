@@ -113,6 +113,7 @@ async function run(){
     assert.equal(sql("select count(*) from "+history+" where detection_state='detected' and attempts=2 and retry_at is null and error_sqlstate is null"),"1");
     console.log("PASS historical backfill, lifecycle reordering, isolated inspection and automatic durable retry");
     assert.equal(snapshot(),before);
+    await require("./eft-matching-cases.cjs")({dir,cli,sql,snapshot});
     console.log("PASS simulator CLI -> local receiver -> PostgREST -> PostgreSQL; 17 synthetic rows, retry after HTTP 503, all scenarios, financial records unchanged");
   }finally{await stop(worker);await stop(server);await rm(dir,{recursive:true,force:true});}
 }
