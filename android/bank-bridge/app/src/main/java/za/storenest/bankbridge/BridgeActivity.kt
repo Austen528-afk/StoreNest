@@ -70,7 +70,7 @@ class BridgeActivity : ComponentActivity() {
     fun line(value: String): TextView = TextView(this).apply {
         text = value
         textSize = 17f
-        layout.addView(this)
+        this@BridgeActivity.layout.addView(this)
     }
     fun button(label: String, click: () -> Unit) {
         layout.addView(Button(this).apply { text = label; setOnClickListener { click() } })

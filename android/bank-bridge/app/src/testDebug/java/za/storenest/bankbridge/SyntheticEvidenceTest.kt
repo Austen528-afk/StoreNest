@@ -36,6 +36,26 @@ class SyntheticEvidenceTest {
         for (body in bad) assertTrue("Expected rejection", runCatching { SyntheticEvidence.validate(body) }.isFailure)
     }
 
+    @Test fun repeatAndConflictPreserveOriginalWhileSameAmountsStayDistinct() {
+        val queue = object : LocalQueue() {
+            val entries = mutableMapOf<String, TestRow>()
+            override fun insert(row: TestRow): Long =
+                if (entries.putIfAbsent(row.id, row) == null) entries.size.toLong() else -1L
+            override fun find(id: String) = entries[id]
+            override fun count() = entries.size
+            override fun last() = entries.values.lastOrNull()
+        }
+        val first = SyntheticEvidence.generate(3500)
+        val second = SyntheticEvidence.generate(3500)
+        assertEquals("Stored", queue.record(first))
+        assertEquals("Duplicate ignored", queue.record(first))
+        val conflict = SyntheticEvidence.validate(first.body.replace("\"amount_cents\":3500", "\"amount_cents\":3000"))
+        assertEquals("Conflicting ID rejected", queue.record(conflict))
+        assertEquals(first, queue.find(first.id))
+        assertEquals("Stored", queue.record(second))
+        assertEquals(2, queue.count())
+    }
+
     @Test fun accessRevocationOverridesPreviousConnection() {
         assertEquals("Access off", ListenerHealth.label(false, true))
         assertEquals("Access off", ListenerHealth.label(false, false))
