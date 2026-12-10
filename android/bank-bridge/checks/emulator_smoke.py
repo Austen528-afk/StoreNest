@@ -35,6 +35,10 @@ def tap(label):
 def main():
     assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
     adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+    adb("install", "-r", "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
+    suite = adb("shell", "am", "instrument", "-w", PKG + ".test/androidx.test.runner.AndroidJUnitRunner")
+    assert "OK (1 test)" in suite, suite
+    print("PASS: 40 and 100 concurrent synthetic observations plus replays, revisions and quarantine in Room")
     manifest = adb("shell", "dumpsys", "package", PKG)
     for permission in ("INTERNET", "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "BIND_ACCESSIBILITY_SERVICE"):
         assert "android.permission." + permission not in manifest, permission
@@ -60,6 +64,22 @@ def main():
     find("Local synthetic queue readable · 1 entries", partial=True)
     tap("Run local queue health check")
     find("Local worker · SUCCEEDED", partial=True)
+    adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+    adb("shell", "cmd", "notification", "allow_listener", COMPONENT)
+    try:
+        find("Listener · Connected", partial=True)
+        # Shell uses a copied fixture title, with a different posting package and signer.
+        adb("shell", "cmd", "notification", "post", "-t", "'StoreNest synthetic fixture v1'",
+            "foreign", "'CREDIT|ZAR|30.01|SN0123456789ABCD'")
+        for expected in (2, 3):
+            tap("Developer testing")
+            tap("Post synthetic parser fixture")
+            find("Posted synthetic R30.01 fixture", partial=True)
+            tap("Connection status")
+            find(f"Local synthetic queue readable · {expected} entries", partial=True)
+    finally:
+        adb("shell", "cmd", "notification", "disallow_listener", COMPONENT)
+    print("PASS: Android callbacks from own signed debug APK, foreign post ignored, identical content and reused slot")
     print("PASS: optional access, grant, binding, revocation, Keystore identity, synthetic insert/replay and local worker")
 
 

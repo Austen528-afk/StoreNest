@@ -8,6 +8,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "za.storenest.bankbridge"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 28
         targetSdk = 35
         versionCode = 1
@@ -26,5 +27,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.2")
     implementation("androidx.work:work-runtime:2.10.1")
     debugImplementation("com.google.code.gson:gson:2.11.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
     testImplementation("junit:junit:4.13.2")
 }

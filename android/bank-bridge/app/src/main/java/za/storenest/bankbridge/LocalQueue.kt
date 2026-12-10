@@ -27,14 +27,22 @@ abstract class LocalQueue {
     }
 }
 
-@Database(entities = [TestRow::class], version = 1, exportSchema = false)
+@Database(entities = [TestRow::class, FixtureObservation::class], version = 2, exportSchema = false)
 abstract class BridgeDb : RoomDatabase() {
     abstract fun queue(): LocalQueue
+    abstract fun observations(): FixtureObservations
     companion object {
+        private val addObservations = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE synthetic_observations (instance TEXT NOT NULL PRIMARY KEY,
+                    evidenceId TEXT NOT NULL, cents INTEGER NOT NULL, reference TEXT, reason TEXT NOT NULL,
+                    review INTEGER NOT NULL)""")
+            }
+        }
         private var instance: BridgeDb? = null
         @Synchronized fun open(context: Context): BridgeDb =
             instance ?: Room.databaseBuilder(context.applicationContext, BridgeDb::class.java, "synthetic.db")
-                .build().also { instance = it }
+                .addMigrations(addObservations).build().also { instance = it }
     }
 }
 

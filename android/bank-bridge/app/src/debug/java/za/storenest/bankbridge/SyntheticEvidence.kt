@@ -21,15 +21,19 @@ object SyntheticEvidence {
         val time = Instant.now().toString()
         val ref = if (missing) null else "SN" + UUID.randomUUID().toString()
             .replace("-", "").takeLast(14).uppercase(java.util.Locale.ROOT)
+        return observation(cents, ref, time, time, 1)
+    }
+
+    fun observation(cents: Long, reference: String?, posted: String, captured: String, parser: Int): TestRow {
         val body = JsonObject().apply {
             addProperty("version", 1)
-            addProperty("parser_version", 1)
+            addProperty("parser_version", parser)
             constants.forEach { (key, value) -> addProperty(key, value) }
             addProperty("evidence_id", UUID.randomUUID().toString())
             addProperty("amount_cents", cents)
-            addProperty("reference", ref)
-            addProperty("posted_at", time)
-            addProperty("captured_at", time)
+            addProperty("reference", reference)
+            addProperty("posted_at", posted)
+            addProperty("captured_at", captured)
         }.toString()
         return validate(body)
     }

@@ -22,7 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - run: gradle :app:assembleDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintDebug --no-daemon --stacktrace
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintDebug --no-daemon --stacktrace
       - name: Allow the runner to use its emulator accelerator
         run: |
           if [ -c /dev/kvm ] && [ ! -w /dev/kvm ]; then

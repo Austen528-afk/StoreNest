@@ -42,6 +42,7 @@ class BridgeActivity : ComponentActivity() {
         setContentView(scroll)
         welcome()
         ListenerHealth.connected.observe(this) { refreshDeviceStatus() }
+        ListenerHealth.captureIssue.observe(this) { refreshDeviceStatus() }
         runLocal({ DeviceIdentity.fingerprint() }) { device = it; refreshDeviceStatus() }
     }
 
@@ -133,7 +134,8 @@ class BridgeActivity : ComponentActivity() {
             "Local device identity · $device",
             "Server enrollment · Disabled",
             "Internet · $internet",
-            "Cloud transmission · Disabled"
+            "Cloud transmission · Disabled",
+            ListenerHealth.captureIssue.value.orEmpty()
         ).joinToString("\n\n")
     }
 }

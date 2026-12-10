@@ -8,6 +8,7 @@ object DeveloperPanel {
     private fun show(a: BridgeActivity) {
         a.page("Developer testing")
         a.line("Synthetic test data only. Events stay on this device.")
+        a.line("R30 coverage · " + CoverageThreshold().describe(3000))
         fun add(label: String, build: (LocalQueue) -> List<TestRow>) {
             a.button(label) {
                 a.runLocal({
@@ -28,6 +29,7 @@ object DeveloperPanel {
         add("Two R35.00 events with different references") {
             listOf(SyntheticEvidence.generate(3500), SyntheticEvidence.generate(3500))
         }
+        a.button("Post synthetic parser fixture") { FixturePublisher.post(a) }
         a.button("Connection status") { a.status() }
     }
 }
