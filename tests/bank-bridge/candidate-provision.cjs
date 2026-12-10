@@ -9,7 +9,7 @@ const {Client}=require("../../server/bank-bridge/node_modules/pg");
     const password=process.env.BRIDGE_MATCH_PASSWORD;
     assert.match(password,/^[a-f0-9]{64}$/);
     await db.query("alter role bridge_match_local login password '"+password+"'");
-    const orders=await db.query("select count(*) from storenest_private.eft_payment_orders");
+    const orders=await db.query("select count(*)::int from storenest_private.eft_payment_orders");
     assert.equal(orders.rows[0].count,2);
   } finally { await db.end(); }
 })().catch(e=>{console.error(e.message);process.exitCode=1;});
