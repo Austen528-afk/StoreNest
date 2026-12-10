@@ -45,7 +45,9 @@ def main():
         assert "android.permission." + permission not in manifest, permission
     adb("shell", "wm", "size", "1080x3000")
     adb("shell", "wm", "density", "240")
-    adb("shell", "am", "start", "-n", PKG + "/za.storenest.bankbridge.BridgeActivity")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-n", PKG + "/za.storenest.bankbridge.BridgeActivity")
     tap("Continue to status")
     find("Notification access · Off", partial=True)
     find("Cloud transmission · Disabled", partial=True,
