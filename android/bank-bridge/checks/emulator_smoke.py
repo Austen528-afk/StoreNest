@@ -36,7 +36,8 @@ def main():
     assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
     adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
     adb("install", "-r", "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
-    suite = adb("shell", "am", "instrument", "-w", PKG + ".test/androidx.test.runner.AndroidJUnitRunner")
+    suite = adb("shell", "am", "instrument", "-w", "-e", "class",
+                "za.storenest.bankbridge.FixtureQueueTest", PKG + ".test/androidx.test.runner.AndroidJUnitRunner")
     assert "OK (1 test)" in suite, suite
     print("PASS: 40 and 100 concurrent synthetic observations plus replays, revisions and quarantine in Room")
     manifest = adb("shell", "dumpsys", "package", PKG)

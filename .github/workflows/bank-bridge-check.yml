@@ -2,17 +2,54 @@ name: Bank Bridge Android checks
 on:
   push:
     branches: [feat/bank-notification-bridge]
-    paths: ['android/bank-bridge/**', '.github/workflows/bank-bridge-check.yml']
+    paths: ['android/bank-bridge/**', 'server/bank-bridge/**', 'tests/bank-bridge/**', 'api/paystack.js', 'vercel.json', '.github/workflows/bank-bridge-check.yml']
 permissions:
   contents: read
 jobs:
   android:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-postgres
+        ports: ['127.0.0.1:55432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      BRIDGE_TEST_PG_PASSWORD: disposable-ci-postgres
+      BRIDGE_DEV_RECEIVER: enabled
+      BRIDGE_DEV_ENROLLMENT: enabled
+      BRIDGE_CHECK_EFT: 'yes'
+      NODE_ENV: development
     defaults:
       run:
         working-directory: android/bank-bridge
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare disposable receiver credentials
+        run: |
+          for role in RX ENROLL ADMIN; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "BRIDGE_${role}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+      - name: Test receiver and financial isolation in local PostgreSQL
+        working-directory: .
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '55432'
+          PGDATABASE: bridge_step4_dev
+          PGUSER: postgres
+          PGPASSWORD: disposable-ci-postgres
+        run: |
+          npm ci --ignore-scripts --prefix server/bank-bridge
+          node tests/bank-bridge/setup.cjs
+          bash tests/bank-bridge/financial-fixture.sh
+          node --test tests/bank-bridge/receiver.test.cjs
+          node --test tests/*.test.cjs payments/*.test.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,4 +72,6 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: android/bank-bridge
-          script: python3 checks/emulator_smoke.py
+          script: |
+            python3 checks/emulator_smoke.py
+            node ../../tests/bank-bridge/emulator-proof.cjs

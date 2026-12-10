@@ -9,7 +9,7 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 object DeviceIdentity {
-    private const val alias = "bridge-device-v1"
+    internal const val alias = "bridge-device-v1"
 
     @Synchronized fun fingerprint(): String {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
