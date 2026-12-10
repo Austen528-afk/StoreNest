@@ -92,6 +92,12 @@ class QueueRecoveryTest {
                 counts.put(state,counts.optInt(state)+1)
             }
         }
+        args.getString("receiptFor")?.let { id ->
+            db.openHelper.readableDatabase.query("SELECT receipt FROM upload_queue WHERE id=? AND state='acknowledged'",arrayOf(id)).use {
+                check(it.moveToFirst())
+                output.put("receiptForLost",it.getString(0))
+            }
+        }
         output.put("counts",counts).put("size",rows.size).put("hash",
             MessageDigest.getInstance("SHA-256").digest(rows.joinToString("\n").toByteArray())
                 .joinToString("") { "%02x".format(it) })

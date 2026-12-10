@@ -100,10 +100,34 @@ async function main(){
     const leased=await stage("lease");assert.ok(leased.leaseId);
     await adb("shell","am","force-stop",pkg);await launch();fault="lost";await reboot();
     assert.equal(await count(),0);await network(true);
-    await waitFor(async()=>await count()===40 && attempts.some(a=>a.status===200),"automatic drain of 40 and lost-ACK replay");
+    let lastProgress = "";
+    try {
+      await waitFor(async()=>{
+        const committed = await count();
+        const responses = {};
+        for (const attempt of attempts) {
+          const code = attempt.status || "disconnected";
+          responses[code] = (responses[code] || 0) + 1;
+        }
+        const progress = JSON.stringify({generated:40,queuedOffline:40,requests:attempts.length,committed,responses});
+        if (progress !== lastProgress) console.log("Reconnect",progress);
+        lastProgress = progress;
+        return committed===40 && attempts.some(a=>a.status===200);
+      },"automatic drain of 40 and lost-ACK replay");
+    } catch (error) {
+      const jobs = await adb("shell","dumpsys","jobscheduler",pkg);
+      console.error(jobs.split("\n").filter(line=>/Required constraints:|Satisfied constraints:|Unsatisfied constraints:|Standby bucket:|Ready:/.test(line)).slice(-45).join("\n"));
+      const reverse = await adb("reverse","--list");
+      const local = await stage("inspect");
+      console.error("Timeout state",JSON.stringify({counts:local.counts,network:local.network,
+        enrollment:local.enrollment,error:local.error,loopbackForward:reverse.includes("tcp:54335 tcp:54335")}));
+      throw error;
+    }
     await delay(2000);
     const done=await stage("inspect");assert.equal(done.counts.acknowledged,40);assert.equal(done.hash,offline.hash);
     const retry=attempts.find(a=>a.status===200),first=attempts.find(a=>a.id===retry.id && a.status===202);
+    const saved = await stage("inspect",{receiptFor:retry.id});
+    assert.equal(saved.receiptForLost,first.receipt);
     assert.equal(retry.digest,first.digest);assert.equal(retry.receipt,first.receipt);
     assert.notEqual(retry.sig,first.sig);assert.notEqual(retry.nonce,first.nonce);
     assert.notEqual(retry.ts,first.ts);
@@ -131,7 +155,9 @@ async function main(){
     assert.equal((await stage("inspect")).enrollment,"auth_review");
     const blocked=await stage("revoke");assert.equal(blocked.counts.revoked,1);
     assert.equal(await count(),45);
-    assert.deepEqual(await snapshot(db),before);
+    const after=await snapshot(db);
+    assert.deepEqual(after,before);
+    console.log("Unchanged PostgreSQL table snapshots",JSON.stringify(after));
     console.log("PASS: 503 and 429 backoff, malformed ACK quarantine, revoked device/authentication hold and financial/EFT table isolation");
   }finally{await network(true);await new Promise(r=>tls.close(r));await receiver.close();await skewed.close();await db.end();await admin.end();}
 }
