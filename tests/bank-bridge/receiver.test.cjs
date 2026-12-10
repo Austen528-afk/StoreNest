@@ -209,7 +209,7 @@ test("RLS and least privilege across all Bridge tables and entrypoints",async()=
     const {rows}=await root.query("select c.relrowsecurity rls,has_table_privilege($1,c.oid,'select,insert,update,delete,truncate') direct from pg_class c where c.relnamespace='bridge'::regnamespace and relkind='r'",[role]);
     assert.ok(rows.length>=9 && rows.every(r=>r.rls && !r.direct));
     const {rows:fns}=await root.query("select proname from pg_proc where pronamespace='bridge'::regnamespace and has_function_privilege($1,oid,'execute') order by proname",[role]);
-    const allow={bridge_rx_local:["accept","key_for"],bridge_admin_local:["approve_destination","issue","revoke_device"],bridge_enroll_local:["redeem"]};
+    const allow={bridge_rx_local:["accept","key_for"],bridge_admin_local:["approve_destination","bind_destination","issue","redrive_candidate","revoke_device"],bridge_enroll_local:["redeem"]};
     assert.deepEqual(fns.map(f=>f.proname),allow[role] || []);
   }
 });

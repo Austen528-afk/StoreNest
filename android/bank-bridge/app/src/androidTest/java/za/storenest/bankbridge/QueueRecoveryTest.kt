@@ -24,6 +24,22 @@ class QueueRecoveryTest {
                 })
                 UploadSchedule.recover(c)
             }
+            "notification" -> {
+                val reference = requireNotNull(args.getString("reference"))
+                require(reference.matches(Regex("SN[0-9A-F]{14}")))
+                val manager = c.getSystemService(android.app.NotificationManager::class.java)
+                val channel = "candidate_fixture"
+                manager.createNotificationChannel(android.app.NotificationChannel(channel, "Candidate fixture",
+                    android.app.NotificationManager.IMPORTANCE_LOW))
+                val note = android.app.Notification.Builder(c,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(FixtureParser.TITLE).setContentText("CREDIT|ZAR|35.00|$reference")
+                    .addExtras(android.os.Bundle().apply { putString(CaptureVariant.INSTANCE,java.util.UUID.randomUUID().toString()) })
+                    .build()
+                manager.notify(86,note)
+                val deadline = android.os.SystemClock.elapsedRealtime()+15000
+                while (box.heartbeat().pending+box.heartbeat().leased==0 && box.heartbeat().lastAck==null &&
+                        android.os.SystemClock.elapsedRealtime()<deadline) Thread.sleep(100)
+            }
             "seed" -> {
                 val count = args.getString("count")!!.toInt()
                 require(count in 1..1000)

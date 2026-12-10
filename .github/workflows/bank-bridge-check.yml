@@ -31,7 +31,7 @@ jobs:
           node-version: '24'
       - name: Prepare disposable receiver credentials
         run: |
-          for role in RX ENROLL ADMIN; do
+          for role in RX ENROLL ADMIN MATCH; do
             value=$(openssl rand -hex 32)
             echo "::add-mask::$value"
             echo "BRIDGE_${role}_PASSWORD=$value" >> "$GITHUB_ENV"
@@ -48,6 +48,10 @@ jobs:
           npm ci --ignore-scripts --prefix server/bank-bridge
           node tests/bank-bridge/setup.cjs
           bash tests/bank-bridge/financial-fixture.sh
+          psql -X -v ON_ERROR_STOP=1 -f server/bank-bridge/migrations/002_candidate_matching.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/bank-bridge/candidate-checkout.sql
+          node tests/bank-bridge/candidate-provision.cjs
+          psql -X -v ON_ERROR_STOP=1 -f tests/bank-bridge/candidate-cases.sql
           node --test tests/bank-bridge/receiver.test.cjs
           node --test tests/*.test.cjs payments/*.test.cjs
       - uses: actions/setup-java@v4

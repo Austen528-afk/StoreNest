@@ -161,6 +161,8 @@ async function main(){
     assert.deepEqual(after,before);
     console.log("Unchanged PostgreSQL table snapshots",JSON.stringify(after));
     console.log("PASS: 503 and 429 backoff, malformed ACK quarantine, revoked device/authentication hold and financial/EFT table isolation");
+    await require("./candidate-emulator.cjs").verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,
+      dropAck:()=>{fault="lost";}});
   }finally{await network(true);await new Promise(r=>tls.close(r));await receiver.close();await skewed.close();await db.end();await admin.end();}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});
