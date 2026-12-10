@@ -22,11 +22,18 @@ class FixtureQueueTest {
             var total = 0
             for (size in listOf(40, 100)) {
                 val ids = List(size) { UUID.randomUUID() }
-                val results = pool.invokeAll((ids + ids).shuffled().map { id -> Callable {
-                    FixtureStore.record(db, id, decision, posted, captured)
-                } }).map { it.get() }
-                assertEquals(size, results.count { it == "Stored" })
-                assertEquals(size, results.count { it == "Repeat" })
+                // Reuse some contents exactly and give others distinct references at the same amount.
+                val fixtures = ids.mapIndexed { index, id ->
+                    val ref = if (index % 2 == 0) "SN0123456789ABCD" else "SN%014X".format(index)
+                    android.app.Notification.Builder(context, "fixture-tests")
+                        .setContentTitle(FixtureParser.TITLE).setContentText("CREDIT|ZAR|35.00|$ref")
+                        .addExtras(android.os.Bundle().apply { putString(CaptureVariant.INSTANCE, id.toString()) })
+                        .build()
+                }
+                pool.invokeAll((fixtures + fixtures).shuffled().map { fixture -> Callable {
+                    CaptureVariant.capture(fixture, posted, captured, { true }) { db }
+                } }).forEach { it.get() }
+                assertEquals(size, ids.map { db.observations().get(it.toString())!!.evidenceId }.distinct().size)
                 total += size
                 assertEquals(total, db.queue().count())
                 val id = ids.first()
@@ -41,6 +48,12 @@ class FixtureQueueTest {
                 assertEquals("Review", FixtureStore.record(db, id, decision, posted, captured))
                 assertEquals(row, db.queue().find(observation.evidenceId))
             }
+            val summary = android.app.Notification.Builder(context, "fixture-tests")
+                .setGroup("test").setGroupSummary(true).setContentTitle(FixtureParser.TITLE)
+                .setContentText("CREDIT|ZAR|35.00|-")
+                .addExtras(android.os.Bundle().apply { putString(CaptureVariant.INSTANCE, UUID.randomUUID().toString()) })
+                .build()
+            CaptureVariant.capture(summary, posted, captured, { true }) { error("Group summary reached storage") }
             val secret = "OTP 123456"
             val rejected = FixtureParser.parse(FixtureParser.TITLE, secret)
             val unknown = UUID.randomUUID()

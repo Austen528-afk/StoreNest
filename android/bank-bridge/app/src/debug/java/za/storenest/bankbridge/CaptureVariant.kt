@@ -19,7 +19,11 @@ object CaptureVariant {
     }
 
     fun receive(context: Context, sbn: StatusBarNotification, observed: Instant, active: () -> Boolean) {
-        val n = sbn.notification
+        capture(sbn.notification, Instant.ofEpochMilli(sbn.postTime), observed, active) { BridgeDb.open(context) }
+    }
+
+    fun capture(n: Notification, posted: Instant, observed: Instant, active: () -> Boolean, db: () -> BridgeDb) {
+        if (!active() || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = n.extras ?: return
         val token = extras.getString(INSTANCE) ?: return
         val id = runCatching { UUID.fromString(token) }.getOrNull() ?: return
@@ -31,7 +35,7 @@ object CaptureVariant {
         val decision = if (extended.any(extras::containsKey)) Decision(Reason.UNSUPPORTED)
             else FixtureParser.parse(extras.getCharSequence(Notification.EXTRA_TITLE) as? String,
                 extras.getCharSequence(Notification.EXTRA_TEXT) as? String)
-        FixtureStore.record(BridgeDb.open(context), id, decision, Instant.ofEpochMilli(sbn.postTime), observed, active)
+        FixtureStore.record(db(), id, decision, posted, observed, active)
     }
 }
 
