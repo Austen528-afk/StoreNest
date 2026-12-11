@@ -10,7 +10,7 @@ const {createReceiver}=require("../../server/bank-bridge/receiver.cjs");
 const {openPool,one,issue}=require("../../server/bank-bridge/storage.cjs");
 const pkg="za.storenest.bankbridge.lab",component=pkg+"/za.storenest.bankbridge.BridgeActivity";
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-async function adb(...args){return (await exec("adb",["-e",...args],{timeout:150000})).stdout.trim();}
+async function adb(...args){try { return (await exec("adb",["-e",...args],{timeout:150000})).stdout.trim(); } catch { throw Error("Emulator command failed"); }}
 async function waitFor(check,label,timeout=240000){
   const end=Date.now()+timeout;
   do {if(await check())return;await delay(1500);}while(Date.now()<end);
@@ -20,7 +20,7 @@ async function stage(stage,args={}){
   const flags=Object.entries({stage,...args}).flatMap(([k,v])=>["-e",k,String(v)]);
   const out=await adb("shell","am","instrument","-w","-e","class","za.storenest.bankbridge.QueueRecoveryTest",...flags,
     pkg+".test/androidx.test.runner.AndroidJUnitRunner");
-  assert.ok(out.includes("OK (1 test)"),out);
+  assert.ok(out.includes("OK (1 test)"),"Android instrumentation stage failed: "+stage);
   return JSON.parse(await adb("shell","run-as",pkg,"cat","cache/lab-state.json"));
 }
 async function launch(){await adb("shell","am","start","-W","-n",component);}
@@ -92,7 +92,7 @@ async function main(){
     // Discard only the disposable capacity-test sandbox before creating the independent delivery cohort.
     await adb("shell","pm","clear",pkg);await network(true);
     const ident=await stage("inspect");
-    const dest=await one(admin,"select bridge.approve_destination() result"), ch=await issue(admin,dest,ident.key);
+    const dest=await require("./approved-destination.cjs")(admin), ch=await issue(admin,dest,ident.key);
     await stage("enroll",ch);
     const count=async()=>Number((await db.query("select count(*) n from bridge.evidence where device=$1",[ch.device])).rows[0].n);
     await network(false);
@@ -117,8 +117,6 @@ async function main(){
     } catch (error) {
       const jobs = await adb("shell","dumpsys","jobscheduler","-a",pkg);
       console.error(jobs.split("\n").filter(line=>/Required constraints:|Satisfied constraints:|Unsatisfied constraints:|Standby bucket:|Ready:/.test(line)).slice(-45).join("\n"));
-      const log = await adb("logcat","-d","-s","WM-WorkerWrapper:I","WM-SystemJobScheduler:D","WM-RescheduleReceiver:D","AndroidRuntime:E");
-      console.error(log.split("\n").filter(line=>/Worker result|Scheduling work|Reschedule|Exception|FATAL EXCEPTION/.test(line)).slice(-24).map(line=>line.replace(/[a-f0-9-]{36}/ig,"[id]")).join("\n"));
       const reverse = await adb("reverse","--list");
       const local = await stage("inspect");
       console.error("Timeout state",JSON.stringify({counts:local.counts,network:local.network,

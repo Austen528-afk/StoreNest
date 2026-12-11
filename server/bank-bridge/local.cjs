@@ -5,6 +5,7 @@ function localServer(options) {
   const receive=createReceiver(options);
   const server=http.createServer({headersTimeout:5000,requestTimeout:8000,maxHeaderSize:4096,
     connectionsCheckingInterval:1000},receive);
+  server.maxHeadersCount=0; // Enforce header count explicitly after the parser enforces its byte limit.
   server.maxConnections=32;
   server.setTimeout(8000,socket=>socket.destroy());
   server.on("close",()=>receive.close());

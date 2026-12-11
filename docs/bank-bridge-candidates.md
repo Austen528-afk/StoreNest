@@ -1,6 +1,6 @@
 # Step 6 synthetic checkout candidates
 
-Apply 002_candidate_matching.sql only to the disposable bridge_step4_dev database after the full application fixture. The checkout and Bridge schemas share that database in CI. The operator binds an approved Bridge destination once to the SHA-256 of the UTF-8 PostgreSQL JSONB array text containing bank name, account holder, account number and branch code, in that order, from an independently checked local fixture. An absent binding goes to review. The digest stays private. The matcher never receives account details.
+Apply 002_candidate_matching.sql only to the disposable bridge_step4_dev database after the full application fixture. The checkout and Bridge schemas share that database in CI. Apply the Step 7 security migration and use the [versioned approval procedure](bank-bridge-security.md) before enrollment. An absent binding goes to review. The digest stays private. The matcher never receives account details.
 
 The read-only checkout projection looks up the exact case-sensitive reference and checks the frozen destination, integer cents, customer ownership, pending order states, complete basket store set and existing verified claim. No financial row is locked. Device times describe observations. Posting must follow checkout creation, capture must follow posting, and processing and delivery must precede expiry. The five-minute capture clock allowance follows receiver freshness policy.
 

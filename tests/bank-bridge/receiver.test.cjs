@@ -66,8 +66,8 @@ before(async()=>{
   if(process.env.BRIDGE_CHECK_EFT==="yes") for(const t of ['"public"."storefront_orders"',
     '"storenest_private"."development_eft_events"','"storenest_private"."eft_dev_payment_claims"'])
     assert.ok(Object.hasOwn(baseline,t),t);
-  dest=await one(admin,"select bridge.approve_destination() result");
-  other=await one(admin,"select bridge.approve_destination() result");
+  dest=await require("./approved-destination.cjs")(admin);
+  other=await require("./approved-destination.cjs")(admin);
   a=await enroll();b=await enroll(other);
 });
 after(async()=>{try {assert.deepEqual(await snapshot(),baseline);}finally{if(server)await close(server);await admin.end();await root.end();}});
@@ -203,13 +203,79 @@ test("rate limits, storage outage and hosted/production gates",async()=>{
 });
 
 test("RLS and least privilege across all Bridge tables and entrypoints",async()=>{
-  const roles=["bridge_rx_local","bridge_admin_local","bridge_enroll_local"];
+  const roles=["bridge_rx_local","bridge_admin_local","bridge_enroll_local","bridge_match_local","bridge_review_local"];
   if(process.env.BRIDGE_CHECK_EFT==="yes") roles.push("anon","authenticated","service_role","eft_dev_ingestor");
   for(const role of roles){
     const {rows}=await root.query("select c.relrowsecurity rls,has_table_privilege($1,c.oid,'select,insert,update,delete,truncate') direct from pg_class c where c.relnamespace='bridge'::regnamespace and relkind='r'",[role]);
     assert.ok(rows.length>=9 && rows.every(r=>r.rls && !r.direct));
     const {rows:fns}=await root.query("select proname from pg_proc where pronamespace='bridge'::regnamespace and has_function_privilege($1,oid,'execute') order by proname",[role]);
-    const allow={bridge_rx_local:["accept","key_for"],bridge_admin_local:["approve_destination","bind_destination","issue","redrive_candidate","revoke_device"],bridge_enroll_local:["redeem"]};
+    const allow={bridge_review_local:["request_redrive","review_health"],bridge_match_local:["claim_candidates","decide_candidate","defer_candidate"],bridge_rx_local:["accept","key_for"],bridge_admin_local:["approve_verified","issue","revoke_device"],bridge_enroll_local:["redeem"]};
     assert.deepEqual(fns.map(f=>f.proname),allow[role] || []);
   }
+});
+
+test("independent destination approval uses versioned field boundaries and fails closed on drift",async()=>{
+  const {identity}=require("../../server/bank-bridge/destination.cjs");
+  const fields={bank_name:"TEST",account_holder:"TEST",account_number:"TEST ONLY",branch_code:"TEST"};
+  const digest=identity(fields);
+  const encoded=await one(root,"select bridge.identity_v1($1,$2,$3,$4) result",Object.values(fields));
+  assert.ok(digest.equals(encoded));
+  assert.ok(digest.equals(identity(Object.fromEntries(Object.entries(fields).reverse()))));
+  for(const changed of [{bank_name:"TES",account_holder:"TTEST"},{account_number:"TEST ONLY "},{branch_code:"OTHER"}]){
+    await assert.rejects(admin.query("select bridge.approve_verified($1)",[identity({...fields,...changed})]));
+  }
+  const unbound=await one(root,"select bridge.approve_destination() result");
+  await assert.rejects(issue(admin,unbound,keys().key));
+  const client=await root.connect();
+  try {
+    await client.query("begin");
+    await client.query("update storenest_private.eft_receiving_destination set branch_code='OTHER'");
+    assert.equal(await one(client,"select bridge.current_binding($1) result",[dest]),false);
+  } finally {await client.query("rollback");client.release();}
+});
+
+test("latest concurrent rotation wins and queued ingestion rechecks revocation at commit",async()=>{
+  const device=await enroll(), left=keys(),right=keys();
+  const challenges=await Promise.all([issue(admin,dest,left.key,device.device),issue(admin,dest,right.key,device.device)]);
+  const codes=await Promise.all([redeem(challenges[0],left),redeem(challenges[1],right)]);
+  assert.deepEqual(codes.map(r=>r.code).sort(),[201,401]);
+  const active={...(codes[0].code===201?left:right),device:device.device};
+  const raw=body(),h=headers(active,raw);
+  const lock=await root.connect();
+  try {
+    await lock.query("begin");await lock.query("select bridge.revoke_device($1)",[device.device]);
+    const upload=send(active,raw,h);
+    await lock.query("commit");
+    assert.equal((await upload).code,401);
+    assert.equal((await send(active,raw)).code,401);
+  } finally {await lock.query("rollback");lock.release();}
+});
+
+test("restricted roles cannot create objects, use Bridge sequences, write financial rows or claim EFT",async()=>{
+  for(const role of ["bridge_admin_local","bridge_rx_local","bridge_enroll_local","bridge_match_local","bridge_review_local"]){
+    const client=await root.connect();
+    try {
+      await client.query("set role "+role);
+      for(const sql of ["update public.storefront_orders set payment_status=payment_status where false",
+        "select public.ingest_dev_eft_event('{}',0,'')","select storenest_private.match_development_credit('','')",
+        "create table bridge.disallowed(n int)","select nextval('bridge.audit_id_seq')"])
+        await assert.rejects(client.query(sql),{code:"42501"});
+    } finally {await client.query("reset role");client.release();}
+  }
+});
+
+test("review commands preserve leases, require an active device and record the actor",async()=>{
+  const reviewer=openPool("review"),k=await enroll(),raw=body();
+  try {
+    const {receipt}=await send(k,raw);
+    const lease=crypto.randomUUID();
+    await root.query("update bridge.queue set lease=$2,due=now()+interval '1 minute' where receipt=$1",[receipt,lease]);
+    for(let i=0;i<2;i++) assert.equal(await one(reviewer,"select bridge.request_redrive($1) result",[receipt]),"scheduled");
+    assert.equal(await one(root,"select lease result from bridge.queue where receipt=$1",[receipt]),lease);
+    await admin.query("select bridge.revoke_device($1)",[k.device]);
+    assert.equal(await one(reviewer,"select bridge.request_redrive($1) result",[receipt]),"revoked");
+    assert.equal(await one(reviewer,"select bridge.request_redrive($1) result",[crypto.randomUUID()]),"unknown");
+    assert.ok((await reviewer.query("select * from bridge.review_health()")).rowCount===1);
+    assert.equal(await one(root,"select count(*)::int result from bridge.audit where actor='bridge_review_local' and event='operator_redrive' and detail like $1",[receipt+"%"]),3);
+  } finally {await reviewer.end();}
 });

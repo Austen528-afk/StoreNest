@@ -6,10 +6,10 @@ function enabled(env) {
     !["VERCEL","VERCEL_ENV","VERCEL_URL","AWS_LAMBDA_FUNCTION_NAME","K_SERVICE","NETLIFY","RENDER"]
       .some(k => Object.hasOwn(env,k));
 }
-const roles = {rx:"bridge_rx_local",enroll:"bridge_enroll_local",admin:"bridge_admin_local"};
+const roles = {rx:"bridge_rx_local",enroll:"bridge_enroll_local",admin:"bridge_admin_local",review:"bridge_review_local"};
 function openPool(kind,env = process.env) {
   if (!enabled(env) || !Object.hasOwn(roles,kind) ||
-      (kind !== "rx" && env.BRIDGE_DEV_ENROLLMENT !== "enabled")) throw Error("disabled");
+      (kind !== "rx" && kind !== "review" && env.BRIDGE_DEV_ENROLLMENT !== "enabled")) throw Error("disabled");
   const password = env["BRIDGE_" + kind.toUpperCase() + "_PASSWORD"];
   if (!password) throw Error("missing local credential");
   const {Pool} = require("pg");

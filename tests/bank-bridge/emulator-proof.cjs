@@ -6,7 +6,7 @@ const {localServer}=require("../../server/bank-bridge/local.cjs");
 const {openPool,one,issue}=require("../../server/bank-bridge/storage.cjs");
 const P=require("../../server/bank-bridge/protocol.cjs");
 const pkg="za.storenest.bankbridge.debug";
-function adb(...args){return execFileSync("adb",["-e",...args],{encoding:"utf8",timeout:60000});}
+function adb(...args){try {return execFileSync("adb",["-e",...args],{encoding:"utf8",timeout:60000,stdio:["ignore","pipe","pipe"]});} catch {throw Error("Emulator signing command failed");}}
 function proof(args={}) {
   const flags=Object.entries(args).flatMap(([k,v])=>["-e",k,v]);
   const run=adb("shell","am","instrument","-w","-e","class","za.storenest.bankbridge.ReceiverProofTest",
@@ -24,7 +24,7 @@ async function main(){
     return {status:r.status,...await r.json()};
   }
   try {
-    const dest=await one(admin,"select bridge.approve_destination() result");
+    const dest=await require("./approved-destination.cjs")(admin);
     const identity=proof();
     assert.equal(P.sha(Buffer.from(identity.spki,"base64")),identity.key);
     const ch=await issue(admin,dest,identity.key);

@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict");
 const {createHmac,randomBytes}=require("node:crypto");
 const {Readable}=require("node:stream");
-const {one,issue}=require("../../server/bank-bridge/storage.cjs");
+const {one,issue,openPool}=require("../../server/bank-bridge/storage.cjs");
 const {connect,drain}=require("../../server/bank-bridge/candidate-worker.cjs");
 const {createReceiver}=require("../../server/eft/receiver.cjs");
 
@@ -34,13 +34,12 @@ async function verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,d
     ["00000000-0000-4000-8000-000000000101"])).rows[0];
   await adb("shell","pm","clear",pkg);
   const ident=await stage("inspect");
-  const dest=await one(admin,"select bridge.approve_destination() result");
-  await admin.query("select bridge.bind_destination($1,sha256(convert_to(jsonb_build_array('TEST','TEST','TEST ONLY','TEST')::text,'UTF8')))",[dest]);
+  const dest=await require("./approved-destination.cjs")(admin);
   const challenge=await issue(admin,dest,ident.key);
   await stage("enroll",challenge);
   await adb("shell","pm","grant",pkg,"android.permission.POST_NOTIFICATIONS");
   await adb("shell","cmd","notification","allow_listener",pkg+"/za.storenest.bankbridge.BridgeListener");
-  const worker=connect();
+  const worker=connect(), reviewer=openPool("review");
   try {
     dropAck();
     await stage("notification",{reference:expected.reference});
@@ -59,13 +58,13 @@ async function verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,d
     assert.equal(decision.state,"detected_awaiting_independent_verification");
     assert.equal(decision.checkout,expected.id);assert.equal(decision.orders.length,2);
     assert.equal(decision.provenance,"synthetic_unverified");
-    await admin.query("select bridge.redrive_candidate($1)",[id]);
+    await reviewer.query("select bridge.request_redrive($1)",[id]);
     await drain(worker,32);
     assert.equal((await db.query("select count(*) from bridge.decisions where checkout=$1",[expected.id])).rows[0].count,"1");
     assert.deepEqual(await snapshot(db),before);
     await independentEvent(db,expected.reference);
     assert.equal((await db.query("select count(*) from storenest_private.eft_dev_payment_claims where payment_id=$1",[expected.id])).rows[0].count,"1");
-    await admin.query("select bridge.redrive_candidate($1)",[id]);
+    await reviewer.query("select bridge.request_redrive($1)",[id]);
     await waitFor(async()=>{await drain(worker,32);return (await db.query("select reason from bridge.decisions where receipt=$1",[id])).rows[0].reason==="checkout_ineligible";},"verified claim respected");
     const verifiedBefore=await snapshot(db);
     await stage("notification",{reference:expected.reference});
@@ -80,8 +79,8 @@ async function verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,d
     },"independent claim predating new evidence");
     // Hold the first claim transaction open while another connection claims the second
     // receipt. Only these two redrives are due immediately.
-    await admin.query("select bridge.redrive_candidate($1)",[id]);
-    await admin.query("select bridge.redrive_candidate($1)",[laterReceipt]);
+    await reviewer.query("select bridge.request_redrive($1)",[id]);
+    await reviewer.query("select bridge.request_redrive($1)",[laterReceipt]);
     const left=await worker.connect(), right=await worker.connect();
     try {
       await left.query("begin");
@@ -98,6 +97,6 @@ async function verify({db,admin,stage,adb,launch,waitFor,snapshot,pkg,attempts,d
     }
     assert.deepEqual(await snapshot(db),verifiedBefore);
     console.log("PASS: Android notification, signed replay, one candidate, two pending orders; all "+Object.keys(before).length+" financial/application table snapshots unchanged; independent HMAC event claimed the checkout");
-  } finally {await worker.end();await adb("shell","cmd","notification","disallow_listener",pkg+"/za.storenest.bankbridge.BridgeListener");}
+  } finally {await reviewer.end();await worker.end();await adb("shell","cmd","notification","disallow_listener",pkg+"/za.storenest.bankbridge.BridgeListener");}
 }
 module.exports={verify};

@@ -4,6 +4,7 @@ const {enabled,openPool,one} = require("./storage.cjs");
 const {requireValue} = P;
 const headerNames = ["device","key","algorithm","timestamp","nonce","signature"].map(x=>"x-bridge-"+x);
 function checkHeaders(req, isEvidence) {
+  requireValue(req.rawHeaders.length <= 64);
   const seen = new Set();
   for (let i=0;i<req.rawHeaders.length;i+=2) {
     const name=req.rawHeaders[i].toLowerCase();
@@ -12,6 +13,8 @@ function checkHeaders(req, isEvidence) {
     if (name.startsWith("x-bridge-")) requireValue(isEvidence && headerNames.includes(name));
   }
   const h=req.headers;
+  requireValue(!seen.has("transfer-encoding") || (!seen.has("content-length") && h["transfer-encoding"]==="chunked"));
+  requireValue(!seen.has("trailer"));
   requireValue(/^application\/json(?:;\s*charset=utf-8)?$/i.test(h["content-type"] || "") && !h["content-encoding"],415);
   requireValue(!h["content-length"] || Number(h["content-length"])<=4096,413);
   if (isEvidence) requireValue(headerNames.every(n=>typeof h[n]==="string") &&
@@ -36,8 +39,14 @@ function createReceiver({env=process.env,now=Date.now,connect=openPool}={}) {
     if (!pools.has(kind)) pools.set(kind,connect(kind,env));
     return pools.get(kind);
   }
+  const counts={enrollmentFailures:0,authRejections:0,rateLimited:0,storageFailures:0,conflicts:0};
   async function receive(req,res) {
     const reply=(status,receipt,identity)=>{
+      if (status>=400 && req.url===P.ENROLL) counts.enrollmentFailures++;
+      if (status===401) counts.authRejections++;
+      if (status===429) counts.rateLimited++;
+      if (status===503) counts.storageFailures++;
+      if (status===409) counts.conflicts++;
       res.statusCode=status;
       res.setHeader("Content-Type","application/json");
       res.setHeader("Cache-Control","no-store");
@@ -84,6 +93,7 @@ function createReceiver({env=process.env,now=Date.now,connect=openPool}={}) {
       return reply(result.status,result.receipt,{evidence_id:e.evidence_id,body_sha256:digest});
     } catch (err) { return reply(err instanceof P.Rejection ? err.status : 503); }
   }
+  receive.metrics=()=>({...counts});
   receive.close=()=>Promise.all([...pools.values()].map(p=>p.end()));
   return receive;
 }

@@ -34,7 +34,7 @@ do $$ declare
  detected constant text:='detected_awaiting_independent_verification';
 begin
  select * into strict p from storenest_private.expected_eft_payments;
- d:=bridge.approve_destination();
+ d:=bridge.approve_verified(bridge.identity_v1('TEST','TEST','TEST ONLY','TEST'));
  insert into bridge.devices values(dev,d,null);
  k:=encode(sha256('synthetic-fixture'::bytea),'hex');
  insert into bridge.device_keys values(k,dev,'synthetic-fixture'::bytea,null);
@@ -42,13 +42,14 @@ begin
  values(dev,gen_random_uuid(),d,k,repeat('0',64),3500,p.reference,
  to_char(snap at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),to_char(snap at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) returning receipt into rec;
  insert into bridge.queue(receipt) values(rec);
+ update bridge.destination_identity set checked_until=now()-interval '1 minute' where destination=d;
  select * into strict old_job from bridge.claim_candidates(1);
  assert not exists(select from bridge.claim_candidates(1));
  update bridge.queue set due=now()-interval '1 second' where receipt=rec;
  select * into strict new_job from bridge.claim_candidates(1);
  assert old_job.token<>new_job.token and bridge.decide_candidate(rec,old_job.token)='stale_lease';
  assert bridge.decide_candidate(rec,new_job.token)='review_required';
- perform bridge.bind_destination(d,sha256(convert_to(jsonb_build_array('TEST','TEST','TEST ONLY','TEST')::text,'UTF8')));
+ update bridge.destination_identity set checked_until=now()+interval '1 day' where destination=d;
  perform pg_temp.check_decision(rec,detected);
  assert (select customer=p.customer_id and cardinality(orders)=2 from bridge.decisions where receipt=rec);
  update bridge.evidence set reference=null where receipt=rec;
