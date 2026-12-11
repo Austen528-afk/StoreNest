@@ -69,10 +69,16 @@ async function main(){
   server.requestTimeout=8000;server.headersTimeout=5000;
   await new Promise(resolve=>server.listen(54335,"127.0.0.1",resolve));
   try {
+    const pgResource=await require("./resources.cjs").postgresSampler();
     await prepare(db);report.environment.postgres=(await db.query("show server_version")).rows[0].server_version;
     report.contention=await contention(db);
     const source=mode==="android"?await android(admin):await host(admin,54335,integer("BRIDGE_HOST_DEVICES",1,8,4),lanes);
-    report.devices=source.devices.length;
+    report.devices=source.devices.length;report.storagePressure=source.storagePressure;
+    if(mode==="host"){
+      const before=await snapshot(db);
+      report.recovery=await require("./recovery.cjs").recover(db,admin);
+      assert.deepEqual(await snapshot(db),before);
+    }
     for(const size of sizes){
       const fixtures=await plan(db,size),before=await snapshot(db),baseline=await dbSample(db);
       const result={size,completed:false,resources:{...baseline},beforeRelations:baseline};
@@ -93,7 +99,15 @@ async function main(){
         return r;
       }};
       const tasks=Array.from({length:workers},async()=>{try{while(!stopped){if(!await drain(proxy,16))await sleep(125);}}catch(e){error=e;stopped=true;}});
+      const pgStart=await pgResource();let previousPg=pgStart,previousHost=cpu,previousTime=pgStart.time;
       const sampling=(async()=>{while(!stopped){
+        const pg=await pgResource(),cpuNow=process.cpuUsage();
+        const peak=(key,value)=>{result.resources[key]=Math.max(result.resources[key]||0,value);};
+        peak("postgresMemoryBytes",pg.memoryBytes);
+        if(pg.time>previousPg.time)peak("postgresCpuPct",(pg.cpuUsec-previousPg.cpuUsec)/10/(pg.time-previousPg.time));
+        if(pg.time>previousTime)peak("hostCpuPct",(cpuNow.user+cpuNow.system-previousHost.user-previousHost.system)/10/(pg.time-previousTime));
+        previousHost=cpuNow;previousTime=pg.time;previousPg=pg;
+        result.resources.postgresCpuMs=(pg.cpuUsec-pgStart.cpuUsec)/1000;
         const s=await dbSample(db);
         for(const [k,v] of Object.entries(s))result.resources[k]=Math.max(result.resources[k],v);
         result.resources.hostRssBytes=Math.max(result.resources.hostRssBytes||0,process.memoryUsage.rss());

@@ -11,12 +11,16 @@ async function android(admin) {
   await adb("install","-r","app/build/outputs/apk/debug/app-debug.apk");
   await adb("install","-r","app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk");
   await adb("reverse","tcp:54335","tcp:54335");
+  const pressure=await adb("shell","am","instrument","-w","-e","class","za.storenest.bankbridge.BurstTest#storagePressure",
+    pkg+".test/androidx.test.runner.AndroidJUnitRunner");
+  assert.ok(pressure.includes("OK (1 test)"),"Android SQLite pressure test failed: "+pressure.slice(-800));
+  const storagePressure=JSON.parse(await adb("shell","run-as",pkg,"cat","cache/pressure-result.json"));
   const dest=await require("../approved-destination.cjs")(admin), ident=await stage("inspect");
   const binding=await issue(admin,dest,ident.key);
   await stage("enroll",binding);
   await adb("shell","pm","grant",pkg,"android.permission.POST_NOTIFICATIONS");
   await adb("shell","cmd","notification","allow_listener",pkg+"/za.storenest.bankbridge.BridgeListener");
-  return {devices:[binding.device],async send(plan){
+  return {devices:[binding.device],storagePressure,async send(plan){
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),"bridge-burst-"));
     try {
       const name=path.join(dir,"plan.json");
@@ -26,7 +30,7 @@ async function android(admin) {
       const clockBefore=Date.now(),guest=Number(await adb("shell","date","+%s%3N")),clockAfter=Date.now();
       assert.ok(Number.isFinite(guest));
       const offset=Math.round((clockBefore+clockAfter)/2-guest);
-      const out=await exec("adb",["-e","shell","am","instrument","-w","-e","class","za.storenest.bankbridge.BurstTest",
+      const out=await exec("adb",["-e","shell","am","instrument","-w","-e","class","za.storenest.bankbridge.BurstTest#measure",
         pkg+".test/androidx.test.runner.AndroidJUnitRunner"],{timeout:260000+plan.length*1600});
       assert.ok(out.stdout.includes("OK (1 test)"),"Android burst instrumentation failed: "+out.stdout.slice(-850));
       const result=JSON.parse((await exec("adb",["-e","shell","run-as",pkg,"cat","cache/burst-result.json"],{maxBuffer:8000000})).stdout);

@@ -19,6 +19,33 @@ import org.json.JSONObject
 import org.junit.Test
 
 class BurstTest {
+    @Test fun storagePressure() {
+        val c = InstrumentationRegistry.getInstrumentation().targetContext
+        check(c.packageName.endsWith(".lab") && LabTransport.enabled)
+        val name="pressure-"+UUID.randomUUID()+".db"
+        val db=BridgeDb.builder(c,name).build()
+        val ids=mutableListOf<String>()
+        var reachedFull=false
+        try {
+            val sql=db.openHelper.writableDatabase
+            val pages=sql.query("pragma page_count").use { it.moveToFirst();it.getInt(0) }
+            db.runInTransaction { sql.query("pragma max_page_count="+(pages+6)).use { it.moveToFirst();check(it.getInt(0)==pages+6) } }
+            for(i in 1..1000) {
+                val record=SyntheticEvidence.generate(3500)
+                try { check(db.queue().record(record)=="Stored");ids.add(record.id) }
+                catch (error: android.database.sqlite.SQLiteFullException) { reachedFull=true;break }
+            }
+            check(reachedFull && ids.isNotEmpty())
+        } finally { db.close() }
+        val reopened=BridgeDb.builder(c,name).build()
+        try {
+            check(reopened.outbox().heartbeat().pending==ids.size)
+            ids.forEach { check(reopened.queue().find(it)!=null) }
+            File(c.cacheDir,"pressure-result.json").writeText(JSONObject().put("sqliteFull",true)
+                .put("committedBeforeFailure",ids.size).put("recoveredAfterReopen",ids.size).toString())
+        }finally{reopened.close()}
+    }
+
     @Test fun measure() {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         check(c.packageName.endsWith(".lab") && LabTransport.enabled)
@@ -40,12 +67,22 @@ class BurstTest {
         var peakPss = 0L
         var peakBacklog = 0
         var minFree = Long.MAX_VALUE
+        var oldestMs=0L
+        var peakCpuPct=0.0
+        var lastCpu=cpu
+        var lastClock=SystemClock.elapsedRealtime()
         val file = c.getDatabasePath("synthetic.db")
         fun sample() {
+            val clock=SystemClock.elapsedRealtime()
+            val used=Process.getElapsedCpuTime()
+            if(clock>lastClock) peakCpuPct=maxOf(peakCpuPct,100.0*(used-lastCpu)/(clock-lastClock))
+            lastCpu=used
+            lastClock=clock
             peakBytes = maxOf(peakBytes,listOf(file,File(file.path+"-wal"),File(file.path+"-shm")).sumOf { it.length() })
             peakPss = maxOf(peakPss,Debug.getPss())
             minFree = minOf(minFree,StatFs(c.filesDir.path).availableBytes)
             val health = db.outbox().heartbeat()
+            health.oldest?.let { oldestMs=maxOf(oldestMs,System.currentTimeMillis()-it) }
             peakBacklog = maxOf(peakBacklog,health.pending+health.leased+health.retryable)
         }
         CaptureVariant.measuredCapture = { occurrence, callback, start, commit, scheduled ->
@@ -99,7 +136,7 @@ class BurstTest {
             }
             File(c.cacheDir,"burst-result.json").writeText(JSONObject().put("rows",result).put("posted",ids.size)
                 .put("cpuMs",Process.getElapsedCpuTime()-cpu).put("peakRoomBytes",peakBytes)
-                .put("peakPssKiB",peakPss).put("minFreeBytes",minFree).put("peakBacklog",peakBacklog).toString())
+                .put("peakPssKiB",peakPss).put("oldestPendingMs",oldestMs).put("peakCpuPct",peakCpuPct).put("minFreeBytes",minFree).put("peakBacklog",peakBacklog).toString())
         } finally {
             CaptureVariant.measuredCapture=null
             CaptureVariant.measuredAttempt=null
