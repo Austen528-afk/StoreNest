@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="StoreNest Bank Bridge Pilot">
+    <application xmlns:tools="http://schemas.android.com/tools" tools:replace="android:label" android:label="StoreNest Bank Bridge Pilot">
         <activity android:name=".PilotEnrollmentActivity" android:exported="false"/>
     </application>
 </manifest>
