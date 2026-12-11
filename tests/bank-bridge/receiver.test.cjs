@@ -279,3 +279,20 @@ test("review commands preserve leases, require an active device and record the a
     assert.equal(await one(root,"select count(*)::int result from bridge.audit where actor='bridge_review_local' and event='operator_redrive' and detail like $1",[receipt+"%"]),3);
   } finally {await reviewer.end();}
 });
+
+test("operator hands off the challenge once in a private file",async()=>{
+  const fs=require("node:fs/promises"),os=require("node:os"),path=require("node:path");
+  const run=require("node:util").promisify(require("node:child_process").execFile);
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"bridge-handoff-"));
+  const file=path.join(dir,"challenge.json"), k=keys();
+  const args=["server/bank-bridge/operator.cjs","issue",dest,k.key,file];
+  try {
+    const result=await run(process.execPath,args,{env:process.env});
+    assert.equal(result.stdout.trim(),'"Private challenge handoff written"');
+    assert.equal(result.stderr,"");
+    const c=JSON.parse(await fs.readFile(file,"utf8"));
+    assert.equal((await fs.stat(file)).mode & 0o777,0o600);
+    await assert.rejects(run(process.execPath,args));
+    assert.equal((await redeem(c,k)).code,201);
+  } finally {await fs.rm(dir,{recursive:true,force:true});}
+});

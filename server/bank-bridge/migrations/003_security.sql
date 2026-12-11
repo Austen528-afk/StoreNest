@@ -3,7 +3,8 @@ do $$ begin
  if current_database()<>'bridge_step4_dev' then raise exception 'Disposable database required'; end if;
 end $$;
 create role bridge_review_local nologin;
-alter table bridge.audit add column actor name not null default session_user;
+alter table bridge.audit add column actor name;
+alter table bridge.audit alter column actor set default session_user;
 alter table bridge.destination_identity add column version integer, add column verified_digest bytea, add column checked_until timestamptz;
 -- Fixed field order, version tag and byte lengths. Whitespace and case are significant.
 create function bridge.identity_v1(bank text,holder text,account text,branch text) returns bytea
@@ -67,7 +68,7 @@ declare q bridge.queue%rowtype; outcome text;
 begin
  select * into q from bridge.queue where receipt=id for update;
  if not found then outcome:='unknown';
- elsif exists(select from bridge.evidence e join bridge.devices d on d.id=e.device where e.receipt=id and d.revoked_at is not null)
+ elsif exists(select from bridge.evidence e join bridge.devices d on d.id=e.device where e.receipt=request_redrive.id and d.revoked_at is not null)
  then outcome:='revoked';
  elsif exists(select from bridge.conflicts where receipt=id) then outcome:='conflict';
  elsif not q.finished and (q.lease is not null and q.due>clock_timestamp() or q.due<=clock_timestamp())

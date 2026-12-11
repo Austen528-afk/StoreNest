@@ -129,7 +129,7 @@ async function main(){
     const saved = await stage("inspect",{receiptFor:retry.id});
     assert.equal(saved.receiptForLost,first.receipt);
     assert.equal(retry.digest,first.digest);assert.equal(retry.receipt,first.receipt);
-    assert.notEqual(retry.sig,first.sig);assert.notEqual(retry.nonce,first.nonce);
+    assert.ok(retry.sig!==first.sig && retry.nonce!==first.nonce,"Retry authentication must be fresh");
     assert.notEqual(retry.ts,first.ts);
     const q=await db.query("select count(*) n from bridge.queue q join bridge.evidence e using(receipt) where e.device=$1",[ch.device]);
     assert.equal(Number(q.rows[0].n),40);
