@@ -8,6 +8,9 @@ import java.time.Instant
 import java.util.UUID
 
 object CaptureVariant {
+    // In-process observer used only by the disposable emulator measurement test.
+    @Volatile internal var measuredCapture: ((String, Long, Long, Long, Long) -> Unit)? = null
+    @Volatile internal var measuredAttempt: ((String, Long) -> Unit)? = null
     const val INSTANCE = "za.storenest.bankbridge.synthetic_instance_v1"
     fun candidate(context: Context, pkg: String) = pkg == context.packageName
     fun policy(context: Context): PublisherPolicy {
@@ -19,10 +22,16 @@ object CaptureVariant {
     }
 
     fun receive(context: Context, sbn: StatusBarNotification, observed: Instant, active: () -> Boolean) {
+        val observer = measuredCapture
+        val started = if (observer != null) System.currentTimeMillis() else 0L
         QueueDiagnostics.persist(context) {
             capture(sbn.notification, Instant.ofEpochMilli(sbn.postTime), observed, active) { BridgeDb.open(context) }
         }
+        val committed = if (observer != null) System.currentTimeMillis() else 0L
         UploadSchedule.wake(context)
+        if (observer != null) sbn.notification.extras?.getString(INSTANCE)?.let {
+            observer(it, observed.toEpochMilli(), started, committed, System.currentTimeMillis())
+        }
     }
 
     fun capture(n: Notification, posted: Instant, observed: Instant, active: () -> Boolean, db: () -> BridgeDb) {

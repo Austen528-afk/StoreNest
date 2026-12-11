@@ -170,4 +170,5 @@ async function main(){
       dropAck:()=>{fault="lost";}});
   }finally{await network(true);await new Promise(r=>tls.close(r));await receiver.close();await skewed.close();await db.end();await admin.end();}
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={adb,stage,waitFor,launch,snapshot,pkg};
+if(require.main===module) main().catch(e=>{console.error(e.message);process.exitCode=1;});

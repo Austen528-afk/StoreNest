@@ -46,6 +46,7 @@ class UploadWorker(c: Context,p: WorkerParameters): Worker(c,p) {
             for (i in 1..12) {
                 if (isStopped) break
                 val row = box.claim(System.currentTimeMillis()) ?: break
+                CaptureVariant.measuredAttempt?.invoke(row.id, System.currentTimeMillis())
                 val result = try { LabTransport.upload(row,binding) }
                     catch (_: javax.net.ssl.SSLException) { UploadResult("auth_review","tls_identity") }
                     catch (_: java.security.GeneralSecurityException) { UploadResult("auth_review","device_key") }
