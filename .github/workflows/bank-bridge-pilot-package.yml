@@ -1,0 +1,69 @@
+name: Bank Bridge private pilot packaging
+on:
+  push:
+    branches: [feat/bank-notification-bridge]
+    paths: ['.github/workflows/bank-bridge-pilot-package.yml', 'android/bank-bridge/app/src/pilot/**']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - working-directory: android/bank-bridge
+        run: gradle :app:assemblePilot --no-daemon
+      - name: Validate manifest and encrypt private transfer
+        run: |
+          set -eu
+          apk=android/bank-bridge/app/build/outputs/apk/pilot/app-pilot-unsigned.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -q "package: name='za.storenest.bankbridge.pilot'" "$RUNNER_TEMP/badging"
+          if grep -Eq 'android.permission.INTERNET|application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+          cp "$apk" "$RUNNER_TEMP/unsigned.apk"
+          cp "$bt/lib/apksigner.jar" "$RUNNER_TEMP/apksigner.jar"
+          cd "$RUNNER_TEMP"
+          zip -q private.zip unsigned.apk apksigner.jar
+          cat > transfer.crt <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJzCCAo+gAwIBAgIUFeOkGGQnazKmqHE4vGrb8gq64FgwDQYJKoZIhvcNAQEL
+          BQAwIzEhMB8GA1UEAwwYU3RvcmVOZXN0LWJ1aWxkLXRyYW5zZmVyMB4XDTI2MTIx
+          MTA3MDY0OFoXDTI2MTIyNTA3MDY0OFowIzEhMB8GA1UEAwwYU3RvcmVOZXN0LWJ1
+          aWxkLXRyYW5zZmVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxo7c
+          8Kg0vDIluGm5o3WshPc6EUl+NZ/4pxDl1hQQGbhG30i0dPUhDOkmYyWka4TxXeHZ
+          EGM9OPlsJo8/E34cGloAnUwIWISscDMnQ6OUm62748n0HVT8siZYWqJ2CNkM1nej
+          /3ZQdH9Qb1Yl23K/EMBqZCVwlErg4PZljLkn8OnCq9JqC63H4Snikr02JKCQkI2A
+          d4eGHPZyemJat8h/c8ZyEQ9ihyEUSDpd4wLYfvTq6JbGEoEw788/kcp2fqP9dCWP
+          tz9eP4nESId2Jj1eJXK8OIJD/xieRE4G+p6++9w7pD/tHKCNs+oi8Xfobw4CzZh4
+          BgJjqAabzupkGE5SdWlJWcVhF2zFawh2CmELciKV8VetWSnHeUv94LhXc8W34TLi
+          xixnn4cN5ZZ+IJpjIxDq4S+En21fCue+Hkamw/U2d5Nh3f1AyMmvqG7Fca90fjrA
+          aaK6BlUu+BKRy8wtxsNSKD5FLXGdtXGMD2QOofUUv+hXGDA/GD8SKT9qP1bHAgMB
+          AAGjUzBRMB0GA1UdDgQWBBT8C9Yv/+tcJntcuUc1MYOGGtglwjAfBgNVHSMEGDAW
+          gBT8C9Yv/+tcJntcuUc1MYOGGtglwjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
+          DQEBCwUAA4IBgQB1QSZ+g/SSzDkErrsTxsDsyPjCydTb2+GCJQwozvk4IGrgKFJV
+          8zw89DH4bi7AzpMnsQLuGuyg6vMLknA2cjWDk7sc+uFAMzbx60Qb/MGCkaqZdkf0
+          G0Vmzw48ldgKA9g3DsZX7OmZHK2Qc+W5iC7Pn5cXlXegpsiMaWHxzgEQJzNwlSeA
+          hFwwKw3bcMbvd9Wis/qWXurW6NIdrRDU97vSOqa3eJzxoWDheGicMWCk/zCrpHU2
+          gymF0Twzd5Dl3UInUxbAQgWH6zTNC8RJ0iXBD4d5sjew4xDblE4fWAgmsXpvgODo
+          n2tZ3XiqlpKopdUDnWNplLJRYt4pP5I8aPHhDPjm0jOuLZkepVP+vmiAUY0ix/hs
+          NFqcrdatLOugoVBCMv0IppB/0sZgDHvIxUIPYcMhe4map0EeG0Q61n1ZSFWWtWuO
+          lAQ3arVpo3zvPblSlkQb/vkMkq+vwX0i5VrU4+2YQzH+w3bQNpPa0kYT5dbAYY0n
+          mguppxhoMnu2xDM=
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -aes-256-gcm -binary -outform DER -in private.zip -out "$GITHUB_WORKSPACE/pilot.cms" transfer.crt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-pilot-transfer
+          path: pilot.cms
+          retention-days: 2
+          if-no-files-found: error

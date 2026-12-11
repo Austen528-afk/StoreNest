@@ -24,6 +24,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildTypes {
+        create("pilot") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".pilot"
+            matchingFallbacks += "release"
+        }
         debug {
             applicationIdSuffix = if (queueLab) ".lab" else ".debug"
             buildConfigField("String", "LAB_CERT", "\"" + labCert + "\"")
