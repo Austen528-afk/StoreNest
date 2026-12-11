@@ -45,6 +45,10 @@ async function snapshot(db){
   }
   return result;
 }
+async function quarantineCount(){
+  const probe=await exec("python3",["checks/quarantine_count.py"],{timeout:20000});
+  return Number(probe.stdout.trim());
+}
 async function main(){
   assert.equal(await adb("shell","getprop","ro.kernel.qemu"),"1");
   await adb("install","-r","app/build/outputs/apk/debug/app-debug.apk");
@@ -58,13 +62,14 @@ async function main(){
     if(req.url.endsWith("/evidence")){
       const a={nonce:req.headers["x-bridge-nonce"],sig:req.headers["x-bridge-signature"],ts:req.headers["x-bridge-timestamp"],at:Date.now()};
       attempts.push(a);
-      const current=fault;fault="";
+      const current=fault;
+      if(current!=="409" && current!=="malformed") fault="";
       const end=res.end.bind(res);
       res.end=(data,...rest)=>{
         a.status=res.statusCode;
         if(data){const reply=JSON.parse(data);a.receipt=reply.receipt;a.id=reply.evidence_id;a.digest=reply.body_sha256;}
         if(current==="lost" && res.statusCode===202){res.destroy();return res;}
-        if(current==="malformed" && res.statusCode===202)return end('{"receipt":"invalid"}');
+        if(current==="malformed" && [200,202].includes(res.statusCode))return end('{"receipt":"invalid"}');
         return end(data,...rest);
       };
       if(current==="unavailable"){req.resume();req.socket.destroy();return;}
@@ -138,12 +143,14 @@ async function main(){
       fault=kind;const expected=(await count())+1;const start=attempts.length;
       await stage("seed",{count:1});await launch();
       await waitFor(async()=>await count()===expected,kind+" recovery");await delay(1500);
+      if(kind==="malformed") await waitFor(async()=>await quarantineCount()===1,"durable malformed receipt quarantine");
       const state=await stage("inspect");
       if(kind==="malformed")assert.equal(state.counts.quarantined,1);
       else {if(kind!=="unavailable")assert.ok(attempts[start+1].at-faultAt>=12000);assert.equal(state.counts.acknowledged,expected);}
     }
     fault="409";await stage("seed",{count:1});await launch();
-    await waitFor(()=>attempts.at(-1)?.status===409,"conflict response");await delay(1000);
+    await waitFor(async()=>attempts.at(-1)?.status===409 && await quarantineCount()===2,"durable conflict quarantine");
+    fault="";
     assert.equal((await stage("inspect")).counts.quarantined,2);
     fault="skew";await stage("seed",{count:1});await launch();
     await waitFor(()=>attempts.at(-1)?.status===401,"clock skew rejection");await delay(1000);
