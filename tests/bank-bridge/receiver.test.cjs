@@ -241,14 +241,25 @@ test("latest concurrent rotation wins and queued ingestion rechecks revocation a
   assert.deepEqual(codes.map(r=>r.code).sort(),[201,401]);
   const active={...(codes[0].code===201?left:right),device:device.device};
   const raw=body(),h=headers(active,raw);
-  const lock=await root.connect();
+  const checked=Promise.withResolvers(), resume=Promise.withResolvers();
+  const paused=await start({connect(kind){
+    const db=openPool(kind);
+    return {end:()=>db.end(),async query(sql,args){
+      if(sql.startsWith("select bridge.accept(")) {
+        checked.resolve();await resume.promise;
+      }
+      return db.query(sql,args);
+    }};
+  }});
   try {
-    await lock.query("begin");await lock.query("select bridge.revoke_device($1)",[device.device]);
-    const upload=send(active,raw,h);
-    await lock.query("commit");
+    const upload=post(P.PATH,raw,h,url(paused));
+    await Promise.race([checked.promise,upload.then(()=>{throw Error("Expected commit-stage barrier");})]);
+    await admin.query("select bridge.revoke_device($1)",[device.device]);
+    resume.resolve();
     assert.equal((await upload).code,401);
     assert.equal((await send(active,raw)).code,401);
-  } finally {await lock.query("rollback");lock.release();}
+    assert.equal(await one(root,"select count(*)::int result from bridge.evidence where device=$1",[device.device]),0);
+  } finally {resume.resolve();await close(paused);}
 });
 
 test("restricted roles cannot create objects, use Bridge sequences, write financial rows or claim EFT",async()=>{

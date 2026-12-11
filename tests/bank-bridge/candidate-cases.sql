@@ -101,6 +101,12 @@ begin
  update storenest_private.expected_eft_payments set reference='SNFFFFFFFFFFFFFD' where id=other;
  update bridge.evidence set received_at=snap+interval '20 minutes' where receipt=rec;
  perform pg_temp.check_decision(rec,detected);
+ update bridge.device_keys set retired_at=snap where fingerprint=k;
+ assert (select state='review_required' and reason='identity_review' from bridge.decisions where receipt=rec);
+ perform pg_temp.check_decision(rec,'review_required');
+ assert (select count(*)=1 from bridge.evidence where receipt=rec);
+ -- Restore the rolled-back fixture for the separate revocation and conflict cases.
+ update bridge.device_keys set retired_at=null where fingerprint=k;
  update bridge.devices set revoked_at=snap where id=dev;
  perform pg_temp.check_decision(rec,'review_required');
  update bridge.devices set revoked_at=null where id=dev;
