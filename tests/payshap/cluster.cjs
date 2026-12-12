@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {Pool} = require("pg");
 const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
-module.exports = async (run,{receiver=false}={}) => {
+module.exports = async (run,{receiver=false,report=console.log}={}) => {
   const dir = fs.mkdtempSync("/tmp/snps-");
   const data = path.join(dir,"data");
   const exec = (bin,...args) => execFileSync(path.join(process.env.PG_BIN || "",bin),
@@ -31,7 +31,7 @@ module.exports = async (run,{receiver=false}={}) => {
     const client = await db.connect();
     try {
       const {rows:[info]} = await client.query("select version(),current_setting('listen_addresses') as listen");
-      console.log(info);
+      report(info);
       if (info.listen !== host) throw Error("unexpected TCP listener");
       await client.query(read("../postgres/storefront-financial-baseline.sql"));
       const checkout = read("../postgres/storefront-checkout-baseline.sql");

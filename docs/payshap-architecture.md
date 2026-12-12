@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 4 · 12 December 2026 · Synthetic payments and event reception only. Production disabled.
+Phase 1 · Step 5 · 12 December 2026 · StoreNest synthetic provider. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -239,13 +239,72 @@ Run `NODE_ENV=test node tests/payshap/receiver.cjs` with Step 3 prerequisites. T
 
 Checks include 24 simultaneous fresh deliveries of one event, 64 independent events, simultaneous nonce replay, eight lifecycle events on one transaction, forced statement and deferred commit errors, interrupted response, server restart with the database retained, and destination rotation. The order stayed unpaid and the expected attempt stayed pending throughout receipt tests. A separate Step 3 destination rotation at the end invalidates pending attempts by design. The receiver has no authority to do so.
 
-The Step 2 and Step 3 regressions passed, along with 38 offline Ozow and Paystack checks. No separate EFT or Android branch was merged or exercised end to end. Step 5 remains pending.
+The Step 2 and Step 3 regressions passed, along with 38 offline Ozow and Paystack checks. No separate EFT or Android branch was merged or exercised end to end.
+
+## Step 5 · StoreNest synthetic provider
+
+The simulator sends synthetic evidence over actual HTTP to the Step 4 receiver. This is StoreNest's test contract. It does not represent an official bank simulator, bank limits or proof of settlement. Only the test harness creates orders, looks up the approved synthetic configuration, injects faults and verifies database results. The signing and delivery path never writes inbox rows directly. No matching, order confirmation, ledger, balance or payout functions are invoked.
+
+### Run locally
+
+Use a non-root account with Node, pg, Playwright, Chromium and PostgreSQL including pgcrypto. Set PG_BIN to a trusted local PostgreSQL bin directory if necessary. Use an isolated shell without payment credentials, database connection settings, deployment variables or PAYSHAP overrides. No database URL, receiver URL, supplied key, account, customer or arbitrary event is accepted.
+
+```sh
+NODE_ENV=test node tests/payshap/simulator.cjs all 600 > run.json
+node tests/payshap/simulator-report.cjs < run.json > run.csv
+NODE_ENV=test node --test tests/payshap/simulator.test.cjs
+```
+
+The exported async function `simulate({group:"lifecycle",delaySeconds:600})` in `tests/payshap/simulator.cjs` returns the same structured report. Groups are all, credits, lifecycle, mismatch and recovery. Default delay is 300 seconds. Select 1–86400 seconds of synthetic business time. Each run starts a new cluster and generates fresh identities and keys. Results are repeatable by outcome, with different IDs. The CSV converter accepts passing runs only.
+
+### Evidence path
+
+1. Seed single-business synthetic orders in the disposable financial and catalogue baselines. Six amount cases open the Chromium checkout through the existing button. Other cases use the same restricted expected payment operation directly.
+2. Retrieve the owner-scoped pending snapshot and approved test destination. Construct v1 events using integer cents and UUIDv4 identifiers. Multiple updates share the same transaction ID and have separate event IDs.
+3. Sign each delivery with an ephemeral Ed25519 key for fixture-a. The delayed case backdates business timestamps. Authentication always uses the current Unix second and a new nonce, except for the deliberate replay case. The expiry case waits only for a one-second test TTL. Configuration rotation happens before long-lived pending attempts are opened.
+4. Send to the private receiver's own ephemeral 127.0.0.1 port through a direct HTTP agent. Do not follow redirects. After a discarded reply, connection interruption or 503, sign the identical bytes again after 25 ms and then 50 ms. Stop after three attempts. A permanent 4xx is final.
+5. Verify persisted evidence bytes, counts, receipt identities and original times against PostgreSQL. Compare expected-payment status and order state before and after each case. Late and cancelled cases start after the intended transition. No incoming event changes those states. The cluster is removed after verification.
+
+### Scenario catalogue and results
+
+[Complete per-scenario report](payshap-simulator-run.csv) contains 130 passing rows on PostgreSQL 16.16 with a 600-second business delay. Each row gives expected and actual responses, identities, stored event and unique receipt counts, expected payment and order states, and relevant amounts and references. Multiple IDs and responses are separated by vertical bars. Inapplicable identifiers are blank. The 64 parallel independent orders and five mixed cases each have individual rows.
+
+| Scenario group | Expected and observed behaviour |
+| --- | --- |
+| Checkout at R0.01, R10, R100, R249.50, R1,000 and R10,000 | 200 each. Six distinct orders, references, transaction IDs, events and receipts. |
+| Delayed credit, pending, failure | 200 each. Store original provider status with fresh transport authentication. |
+| Pending then confirmed or failed | 200 twice per scenario. Two events on one transaction. |
+| Request created, request created then approved | 200 per event. Approval creates no credit. |
+| Reversal, correction, out-of-order pending and confirmed | 200 per event. Preserve each distinct update. |
+| After expiry or cancellation | 200. Preserve evidence and retain the existing terminal attempt state. |
+| Under, over, one cent short or extra, two partial credits, two equal credits | 200 per valid credit. No aggregation or financial deduplication. |
+| Missing, unknown, incorrect, other order or truncated reference | 200. Keep the supplied bytes and preserve absence. No reference repair or association. |
+| Lowercase or whitespace in reference | 422. Outside the Step 4 uppercase grammar. |
+| Unknown destination, revoked configuration, previous version | 422. No new evidence for obsolete or unknown destinations. |
+| USD, outgoing credit, production environment | 422. No accepted record. |
+| Wrong signature or production-scoped key | 401. No accepted record. |
+| Two or five sequential copies, or 24 parallel copies with fresh nonces | 200 for each delivery. One event and one receipt per scenario. |
+| Reused nonce or conflicting payload on one event ID | 200 then 409. Preserve original evidence. |
+| Same transaction with different amounts on distinct event IDs | 200 twice. Both assertions remain available for later review. |
+| Out-of-order duplicates | Four 200 responses, two events and two receipts. |
+| Lost acknowledgement | Discard the committed response before parsing. Retry returns 200 with the original receipt. |
+| Temporary receiver outage, restart and retry | Connection refused then 200 after recovery. A separate restart case returns the original receipt on both deliveries. |
+| Temporary database failure | A test trigger aborts delivery persistence. 503 and zero partial events, then 200 after removing the fault. |
+| Exhausted retry budget | Three refused connections, explicit exhaustion, no inbox row. |
+| 64 independent concurrent events | 64 distinct orders, transactions, events and receipts. |
+| Mixed parallel batch | Three 200 responses for confirmed, pending and failed evidence. Two 422 responses for unsupported currency and zero cents. |
+| Production, deployment, database URL, database host, receiver override, external URL, supplied key, customer or account | Nine preflight rejections before starting a cluster or receiver. |
+| Redirect | One empty loopback probe gets a 307. No second request and no signed event sent to the probe. |
+
+The full run used 76 synthetic orders. PostgreSQL recorded 117 unique events, 117 original deliveries and 32 accepted retries. All orders stayed unpaid. No unexpected payment transitions, platform fee obligations or publisher commissions were observed. The simulation does not exercise a live ledger or payout provider. No branch integration with the independent EFT engine or Android bridge was attempted.
+
+The simulator tests repeat the full catalogue and run a separate one-hour delayed lifecycle group. Step 4 receiver, Step 3 payment and connected checkout, Step 2 checkout and selector tests passed, as did 38 offline Ozow and Paystack tests. These results establish test reception only. Step 6 must independently verify finality and matching eligibility before any test order confirmation.
 
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–4 complete (6/6 each). Phase 1 has 4/8 steps (50%) and 24/51 tasks (47.1%) complete.
+Steps 1–5 complete (6/6 each). Phase 1 has 5/8 steps (62.5%) and 30/51 tasks (58.8%) complete.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -285,12 +344,12 @@ Steps 1–4 complete (6/6 each). Phase 1 has 4/8 steps (50%) and 24/51 tasks (47
 
 ### Step 5 — PayShap transaction simulator
 
-- [ ] Create an isolated simulated PayShap provider.
-- [ ] Simulate successful incoming payments.
-- [ ] Simulate delayed and failed payments.
-- [ ] Simulate incorrect amounts and references.
-- [ ] Simulate duplicate transaction events.
-- [ ] Prevent simulated payments from affecting production orders.
+- [x] Create an isolated simulated PayShap provider.
+- [x] Simulate successful incoming payments.
+- [x] Simulate delayed and failed payments.
+- [x] Simulate incorrect amounts and references.
+- [x] Simulate duplicate transaction events.
+- [x] Prevent simulated payments from affecting production orders.
 
 ### Step 6 — Automatic detection and matching
 
