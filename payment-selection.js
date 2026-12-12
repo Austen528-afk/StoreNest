@@ -27,6 +27,21 @@ class StoreNestPaymentSelection extends HTMLElement {
 
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
+    if (demo) this.addEventListener("click", event => {
+      const next = event.target.closest(".payment-eft-button,.payment-ozow-button,input[type=radio]:not([value=online])");
+      if (!next || (!this.pendingDemo && !this.demoBusy)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (this.demoBusy) return;
+      this.demoBusy = true;
+      this.cancelDemo().then(() => {
+        this.demoBusy = false;
+        next.click();
+      }).catch(() => {
+        this.demoBusy = false;
+        this.demoError();
+      });
+    }, true);
     this.addEventListener("change", () => this.refresh());
     this.querySelector(".payment-eft-button").addEventListener("click", () => {
       if (!this.hasAttribute("booking")) {
@@ -54,7 +69,20 @@ class StoreNestPaymentSelection extends HTMLElement {
       !!this.closest("#checkoutForm[data-synthetic-checkout]");
   }
 
-  openPayShapDemo() {
+  demoError() {
+    const notice = this.querySelector(".payment-online-notice");
+    notice.hidden = false;
+    notice.textContent = "Could not update the test payment. Retry before switching methods.";
+  }
+
+  async cancelDemo() {
+    if (!this.pendingDemo) return;
+    const result = await window.storeNestTestAttempt("cancel",this.pendingDemo.id);
+    if (!["cancelled","failed","expired"].includes(result.status)) throw Error("Cancellation unavailable");
+    this.pendingDemo = null;
+  }
+
+  async openPayShapDemo() {
     const form = this.closest("#checkoutForm");
     const total = form?.querySelector("#checkoutTotal")?.textContent;
     const rows = form?.querySelectorAll("#checkoutSummary .checkout-summary-row");
@@ -64,7 +92,30 @@ class StoreNestPaymentSelection extends HTMLElement {
         total !== form.querySelector("#checkoutSubmitTotal")?.textContent) {
       return this.showUnavailable("PayShap");
     }
-    if (document.querySelector("dialog.sn-payshap")) return;
+    if (this.demoBusy || document.querySelector("dialog.sn-payshap")) return;
+    // A Playwright binding exists only in the database-backed synthetic fixture.
+    // Step 2's standalone visual smoke test still works without a database.
+    const operation = window.storeNestTestAttempt;
+    let attempt;
+    if (operation) {
+      this.demoBusy = true;
+      try {
+        attempt = this.pendingDemo
+          ? await operation("read",this.pendingDemo.id)
+          : await operation("create");
+        if (attempt.status !== "pending") {
+          this.pendingDemo = null;
+          const notice = this.querySelector(".payment-online-notice");
+          notice.hidden = false;
+          notice.textContent = "This simulation has ended. Start a new test checkout.";
+          return;
+        }
+        this.pendingDemo = attempt;
+      } catch {
+        this.demoError();
+        return;
+      } finally { this.demoBusy = false; }
+    }
     const dialog = document.createElement("dialog");
     dialog.className = "sn-payshap";
     dialog.setAttribute("aria-labelledby", "sn-payshap-heading");
@@ -108,7 +159,53 @@ class StoreNestPaymentSelection extends HTMLElement {
       dialog.querySelector("[data-items]").append(line);
     }
     dialog.querySelector(".ps-total strong").textContent = total;
-    const exit = cancelled => {
+    let refreshTimer;
+    let closing = false;
+    if (attempt) {
+      const cents = BigInt(attempt.amountCents);
+      dialog.querySelector(".ps-total strong").textContent =
+        "R" + (cents / 100n) + "." + String(cents % 100n).padStart(2,"0");
+      const details = dialog.querySelector("dl");
+      details.querySelector("div:last-child dd").textContent = "DEMO ONLY · DO NOT PAY · " + attempt.reference;
+      const expiry = document.createElement("div");
+      expiry.innerHTML = "<dt>Test expiry (South African time)</dt><dd><time></time></dd>";
+      const time = expiry.querySelector("time");
+      time.dateTime = attempt.expiresAt;
+      time.textContent = new Date(attempt.expiresAt).toLocaleString("en-ZA", {
+        timeZone:"Africa/Johannesburg",dateStyle:"medium",timeStyle:"medium"
+      });
+      details.append(expiry);
+      const refresh = async () => {
+        if (!dialog.open || closing) return;
+        try {
+          const current = await operation("read",attempt.id);
+          if (!dialog.open || closing) return;
+          if (current.status === "pending") {
+            refreshTimer = setTimeout(refresh,Math.max(250,Math.min(15000,Date.parse(current.expiresAt)-Date.now())));
+            return;
+          }
+          this.pendingDemo = null;
+          dialog.querySelector(".ps-status").textContent = current.status === "expired"
+            ? "Test payment expired. No payment was made." : "Test payment ended. No payment was made.";
+          dialog.querySelector("[data-cancel]").hidden = true;
+        } catch {
+          dialog.querySelector(".ps-status").textContent = "Test status unavailable. Return to payment methods to retry.";
+        }
+      };
+      refreshTimer = setTimeout(refresh,Math.max(250,Math.min(15000,Date.parse(attempt.expiresAt)-Date.now())));
+    }
+    const exit = async cancelled => {
+      if (closing) return;
+      closing = true;
+      clearTimeout(refreshTimer);
+      if (cancelled && this.pendingDemo) {
+        try { await this.cancelDemo(); }
+        catch {
+          dialog.querySelector(".ps-status").textContent = "Cancellation could not be confirmed. Please retry.";
+          closing = false;
+          return;
+        }
+      }
       dialog.close();
       dialog.remove();
       this.querySelector(".payment-payshap-button").focus();

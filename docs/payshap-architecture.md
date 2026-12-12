@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 2 · 12 December 2026 · Test checkout only. Production disabled.
+Phase 1 · Step 3 · 12 December 2026 · Synthetic expected payments only. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -117,11 +117,46 @@ Run with Playwright and Chromium installed from the project root.
 
 Passed locally in Chromium at 1440 × 1024, 390 × 844 and 320 × 700 with product and booking fixtures. Tests cover pending state, changed totals, cancellation, preserved fields, method switches, layout, console errors and blocked origins. The booking slot and fulfilment fields are synthetic. EFT uses a stub RPC and Paystack submission is intercepted. This does not verify live integrations, complete order submission, the full appointment application or physical devices.
 
+## Step 3 verification
+
+The database-backed preview adds test-only creation, owner status and cancellation. It uses the same selector as Step 2. The standalone visual smoke test retains its fixed placeholder. Production still has no PayShap endpoint, customer activation setting or credentials.
+
+### Test isolation and schema compatibility
+
+The versioned SQL file is `tests/payshap/migrations/20261212000100_expected_payments.sql`. Keep it outside the Supabase migration path. The runner creates a fresh SCRAM-protected cluster on an ephemeral 127.0.0.1 port with random passwords and deletes it after the suite. The migration requires the synthetic database name, loopback listener and fixture marker. No remote database URL is accepted.
+
+The runner loads the existing storefront financial baseline and the business_items table from the checkout baseline. Only the disposable copy expands the order payment-method constraint to include payshap. The test-only order and catalogue triggers would require separate review before any live deployment. Full deployed schema parity, provider terms, Supabase JWT integration and production deployment remain unverified.
+
+| Private table in payshap_test | Rule |
+| --- | --- |
+| destinations | One approved synthetic token. Revoke and insert a new version to change configuration. |
+| attempts | UUID, shared synthetic order and owner FKs, microsecond order version, unique reference, positive bigint cents, ZAR, test, payshap, versioned destination FK, immutable creation and expiry, status, update and cancellation times. A partial unique index limits pending attempts to one per order. |
+| creation_keys | Every successful request UUID maps to its attempt, including concurrent calls sharing an attempt. Late retries cannot replace a terminal payment or renew its window. |
+| history | Trigger records the initial state and terminal transition, time and customer identity when available. Application roles cannot write history. |
+
+The restricted server adapter resolves an opaque fixture session to a customer and sets a transaction-local identity. The browser has no database login. RLS denies direct access with explicit revocations. A dedicated backend role executes only owner-bound create, read and cancel operations through fixed-path definer functions. The operator role can sweep due attempts. Only the fixture administrator provisions synthetic orders and destinations.
+
+### Amounts, references and lifecycle
+
+The server locks one new unpaid PayShap order, checks owner and order version, and locks available product prices for that business. Only simple product lines are supported. It rejects cross-store items, unpriced options, invalid quantities, stale subtotals and fractional cents. It multiplies integer cents by quantity. Catalogue, order or destination changes invalidate affected pending attempts without rewriting historical snapshots.
+
+PostgreSQL pgcrypto provides random bytes. Uppercase hex uses 16 characters by default, configurable from 14 to 20. Only a reference conflict retries, up to eight draws. Cancelled and expired references stay reserved. These are simulation choices. Verify entropy, accepted characters, length, case, truncation and statement preservation with the receiving provider. A ShapID identifies a destination only.
+
+The default test window is 900 seconds, configurable from one second to one hour. The server controls time. Creation, status and cancellation enforce expiry. The operator sweep can expire idle attempts. No production scheduler exists. Back retains a pending reference. Cancel, Escape and switching methods close it. Terminal states are cancelled, expired or failed. A fresh request is required for a new attempt. Late credits must go to future reconciliation. No paid, matched, accounting or payout operations exist here.
+
+### Reproduce the checks
+
+Run as a non-root user with Node, pg, Playwright with Chromium, and PostgreSQL including pgcrypto. Put initdb and pg_ctl on PATH or set PG_BIN to their directory. The verification run used PostgreSQL 19.0 from the embedded Linux package 19.0.0-beta.20 and pg 8.23.1.
+
+- `node tests/payshap/expected.cjs` tests real constraints, transaction rollback, forced collision recovery, grants, ownership, versioning, state transitions, 24 simultaneous requests for one order and 64 independent creates.
+- `node tests/payshap/browser.cjs` exercises the same database-backed operations in Chromium at widths 1440, 390 and 320. Set PAYSHAP_PREVIEW=1 for an interactive mobile pause. The server binds a synthetic session and order. The test changes both browser total labels and checks that the server total wins.
+- Run both Step 2 suites above. The database tests cover simple product orders. Bookings remain visual regression fixtures only.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1 and 2 complete (6/6 each). Phase 1 has 2/8 steps (25%) and 12/51 tasks (23.5%) complete.
+Steps 1–3 complete (6/6 each). Phase 1 has 3/8 steps (37.5%) and 18/51 tasks (35.3%) complete.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -143,12 +178,12 @@ Steps 1 and 2 complete (6/6 each). Phase 1 has 2/8 steps (25%) and 12/51 tasks (
 
 ### Step 3 — Expected payments and transaction references
 
-- [ ] Create dedicated PayShap database tables.
-- [ ] Generate unique payment references.
-- [ ] Associate expected payments with customer orders.
-- [ ] Record expected amounts and payment expiry.
-- [ ] Implement payment lifecycle statuses.
-- [ ] Implement database access controls.
+- [x] Create dedicated PayShap database tables.
+- [x] Generate unique payment references.
+- [x] Associate expected payments with customer orders.
+- [x] Record expected amounts and payment expiry.
+- [x] Implement payment lifecycle statuses.
+- [x] Implement database access controls.
 
 ### Step 4 — Independent transaction receiver
 

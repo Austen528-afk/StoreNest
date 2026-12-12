@@ -1,0 +1,59 @@
+"use strict";
+// Always initialise a fresh, loopback-only database inside a private directory.
+// Never consume DATABASE_URL, Supabase keys or an existing server.
+const {execFileSync} = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const {Pool} = require("pg");
+const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
+module.exports = async run => {
+  const dir = fs.mkdtempSync("/tmp/snps-");
+  const data = path.join(dir,"data");
+  const exec = (bin,...args) => execFileSync(path.join(process.env.PG_BIN || "",bin),
+    ["-D",data,...args],{stdio:"pipe"});
+  const password = require("node:crypto").randomBytes(32).toString("hex");
+  const host = "127.0.0.1";
+  const port = await new Promise((resolve,reject) => {
+    const probe = require("node:net").createServer().once("error",reject);
+    probe.listen(0,host,()=>{ const n=probe.address().port; probe.close(()=>resolve(n)); });
+  });
+  const options = {host,port,password,user:"postgres",ssl:false,max:16};
+  let started = false, admin, db;
+  try {
+    fs.writeFileSync(dir+"/pw",password+"\n",{mode:0o600});
+    exec("initdb","-U","postgres","-A","scram-sha-256","--pwfile="+dir+"/pw","--no-locale","-E","UTF8");
+    exec("pg_ctl","-l",dir+"/postgres.log","-o","-h 127.0.0.1 -p "+port+" -c unix_socket_directories=''","-w","start");
+    started = true;
+    admin = new Pool({...options,database:"postgres"});
+    await admin.query("create database payshap_synthetic");
+    db = new Pool({...options,database:"payshap_synthetic"});
+    const migration = read("migrations/20261212000100_expected_payments.sql");
+    const client = await db.connect();
+    try {
+      const {rows:[info]} = await client.query("select version(),current_setting('listen_addresses') as listen");
+      console.log(info);
+      if (info.listen !== host) throw Error("unexpected TCP listener");
+      await client.query(read("../postgres/storefront-financial-baseline.sql"));
+      const checkout = read("../postgres/storefront-checkout-baseline.sql");
+      await client.query(checkout.slice(checkout.indexOf("CREATE TABLE public.business_items"),
+        checkout.indexOf("CREATE TABLE public.storefront_orders")));
+      // Only this ephemeral copy admits the new method. Keep the shared baseline intact.
+      await client.query(`alter table public.storefront_orders drop constraint storefront_orders_payment_method_check,
+        add check(payment_method in ('card','pay_on_collection','payshap'))`);
+      await require("node:assert/strict").rejects(client.query(migration),/isolated PayShap/);
+      await client.query("rollback");
+      await client.query("set storenest.fixture='payshap_v1'");
+      await client.query(migration);
+    } finally {client.release()}
+    const secret = require("node:crypto").randomBytes(32).toString("hex");
+    await db.query("create role ps_fixture login noinherit password '"+secret+"' in role ps_backend");
+    const backend = new Pool({...options,user:"ps_fixture",password:secret,database:"payshap_synthetic"});
+    try { await run(db,backend); } finally { await backend.end(); }
+  } finally {
+    if (!started && fs.existsSync(dir+"/postgres.log")) console.error(fs.readFileSync(dir+"/postgres.log","utf8"));
+    if (db) await db.end();
+    if (admin) await admin.end();
+    if (started) exec("pg_ctl","-m","smart","-w","stop");
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+};

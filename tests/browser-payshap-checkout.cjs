@@ -148,7 +148,8 @@ async function check(browser,width,height,booking) {
   await page.close();
   console.log("PASS",width,booking?"booking":"product");
 }
-(async()=>{
+module.exports = {setup,local,snapshot,button};
+if (require.main === module) (async()=>{
   const browser = await chromium.launch({headless:!process.env.PAYSHAP_PREVIEW});
   try {
     for(const [width,height] of [[1440,1024],[390,844],[320,700]])
