@@ -15,3 +15,172 @@ Inspected source at `e26900d9daa6b9146dc662770196f54746d896cf`. This describes t
 - Vercel rewrites in `vercel.json` dispatch Paystack operations to `api/paystack.js`. Its router and handlers use method restrictions, customer ownership checks, server-side allocation checks, raw webhook signature verification and provider data validation. Preserve those routes and Ozow's separate configuration. Give PayShap its own server entry, secrets and release flags. Verify hosting function limits before deployment.
 - Supabase provides authentication, PostgreSQL tables and RPCs. The existing private fee and commission tables use row-level security. Use narrow server operations and customer-scoped reads. Never expose privileged keys or raw credits in the browser.
 
+## Integration evidence and decision
+
+Reviewed public resources on 12 December 2026. Start with the receiving bank. If StoreNest can choose a bank, evaluate Standard Bank's merchant history first. For an existing FNB account test its credit feed first. Neither route needs an Android listener in the proposed design. No unrestricted PayShap network API, instant production credentials or guaranteed fit for this account was established.
+
+A push payment starts with the customer choosing the registered destination. A ShapID routes funds to a linked account and identifies the recipient, not the order. A PayShap Request gives the payer an instruction to approve or decline. Request creation, acceptance and final credit are distinct observations. Require a bank-confirmed link between an incoming credit and the reference or original request.
+
+| Route and official evidence | Publicly confirmed | Access and unresolved questions |
+| --- | --- | --- |
+| [Standard Bank Merchants Payshap](https://developer.standardbank.co.za/product/14443) and [developer onboarding](https://developer.standardbank.co.za/) | Authenticated merchant request creation by proxy or account, request details and history, merchant ShapIDs, QR and historical transactions. Basic Plan lists 100 calls per minute for listed operations. | Public specification. Test access by invitation, then app registration and product subscription. Merchant must be known to the bank. Confirm product sandbox entitlement, credential issuance, approval and costs. No verified PayShap-specific push contract or guarantee of final account credits in history. |
+| [FNB catalogue](https://www.fnb.co.za/integration-channel/catalogue/serviceCatalogue-ZA/), [terms](https://www.fnb.co.za/downloads/promotions/2023/FNB_PayShap_TermsAndConditions.pdf) and [CSV guide, p. 3](https://www.online.fnb.co.za/rhelp_0_15/OBE_SA_Downloads/Downloads/PayShap/PayShap_Payments_CSV_Import_Guide_SA.pdf#page=3) | API and host-to-host account notifications, transaction history and statements. Register a ShapID or Shap Name to receive by proxy. The CSV channel specifies a 20-character alphanumeric recipient reference. | Verify PayShap coverage, rail identification, event authentication, retry rules, reference preservation, latency and account entitlement. The CSV constraint is channel-specific. An outgoing proof-of-payment message cannot authenticate an incoming credit. |
+| [Capitec PayShap](https://www.capitecbank.co.za/personal/transact/payshap/), [Request](https://www.capitecbank.co.za/personal/transact/payshap-request/) and [fees FAQ](https://www.capitecbank.co.za/were-here-to-help/faqs/) | App transfers, proxy registration, requests and app alerts. FAQ lists free request sending and payer bands of free through R100, R1 above R100 through R1,000 and R3.50 above R1,000 through R3,000. Separate personal request limits apply. | These are consumer terms. No applicable business API rate, self-issued inbound credentials or authenticated merchant callback verified. Never ingest phone alerts. |
+| [Nedbank Request FAQ](https://personal.nedbank.co.za/bank/digital-banking/needs/payments/payshap/payshap-request-faqs.html) and [Stitch merchant offer](https://stitch.money/payment-methods/payshap-request) | Nedbank explains request handling and expiry. Stitch advertises merchant requests and real-time confirmation. | Verify whether the merchant route credits StoreNest's own account directly, permits marketplace collections and provides authoritative transaction retrieval. Exclude pooled or intermediary settlement unless the requirement changes. |
+
+For all candidates, public browsing is self-service. No complete online merchant onboarding path with guaranteed sandbox, keys, pricing and production approval was verified. Record per-credit, request, failed-request, monthly minimum and subscription costs as unknown until quoted or formally published. Confirm business registration and verification documents, permitted account type, merchant agreement, technical certification and any required consultation before selection. No application or contact in this phase.
+
+### Regulatory gate
+
+[SARB registration guidance](https://www.resbank.co.za/en/home/what-we-do/payments-and-settlements/regulation) requires registration through a sponsoring bank for qualifying third-party payment provider activities. Receiving customer money for onward payment to sellers could fall within that framework. Determine contractual seller, beneficial ownership and actual payment instructions with qualified South African advisers. Establish whether TPPP registration and system operator requirements apply. Obtain evidence of required approvals and written bank permission for collection and onward distribution. Resolve safeguarding and segregation, reconciliation, identity and AML obligations, POPIA data access and retention, tax, refunds, disputes and settlement timing. Keep production blocked pending review. An API subscription alone cannot resolve these questions.
+
+## Independent design
+
+**Funds**
+
+Customer banking app → PayShap → approved StoreNest bank account. No split or payout instruction goes to PayShap.
+
+**Evidence**
+
+Authorised provider → dedicated receiver or authenticated history reader → private inbox → verification → exact matching → StoreNest order and accounting interface → internal distribution and reconciliation. No dependency on Capitec Bridge, Android, SMS, EFT detection, Ozow or card processing.
+
+### Checkout and expected payments
+
+1. Gate the new screen to test fixtures. Show amount, test destination, reference, expiry and pending status. Back restores the checkout. Cancel invalidates the attempt server-side. Never offer a customer action that verifies payment.
+2. Authenticate the order owner and recompute totals from trusted prices. Lock the order and snapshot its version, merchant, method, amount in integer ZAR cents and approved destination. Start with one order per attempt. Block multi-store PayShap until an atomic group allocation policy exists.
+3. Generate an opaque random uppercase alphanumeric reference with a database uniqueness constraint and collision retry. Bind length and alphabet to verified channel support. Never recycle expired references. A request ID is eligible only when bound server-side to this attempt. If a provider cannot preserve a reliable key, disable automatic matching.
+4. Read status through an owner-scoped projection. Expiry or switching methods closes the old attempt. Late credits require review even if the customer opens another attempt.
+
+### Adapter and receiver
+
+Proposed internal operations only. No bank URL or signature scheme is assumed.
+
+| Operation | Contract |
+| --- | --- |
+| capabilities | Report supported rails, account binding, reference rules, final statuses, retrieval, push, request and rate limits. Default to unsupported. |
+| createRequest / readRequest | Optional merchant flow. Persist idempotency key and provider request ID. Fetch state after uncertain creation before retrying. |
+| authenticateDelivery / normalize | Verify original bytes and authenticated metadata under the configured provider contract. Map only recognised fields and preserve an evidence digest. |
+| readCredit / listCredits | Retrieve authoritative status by transaction ID or page through account history using a durable cursor and overlap window. |
+| reconcile | Compare posted credits and statements by account, transaction, currency, amount, date and totals. Surface omissions, duplicates and reversals. |
+
+Canonical event fields include environment, provider, receiving account token, rail, direction, delivery ID, transaction ID, optional request ID, raw recipient reference, amount in cents, currency, source status, booking time, received time, evidence hash and verification provenance. Derive trust and environment from server configuration. Unknown finality or missing identity blocks automation.
+
+- Restrict method, body size and schema. Use TLS and the provider's documented authentication, pinned issuer and audience where applicable, key rotation, freshness checks and persistent replay IDs. Reject forged events. Treat unverified notifications only as unusable evidence. Use authenticated retrieval if push cannot establish finality.
+- Commit the inbox record before success acknowledgement. A repeated authentic delivery with identical digest gets the previous acknowledgement. Quarantine conflicting reuse of an ID. Retry transient failures with bounded backoff and alert on dead letters. Persist page checkpoints only after durable ingestion. Poll within quotas when push is unavailable. Measure lag before promising real-time detection.
+- Accept only a final incoming PayShap credit to the configured account, with exact ZAR cents, valid time window and exactly one active matching reference or trusted request binding. Both identifiers must agree if present. Reject name, amount-only, approximate and truncated matches. Hold ambiguous, late, partial, excess, wrong-method, mismatched and second genuine credits for reconciliation. Never discard received money because an order is closed.
+- Lock credit, attempt and order in a consistent order. Recheck version, unpaid state and payment method. Atomically bind one credit, update payment state to matched and enqueue one accounting event. A competing method that already won prevents confirmation. Keep fulfilment blocked until posting succeeds. Retry using the original key. Reversals freeze affected balances and create reviewed compensating entries.
+
+### Proposed PostgreSQL records
+
+Private schema with RLS and explicit revocation of public, anonymous and customer writes. Grant distinct ingestion, matching, posting and audit roles only the operations required. Restrict function execution, pin search paths, audit administrative access and test cross-tenant denial. Keep raw evidence encrypted with limited retention and redact logs.
+
+| Proposed record | Fields and invariant |
+| --- | --- |
+| payshap_destinations | Approved version, environment, provider and account token. Audit every change. |
+| payshap_attempts | Order FK, owner, order version, reference, request binding, amount, currency, destination version, expiry and state. Unique reference and one open attempt per order. |
+| payshap_events | Immutable authenticated deliveries, digest, source and timestamps. Unique environment, provider and delivery ID. |
+| payshap_credits | Unique environment, provider, account and bank transaction ID. Link all status events. Prevent stale status downgrades. Use one active source per account to avoid duplicate feeds. |
+| payshap_matches | Unique accepted credit and unique accepted attempt. Shared order-level payment claim across methods. Record decision and reason. |
+| payshap_outbox | Unique payment and action key, retry count and delivery state. Accounting consumer enforces the same key. |
+| payshap_reconciliation | Per-account cursor, statement controls, exceptions and signed-off resolutions. Preserve evidence and actor history. |
+
+Attempt lifecycle runs from pending to matched after verified credit, then paid after accounting acknowledgement. Cancelled, expired or failed attempts cannot reopen automatically. Credits progress from observed to verified, applied and reconciled, with a separate review or reversal path. Unknown or out-of-order events cannot independently advance an order.
+
+## StoreNest accounting and distribution
+
+- `payments/paystack-exchange-release.cjs` calculates a 500 basis point current fee with half-up rounding, then caps historical recovery at the remaining subtotal. Business settlement is the residual. Platform allocation combines the current fee and recovered debt. `server/paystack/repository.cjs` uses payment attempt and settlement RPCs. These represent card-specific evidence and lifecycle stages.
+- `supabase/migrations/20261114200227_publisher_commission_test1.sql` defines private platform fee obligations, publisher commissions and recovery checks. The collection routine calculates 5% of order value and 15% of that fee for an eligible publisher. It guards earning against fee recovery. `publisher.js` reads summary and record RPCs. The collection routine and existing method constraints cannot simply accept PayShap.
+- `payments-dashboard.js` derives sales from order history and explicitly identifies missing payout ledger connectivity. Never derive available funds from completed order totals. A universal posting and payout interface was not verified on main.
+
+Step 7 should expose a narrow StoreNest posting operation over reviewed shared rules. Reuse compatible journals and balances after schema verification. If necessary, add a method-neutral posting boundary with approved migration and regression coverage. Never invoke cash confirmation or fabricate a card reservation. Snapshot pricing, referral eligibility, historical fee recovery authority and provider fee policy. Require a balanced, immutable journal and unique allocation keys per payment, beneficiary and allocation kind. Track recovery separately from new revenue. Reconcile unmatched cash to suspense.
+
+Illustrative test only, assuming those existing rates are approved, no old debt, no provider fee and one eligible publisher. A R100 credit debits bank R100 and credits seller payable R95, publisher payable R0.75 and platform revenue R4.25 once eligible. Until eligibility and recovery are established, hold the conditional amount separately. Validate cent conservation and rounding. Do not treat this example as approved PayShap pricing.
+
+StoreNest owns internal balances and payout management. Separate payout permission from posting. Require reconciled available balance, verified beneficiaries, dual approval, unique payout instructions, audit and a hold on exceptions. Phase 1 uses a recording stub with no bank transport.
+
+## Simulation and activation
+
+Use a dedicated test database, synthetic orders and identities, separate issuer and keys, isolated queues, mock clock and no bank egress. Production must have no simulator route or trust in test credentials. Exercise authentic synthetic credits, forged payloads, duplicates, racing workers, delayed arrivals, cancellations, wrong accounts, request approval without credit, failed posting retries, reversal and statement gaps. Assert exactly one balanced posting for a valid credit and zero real transfers. Test existing methods on their respective branches without merging them.
+
+Default server flags for checkout, ingestion, matching, posting and payouts to off. Production deny takes precedence over UI settings and all test overrides. Require distinct approval for every live capability after Phase 1. Before any activation, verify account ownership, direct settlement, merchant and regulatory clearance, reference fidelity, finality mapping, API authentication, sandbox results, monitoring, reconciliation, audit retention, incident handling and rollback. On uncertainty stop confirmation and payouts, preserve evidence and reconcile before resuming. Phase 2 covers access and integration. Phase 3 requires separately authorised live verification.
+
+## Phase 1 checklist
+
+[Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
+
+Step 1 complete (6/6). Phase 1 has 1/8 steps (12.5%) and 6/51 tasks (11.8%) complete.
+
+### Step 1 — Infrastructure inspection and architecture
+
+- [x] Inspect the latest main branch and existing PayShap functionality.
+- [x] Create an independent PayShap development branch.
+- [x] Establish a dedicated draft pull request.
+- [x] Research official PayShap API documentation.
+- [x] Define independent system architecture.
+- [x] Document integration requirements and limitations.
+
+### Step 2 — PayShap checkout development
+
+- [ ] Connect the existing PayShap payment button.
+- [ ] Create a dedicated PayShap checkout screen.
+- [ ] Display the order amount and payment instructions.
+- [ ] Implement back and cancellation navigation.
+- [ ] Display pending payment status.
+- [ ] Test desktop and mobile checkout.
+
+### Step 3 — Expected payments and transaction references
+
+- [ ] Create dedicated PayShap database tables.
+- [ ] Generate unique payment references.
+- [ ] Associate expected payments with customer orders.
+- [ ] Record expected amounts and payment expiry.
+- [ ] Implement payment lifecycle statuses.
+- [ ] Implement database access controls.
+
+### Step 4 — Independent transaction receiver
+
+- [ ] Create a dedicated PayShap transaction endpoint.
+- [ ] Define a provider-independent transaction data format.
+- [ ] Implement authenticated event reception.
+- [ ] Validate incoming transaction information.
+- [ ] Store transaction events securely.
+- [ ] Implement durable and idempotent acknowledgements.
+
+### Step 5 — PayShap transaction simulator
+
+- [ ] Create an isolated simulated PayShap provider.
+- [ ] Simulate successful incoming payments.
+- [ ] Simulate delayed and failed payments.
+- [ ] Simulate incorrect amounts and references.
+- [ ] Simulate duplicate transaction events.
+- [ ] Prevent simulated payments from affecting production orders.
+
+### Step 6 — Automatic detection and matching
+
+- [ ] Implement automatic incoming payment detection.
+- [ ] Match transaction references to expected payments.
+- [ ] Verify amounts, currency and receiving account.
+- [ ] Verify authoritative payment confirmation status.
+- [ ] Handle unmatched and ambiguous transactions.
+- [ ] Implement automatic order confirmation in the test environment.
+
+### Step 7 — StoreNest accounting and distribution
+
+- [ ] Connect verified payments to StoreNest's existing accounting interface.
+- [ ] Record incoming funds in the transaction ledger.
+- [ ] Verify business earnings allocation.
+- [ ] Verify publisher commission allocation.
+- [ ] Verify StoreNest revenue allocation.
+- [ ] Prevent duplicate allocations and payouts.
+- [ ] Test distribution without transferring real money.
+
+### Step 8 — Security hardening and final verification
+
+- [ ] Test forged transaction rejection.
+- [ ] Test replay and duplicate payment protection.
+- [ ] Test concurrent payment processing.
+- [ ] Verify database security and payment system isolation.
+- [ ] Run complete end-to-end simulation tests.
+- [ ] Run EFT, Ozow and Bank Bridge regression tests.
+- [ ] Verify production PayShap remains disabled.
+- [ ] Prepare live API integration documentation.
