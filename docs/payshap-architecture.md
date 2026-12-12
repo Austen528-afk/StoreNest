@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 3 · 12 December 2026 · Synthetic expected payments only. Production disabled.
+Phase 1 · Step 4 · 12 December 2026 · Synthetic payments and event reception only. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -152,11 +152,100 @@ Run as a non-root user with Node, pg, Playwright with Chromium, and PostgreSQL i
 - `node tests/payshap/browser.cjs` exercises the same database-backed operations in Chromium at widths 1440, 390 and 320. Set PAYSHAP_PREVIEW=1 for an interactive mobile pause. The server binds a synthetic session and order. The test changes both browser total labels and checks that the server total wins.
 - Run both Step 2 suites above. The database tests cover simple product orders. Bookings remain visual regression fixtures only.
 
+## Step 4 · Independent transaction receiver
+
+### Scope and entry point
+
+The test harness starts a Node HTTP listener on an ephemeral 127.0.0.1 port. Only `POST /api/payshap/transactions` with the exact loopback host and port is routed. No Vercel rewrite, public handler or customer endpoint is installed. Startup requires the explicit test environment, NODE_ENV=test, no Vercel runtime, the disposable database and dedicated ingestion login, a local listener and fsync enabled. The test server never initiates a bank connection.
+
+The receiver accepts application/json with optional UTF-8 charset and no content encoding. Headers and body are each limited to 8192 bytes. The body deadline is three seconds. Header and request deadlines are four and five seconds. A database lock wait is limited to three seconds and a statement to five seconds. Responses disable caching and omit database and authentication details.
+
+### Provisional StoreNest contract v1
+
+These fields, signatures and responses belong to StoreNest's test fixture. No bank protocol is implied. The adapter authenticates the exact delivery before parsing it. The test wire body is already in the internal format. Future adapters must authenticate each provider's native bytes, preserve relevant evidence and explicitly map only verified semantics. Revisit authentication, TLS, destination mapping, finality, retry rules, retention and provider acknowledgements before any live integration.
+
+| Source | Fields and rules |
+| --- | --- |
+| Required body | schemaVersion is integer 1. environment is test. provider is fixture-a or fixture-b and must match the issuer key binding. |
+| Required identities | eventId, transactionId and destinationId are lowercase UUIDv4. destinationVersion is a positive signed 32-bit integer. New evidence requires the approved Step 3 test destination and version. |
+| Required classification | type, direction and status must be an allowed combination below. Unknown values fail validation. |
+| Required money | amountCents is an integer from 1 through 999999999999. currency is ZAR. Direction carries the sign. |
+| Required times | occurredAt and providerAt use UTC ISO timestamps with milliseconds and Z, years 2000–2099. Occurrence precedes or equals provider time. Provider time may be up to 120 seconds ahead. Older evidence can arrive in a fresh signed envelope. |
+| Optional body | reference is 1–32 uppercase ASCII alphanumeric characters if supplied. An omitted reference stays null. No other optional fields, free text, names, banking credentials or account numbers are accepted. |
+| Required transport | One each of X-PS-Issuer, X-PS-Key, X-PS-Time, X-PS-Nonce and X-PS-Signature. The server establishes the trust binding. |
+| Server generated | receiptId, receivedAt, exact evidence bytes, SHA-256 digest, provenance synthetic-ed25519-v1 and processing state received. Each delivery records its issuer, key ID, signing time, nonce, digest and outcome. |
+
+Conditional rules depend on event type. Requests are outgoing and created or approved. Incoming credits may be notified, pending, failed or confirmed. Reversals are outgoing and reversed. Corrections may be incoming or outgoing and must be corrected. Even a confirmed status is a provider assertion awaiting later verification. Request approval, missing references and unmatched evidence never cause order updates.
+
+Example synthetic body shown expanded for readability. Tests replace identifiers and times with fixture values. Encode with compact JSON.stringify in UTF-8. Reject duplicate keys, alternate numeric representations, invalid UTF-8 and unexpected fields.
+
+```json
+{
+  "schemaVersion": 1,
+  "eventId": "39db02c3-9006-47d3-a449-9bcfc7b0dd08",
+  "environment": "test",
+  "provider": "fixture-a",
+  "transactionId": "655f59a5-f5fc-418d-8d9f-67a0a2a28387",
+  "type": "credit",
+  "direction": "incoming",
+  "status": "pending",
+  "reference": "DEMOEXAMPLE00001",
+  "amountCents": 24950,
+  "currency": "ZAR",
+  "destinationId": "591dfcb4-7c27-4491-bcd1-5efe9b61cb02",
+  "destinationVersion": 1,
+  "occurredAt": "2026-12-12T12:00:00.000Z",
+  "providerAt": "2026-12-12T12:00:01.000Z"
+}
+```
+
+### Authentication, retries and durable acknowledgements
+
+Disposable Ed25519 key pairs are generated in Node. Only active, issuer-scoped test public keys are trusted. Rotation allows overlapping key IDs and explicit revocation. No private key is committed, logged or delivered to a browser. The signed prefix consists of the following seven values in order, each terminated by one LF byte, followed by the exact body bytes.
+
+1. StoreNest-PayShap-test-v1
+2. POST
+3. /api/payshap/transactions
+4. Issuer
+5. Key ID
+6. Ten-digit Unix seconds within 120 seconds of receiver time
+7. Fresh lowercase UUIDv4 nonce
+
+The Ed25519 signature uses unpadded base64url. Node crypto verifies the signature. No comparison of secret strings is needed. The logical audience and route remain stable across ephemeral ports.
+
+| Situation | Durable result and HTTP response |
+| --- | --- |
+| First valid delivery | Commit one inbox event and one delivery. HTTP 200 returns only receiptId and receivedAt, after synchronous commit. |
+| Same event and exact bytes, fresh signed nonce | Record the retry and return the same receipt and original time. No duplicate inbox work. |
+| Already recorded issuer and nonce | Reject with 409 and append a replay audit, including after a restart or key rotation. Re-sign retries with a new nonce. |
+| Existing event ID with changed bytes | Reject with 409. Record the conflicting digest and audit. Preserve the original. Even reordered JSON requires a new event ID. |
+| Same transaction, different event IDs | Retain each event independently, including corrections and reversals. |
+| Validation or authentication failure | No trusted inbox write. HTTP 400, 401, 404, 405, 408, 413, 415 or 422 according to the failing check. |
+| Database failure or uncertain acknowledgement | No success before commit. Roll back failed writes, return 503 when possible and retry the original body with a fresh signed nonce. A lost reply after commit resolves to the original receipt. |
+
+### Persistence and evidence boundaries
+
+`tests/payshap/migrations/20261212000200_transaction_receiver.sql` runs only after the Step 3 migration in the disposable fixture. Transaction-level advisory locks serialize nonce and event decisions in that order. Unique keys enforce issuer plus nonce and environment plus provider plus event ID. The transaction ID has a non-unique history index. Delivery and audit records link back by foreign keys. Original bytes remain private in the disposable cluster. The synthetic payload deliberately excludes personal banking details. Live encryption, retention and key custody require separate design verification.
+
+- `payshap_test.inbox` holds immutable evidence and normalized values. No matching state is available.
+- `payshap_test.deliveries` binds each recorded transport nonce and digest to the receipt.
+- `payshap_test.security_log` records replay or conflict reason and delivery identity without copying the conflicting payload.
+
+All three tables have RLS, restricted grants and triggers blocking updates, deletes and truncation. The dedicated ingest login executes a fixed-path function. Its non-login definer can inspect approved destinations and append only the permitted records. It has no order, payment attempt or financial posting rights. The HTTP receiver is the authentication boundary. Never distribute its database credential to a sender or customer.
+
+### Receiver verification
+
+Run `NODE_ENV=test node tests/payshap/receiver.cjs` with Step 3 prerequisites. The fixture creates a fresh cluster with random credentials. Tests use real local HTTP and PostgreSQL on 16.16 and 19.0. PostgreSQL 16 matches the repository integration workflow major version. The deployed Supabase version and schema were not queried.
+
+Checks include 24 simultaneous fresh deliveries of one event, 64 independent events, simultaneous nonce replay, eight lifecycle events on one transaction, forced statement and deferred commit errors, interrupted response, server restart with the database retained, and destination rotation. The order stayed unpaid and the expected attempt stayed pending throughout receipt tests. A separate Step 3 destination rotation at the end invalidates pending attempts by design. The receiver has no authority to do so.
+
+The Step 2 and Step 3 regressions passed, along with 38 offline Ozow and Paystack checks. No separate EFT or Android branch was merged or exercised end to end. Step 5 remains pending.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–3 complete (6/6 each). Phase 1 has 3/8 steps (37.5%) and 18/51 tasks (35.3%) complete.
+Steps 1–4 complete (6/6 each). Phase 1 has 4/8 steps (50%) and 24/51 tasks (47.1%) complete.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -187,12 +276,12 @@ Steps 1–3 complete (6/6 each). Phase 1 has 3/8 steps (37.5%) and 18/51 tasks (
 
 ### Step 4 — Independent transaction receiver
 
-- [ ] Create a dedicated PayShap transaction endpoint.
-- [ ] Define a provider-independent transaction data format.
-- [ ] Implement authenticated event reception.
-- [ ] Validate incoming transaction information.
-- [ ] Store transaction events securely.
-- [ ] Implement durable and idempotent acknowledgements.
+- [x] Create a dedicated PayShap transaction endpoint.
+- [x] Define a provider-independent transaction data format.
+- [x] Implement authenticated event reception.
+- [x] Validate incoming transaction information.
+- [x] Store transaction events securely.
+- [x] Implement durable and idempotent acknowledgements.
 
 ### Step 5 — PayShap transaction simulator
 

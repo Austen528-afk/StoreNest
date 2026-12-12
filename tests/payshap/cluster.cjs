@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {Pool} = require("pg");
 const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
-module.exports = async run => {
+module.exports = async (run,{receiver=false}={}) => {
   const dir = fs.mkdtempSync("/tmp/snps-");
   const data = path.join(dir,"data");
   const exec = (bin,...args) => execFileSync(path.join(process.env.PG_BIN || "",bin),
@@ -44,11 +44,24 @@ module.exports = async run => {
       await client.query("rollback");
       await client.query("set storenest.fixture='payshap_v1'");
       await client.query(migration);
+      if (receiver) await client.query(read("migrations/20261212000200_transaction_receiver.sql"));
     } finally {client.release()}
     const secret = require("node:crypto").randomBytes(32).toString("hex");
     await db.query("create role ps_fixture login noinherit password '"+secret+"' in role ps_backend");
     const backend = new Pool({...options,user:"ps_fixture",password:secret,database:"payshap_synthetic"});
-    try { await run(db,backend); } finally { await backend.end(); }
+    let ingest;
+    try {
+      if (receiver) {
+        const key = require("node:crypto").randomBytes(32).toString("hex");
+        await db.query("create role ps_ingest_fixture login inherit password '"+key+"' in role ps_ingest");
+        ingest = new Pool({...options,user:"ps_ingest_fixture",password:key,database:"payshap_synthetic",
+          connectionTimeoutMillis:3000,application_name:"synthetic-ingestion"});
+      }
+      await run(db,backend,ingest);
+    } finally {
+      if (ingest) await ingest.end();
+      await backend.end();
+    }
   } finally {
     if (!started && fs.existsSync(dir+"/postgres.log")) console.error(fs.readFileSync(dir+"/postgres.log","utf8"));
     if (db) await db.end();
