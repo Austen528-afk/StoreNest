@@ -1,12 +1,12 @@
 # StoreNest PayShap live integration readiness
 
-12 December 2026 · Phase 2 account assessment · Production disabled
+12 December 2026 · Phase 2 merchant API discovery · Production disabled
 
 **Release decision.** Keep PayShap unavailable outside the isolated checkout. There is no approved live source, receiving destination or production acknowledgement consumer in this implementation. No bank capability, fee, latency or transaction limit is inferred from a fixture.
 
 ## Payment path and ownership
 
-A customer initiates the transfer in their banking application. Money must settle directly into the designated StoreNest receiving account. The authorised data source reports credits. StoreNest verifies them and owns the accounting handoff, financial distribution, reconciliation and final order authority. Reject designs that require an intermediary to control downstream distribution or that only report payment request approval.
+StoreNest requests payment through the merchant interface. A customer authorises the transfer in their banking application. Money must settle directly into the designated StoreNest receiving account. The authorised data source reports credits. StoreNest verifies them and owns the accounting handoff, financial distribution, reconciliation and final order authority. Reject designs that require an intermediary to control downstream distribution or that only report payment request approval.
 
 Before selection obtain written confirmation of the account holder, account type, supported payment rail, direct settlement, fee payer, gross versus net reporting, reversibility, timing and any limits. Confirm the receiving and onward-payment model with the bank and qualified advisers. Resolve merchant eligibility, necessary permissions, registration, safeguarding, privacy, retention, dispute and financial reporting obligations. No legal or commercial clearance is implied here.
 
@@ -46,24 +46,13 @@ Reconcile the bank history to inbox, unmatched evidence, suspense receipts and c
 
 ## Phase 2 implementation checklist
 
-Step 1 is in progress. No approvals have been recorded. The Phase 1 owner acceptance result remains outstanding.
+Phase 1 core 51/51. UI 7/8 pending owner confirmation. Phase 2 has 0/7 approved steps. Step 1 research is ready for owner review, with four of eight discovery items confirmed.
 
-### Step 1 account evidence register
+### Step 1 merchant API discovery
 
-Scope as of 12 December 2026. Evaluate personal accounts at FNB and Capitec. Neither bank has been selected. No account identifiers or credentials belong in this document. Evidence below comes from public documents. No bank has been contacted.
+[Merchant evidence, provider comparison and eight-item checklist](payshap-merchant-discovery.md)
 
-| Candidate | Public evidence | Missing evidence |
-| --- | --- | --- |
-| FNB | The [integration catalogue](https://www.fnb.co.za/integration-channel/catalogue/serviceCatalogue-ZA/) lists real-time account notifications, transaction history and statements. | Personal product eligibility, permission for marketplace receipts, API scope and costs. Confirm that incoming PayShap credits are distinguishable, including full recipient reference and authoritative credit status. |
-| Capitec | [Personal PayShap](https://www.capitecbank.co.za/personal/transact/payshap/) supports receiving by ShapID. The [personal agreement](https://www.capitecbank.co.za/globalassets/pages/documents-library/agreements/personal-client-account-agreement.pdf), clause 3.6, allows the holder's personal or business use and prohibits use by other entities. | Confirm how the agreement applies to marketplace collections. An authenticated machine-readable history or notification feed for a personal account remains unverified. |
-
-Investigate FNB first for technical feasibility because its catalogue identifies both notification and history services. If neither bank supports the proposed account and collection model, reconsider the account type with the owner. Keep the existing isolated tests available. Do not treat app alerts, screenshots, proof of payment or a payer's approval as confirmation.
-
-### Evidence needed before marking Step 1 complete
-
-1. Document who sells the goods, whose debt is discharged, who owns the credited funds and which entity owes the seller. Obtain written bank confirmation covering the actual account product and onward settlement model. Check applicable third-party payment obligations with a qualified adviser using the [SARB regulatory material](https://www.resbank.co.za/en/home/what-we-do/payments-and-settlements/regulation). No classification is assumed.
-2. Record the provider specification version and evidence for every field in the contract above. Require read-only access, direct settlement, documented costs, reference handling, retry rules and lifecycle history. Identify the authoritative lookup when a notification is incomplete.
-3. Record approval references, dates, scope and unresolved exclusions without storing sensitive information here. Keep ingestion, matching, financial handoff and final paid authority disabled pending separate approvals.
+The owner prioritised a merchant interface over individual account feeds. This replaces the earlier FNB and Capitec shortlist. No receiving institution or account type is committed. Standard Bank's merchant catalogue is the first technical reference. Confirm the provider's eligibility and cost requirements before any enrolment. Defer real bank details until after synthetic development and provider sandbox verification. Escalate incompatible prerequisites to the owner.
 
 ### Step 2 validation cases to retain
 
@@ -71,10 +60,10 @@ Use only an approved independent sandbox. Capture redacted results for a R59.00 
 
 ### Approval checklist
 
-- [ ] Approve the account, direct settlement terms, evidence contract and applicable commercial and regulatory requirements.
+- [ ] Review merchant API discovery and approve a feasible sandbox route, direct settlement requirements and credit evidence contract. Record unresolved eligibility conditions.
 - [ ] Obtain independent sandbox credentials and validate reference preservation, confirmation semantics, retries and reversal history.
 - [ ] Build the provider adapter behind separate disabled controls for ingestion, matching, handoff and final paid authority. Retain the isolated synthetic suites.
 - [ ] Validate production schema compatibility and the real StoreNest consumer in staging, including retry after lost acknowledgement and a reversal at each boundary.
 - [ ] Approve monitoring, access, reconciliation ownership, rate limits, incident procedures and disaster recovery. Record tests and sign-offs.
-- [ ] Only after explicit activation approval, start with a limited read-only comparison against authorised account history. Resolve discrepancies before enabling further stages individually.
+- [ ] Obtain receiving account, commercial, regulatory and direct settlement approvals. Only after explicit activation approval, start with a limited read-only comparison against authorised account history. Resolve discrepancies before enabling further stages individually.
 - [ ] Rehearse rollback. Stop new checkouts and downstream release first. Preserve evidence and cursors. Quarantine uncertain work, revoke compromised access, reconcile gaps and replay by original identifiers only after approval. Never delete original postings or automatically issue refunds.
