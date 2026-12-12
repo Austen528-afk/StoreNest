@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>StoreNest | DINOS checkout</title
+  ><link rel="stylesheet" href="/selector.css" /><link
+    rel="stylesheet"
+    href="/style.css"
+  />
+  <script defer src="/selector.js"></script>
+  <script defer src="/app.js"></script>
+  <header>
+    StoreNest <small>Simulation</small><button id="logout">Sign out</button>
+  </header>
+  <main>
+    <div id="basket" class="card">
+      <b>DINOS &nbsp; / &nbsp; COLLECTION</b>
+      <h1>Checkout</h1>
+      <div class="line">
+        <strong>1 × DINOS meal</strong><strong>R59.00</strong>
+      </div>
+      <label
+        >Test customer<input
+          id="customer"
+          value="Demo customer"
+          maxlength="45"
+          autocomplete="off"
+      /></label>
+      <storenest-payment-selection></storenest-payment-selection>
+      <p>
+        Only PayShap is available in this private simulation. No order will be
+        placed.
+      </p>
+    </div>
+    <div id="payment" hidden>
+      <button id="back">← Back to payment methods</button>
+      <div class="grid">
+        <section class="card">
+          <b>DINOS &nbsp; / &nbsp; 1 × MEAL</b>
+          <div class="line">
+            <h1>PayShap</h1>
+            <strong id="amount"></strong>
+          </div>
+          <div id="status" role="status">
+            <strong id="state"></strong>
+            <div id="detail"></div>
+          </div>
+          <p>
+            Use the simulation controls to send a test transaction. Never open
+            your banking app or send money.
+          </p>
+          <label>Receiving destination</label
+          ><strong>StoreNest · Test only (non-payable)</strong>
+          <label>Payment reference</label>
+          <div class="line ref">
+            <code id="ref"></code><button id="copy">Copy</button>
+          </div>
+          <p id="expires"></p>
+          <button id="cancel">Cancel payment</button>
+        </section>
+        <aside class="card">
+          <b>OWNER CONTROLS</b>
+          <h2>Simulate a payment</h2>
+          <div id="options">
+            <button class="primary" data-op="correct">
+              Send correct payment · R59.00
+            </button>
+            <button data-op="under">R58.99 · Under</button
+            ><button data-op="over">R59.01 · Over</button>
+            <button data-op="reference">Wrong reference</button
+            ><button data-op="delay">Delay 5.5s</button>
+            <button data-op="duplicate">Send twice</button
+            ><button data-op="failed">Failed payment</button>
+          </div>
+          <button id="reset">↻ Reset simulation</button>
+          <div class="trace">
+            <b>LIVE RECEIPT</b>
+            <p id="trace"></p>
+            <div id="proof"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+    <p role="alert" id="error"></p>
+  </main>
+</html>

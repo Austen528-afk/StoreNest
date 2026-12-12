@@ -1,0 +1,245 @@
+* {
+  box-sizing: border-box;
+}
+[hidden],
+storenest-payment-selection fieldset:first-child,
+.payment-eft-button,
+.payment-ozow-button {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: #f3f7f6;
+  color: #112e2a;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+header,
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+header {
+  background: #073e37;
+  color: white;
+  padding: 16px max(4%, (100% - 946px)/2);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+  justify-content: start;
+}
+small,
+b {
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  font-weight: 750;
+  color: #087460;
+}
+header small {
+  background: #c7f7e1;
+  color: #005643;
+  border-radius: 15px;
+  padding: 4px 10px;
+}
+main {
+  max-width: 984px;
+  margin: 22px auto;
+  padding: 0 18px;
+}
+.card {
+  background: white;
+  border: 1px solid #dae6e2;
+  border-radius: 20px;
+  padding: 30px;
+  box-shadow: 0 6px 20px #18483b08;
+  min-width: 0;
+}
+#basket,
+form.card {
+  max-width: 480px;
+  margin: 7vh auto;
+}
+form.card {
+  width: 92%;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1.13fr 1fr;
+  gap: 20px;
+}
+h1,
+#amount {
+  font-size: 30px;
+  letter-spacing: -1px;
+  margin: 6px 0 18px;
+  line-height: 1.25;
+}
+h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  margin: 5px 0 16px;
+}
+p,
+label,
+#proof,
+#detail {
+  color: #52685f;
+  font-size: 14px;
+}
+label {
+  display: block;
+  margin: 16px 0 4px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #c9dad5;
+  background: white;
+  padding: 11px 10px;
+  border-radius: 10px;
+}
+input {
+  display: block;
+  width: 100%;
+  margin: 6px 0 18px;
+}
+button {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}
+button:enabled:hover {
+  background: #e5f7ef;
+  color: #075d4e;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.primary,
+.payment-payshap-button {
+  width: 100%;
+  background: #00755f;
+  color: white;
+  border: none;
+  grid-column: 1/-1;
+}
+.payment-payshap-button small {
+  color: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#back,
+#logout,
+#reset,
+#cancel {
+  border: none;
+  background: none;
+  color: #006953;
+  padding: 10px 0;
+}
+#logout {
+  margin-left: auto;
+  color: white;
+  font-size: 13px;
+}
+#back {
+  margin-bottom: 10px;
+}
+#cancel {
+  color: #993832;
+}
+#status {
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff6df;
+  color: #81530c;
+}
+#state:before {
+  content: "●";
+  margin-right: 8px;
+  font-size: 13px;
+}
+#detail {
+  color: inherit;
+  margin-top: 4px;
+}
+#status.verified {
+  background: #ddf8eb;
+  color: #056143;
+}
+#status.detected,
+#status.verifying {
+  background: #e5f2ff;
+  color: #175599;
+}
+#status:is(.review, .failed, .expired, .cancelled, .unavailable),
+#error {
+  background: #ffede8;
+  color: #993832;
+}
+.ref {
+  background: #f3f7f6;
+  border-radius: 10px;
+  padding: 7px 9px 7px 14px;
+}
+code {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  font-weight: bold;
+}
+#options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+#reset {
+  margin: 10px 0;
+}
+.trace {
+  border-top: 1px solid #dae6e2;
+  padding-top: 18px;
+}
+.trace p {
+  color: #112e2a;
+  font-weight: 650;
+  margin: 6px 0;
+}
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  header {
+    font-size: 18px;
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  header small {
+    font-size: 9px;
+    letter-spacing: 0.6px;
+  }
+  main {
+    margin: 6px auto;
+    padding: 0 10px;
+  }
+  .card {
+    padding: 17px;
+  }
+  h1,
+  #amount {
+    font-size: 24px;
+  }
+  #options button {
+    font-size: 13px;
+    padding: 12px 4px;
+  }
+  #status {
+    padding: 12px;
+  }
+}
