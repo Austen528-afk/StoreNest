@@ -54,6 +54,8 @@ Phase 1 core 51/51. UI 7/8 pending owner confirmation. Phase 2 has 0/7 approved 
 
 The owner prioritised a merchant interface over individual account feeds. This replaces the earlier FNB and Capitec shortlist. No receiving institution or account type is committed. Standard Bank's merchant catalogue is the first technical reference. Confirm the provider's eligibility and cost requirements before any enrolment. Defer real bank details until after synthetic development and provider sandbox verification. Escalate incompatible prerequisites to the owner.
 
+[Step 1 follow-up](payshap-merchant-discovery.md#owner-access-instructions-for-later-review) records the owner access paths, provider eligibility gaps and verification conditions. The published Standard Bank business route uses its own business account. External settlement for the merchant API remains unresolved. Neither provider has demonstrated all four remaining requirements. No enrolment or provider testing is authorised by this review.
+
 ### Step 2 validation cases to retain
 
 Use only an approved independent sandbox. Capture redacted results for a R59.00 credit with a unique reference, one-cent underpayment and overpayment, wrong reference, reference truncation, wrong destination, missing rail, pending credit, repeated delivery, two distinct credits with the same reference, missing notification recovered through history and a linked reversal after acknowledgement. Replay must preserve one confirmation. A second distinct credit must remain available for reconciliation. Missing authority must prevent automatic confirmation.

@@ -19,6 +19,48 @@ Checked items indicate completed research. Open items need evidence for a route 
 - [x] Document published authentication, endpoints, fields, pricing and gaps.
 - [x] Identify a preferred technical route without committing to a provider.
 
+## Step 1 follow-up • 12 December 2026
+
+**Decision.** Keep all four requirements open for the preferred route. Standard Bank remains the first API to examine. Its documented business route would require a receiving-bank decision. Stitch publishes a payer list, but its public test form does not establish PayShap access. Exclude any arrangement where the provider collects first and remits later. No bank or provider has been selected.
+
+### Owner access instructions for later review
+
+These are instructions for the owner if access is authorised later. No forms were submitted and no provider was contacted.
+
+1. Open the [Standard Bank developer portal](https://developer.standardbank.co.za/). Its indexed welcome page describes free portal signup and a separate invitation for testing. Locate **Sign up** and the **Get invited** instructions. A distinct working invitation form URL could not be verified. If no invitation action is available, stop at the [official support page](https://developer.standardbank.co.za/index.php/support). Do not substitute an online banking application.
+2. Open [Merchants Payshap 1.0.0](https://developer.standardbank.co.za/product/14443). Look for **Download API Specs (zip)**. Review both API definitions and the test merchant requirements before accepting any plan. The live catalogue returned a TLS handshake error (525) in this review. The indexed catalogue confirms the operations below but does not expose the required response definitions.
+3. If access is subsequently approved, the portal FAQ directs the developer to **Apps → Create new app**. Supply an application name and description. Secure the one-time application secret and key in a secret manager. Do not share them in chat or commit them. Sign in to review the Basic Plan and associate only an approved test application. Restricted plans may require administrative review. Stop before any fee, binding commitment or request for real bank details.
+4. For the alternative, inspect [Stitch Get Access](https://dashboard.stitch.money/get-access). The published page shows an invite-code option and a test-credential form with name, work email, company name and product choices. No receiving account field was visible in the published text. PayShap Request was absent from those choices. Do not select Pay by Bank, Capitec Pay or another product as a substitute. Submission accepts terms. [Stitch's earlier self-service announcement](https://stitch.money/blog/get-up-and-running-faster-with-stitch-self-serve) describes a free general test tier. Current PayShap inclusion needs separate proof. [Stitch contact](https://stitch.money/contact) is an optional enquiry channel requiring owner approval.
+
+| Sandbox question | Standard Bank | Stitch |
+| --- | --- | --- |
+| Individual without registered company | No published waiver or eligibility rule found for this product | Company name appears on the form. No confirmation that a registered entity is required or that an individual qualifies |
+| No bank or existing merchant account | Known merchant context for proxy operations. Synthetic merchant provisioning unconfirmed | No bank or merchant prerequisite established from the public form. PayShap entitlement unknown |
+| Supply destination after testing | No documented deferral procedure | No verified onboarding sequence for PayShap |
+| Zero cost and no consultation | Free portal membership. Test invitation, potential plan review and unknown product fees | General self-service test tier advertised. Product-specific price and consultation requirements unconfirmed |
+
+### Receiving and payer banks
+
+[Standard Bank PayShap for Business terms, September 2025](https://www.standardbank.co.za/static_file/South%20Africa/PDF/Business%20Ts%20and%20Cs/2025/PayShap%20for%20Business%20Terms%20and%20Conditions-09-2025.pdf) clauses 1.1, 2, 6, 7 and 9 concern Online Banking for Business. They describe a Standard Bank business transactional account as the linked receiving account. Valid credits normally go there, with delay or suspension possible. A sole proprietor's ability to use a ShapID does not establish eligibility for a personal account. The terms do not prove which rules apply to the separate merchant API, an external receiving bank option or deferred account setup. No Standard Bank merchant RTP payer matrix was established. Ordinary scheme membership and a bank's own payment limits do not demonstrate inbound request compatibility.
+
+[Stitch's PayShap Request FAQ](https://stitch.money/payment-methods/payshap-request) gives the non-exhaustive payer list below. Availability varies. Settlement speed and account ownership are separate questions. No public evidence reviewed establishes that the first credited account is StoreNest's own configurable account, or that Stitch provides a direct settlement contract for any participating bank.
+
+### Evidence required before verification
+
+Clause 7.1 explicitly separates approval from payment and permits a minimum amount. Even a valid approved R59 request cannot establish that R59 arrived. Clause 9.4 concerns visibility in Online Banking for Business. It does not define API response fields.
+
+| Evidence | Standard Bank merchant catalogue | Stitch PayShap material |
+| --- | --- | --- |
+| Incoming ID and order reference | Request ID and merchant number appear in paths. Posted financial ID and exact reference mapping unverified | Neither financial ID nor reference mapping verified |
+| Actual amount, currency and receiving destination | No verified gross credit amount, currency or destination binding in the public operation list | Payer inputs and instant settlement claim give no authenticated receiving account or credited amount and currency |
+| Finality and transaction timestamp | No verified posted status, effective time or offset | Real-time confirmation advertised. Exact status semantics and credit time fields unverified |
+| History, polling and notifications | Request detail and history can be read. Merchant transaction history is a candidate lookup. No proven credit polling contract, pagination or signed callback | Customer app notification documented. Merchant webhook authentication, history and status query unverified. [API docs](https://docs.stitch.money/) could not be retrieved |
+| Reversals and corrections | Request cancellation and mistaken-payment recovery are distinct from a linked correction feed. No event schema verified | Original-credit linkage, correction history and event ordering unverified |
+
+**StoreNest decision rule.** Require an additional authenticated credit lookup under the evidence currently available. A documented authoritative credit event containing all required fields could also qualify after review. Do not assume the history operation supplies them. Match by stable identifiers, approved destination, exact reference, gross ZAR cents, incoming direction, rail, finality and time. If the source cannot supply that proof, retain pending or review status with no handoff or fulfilment. Keep correction monitoring independent of checkout expiry.
+
+**Outstanding evidence for the owner.** Obtain a product-specific zero-cost invitation policy, a dated eligible payer matrix, a written first-credit and account-change policy, and redacted transaction, retry and correction examples with authentication and status definitions. An official specification archive without credentials would allow further inspection without registration.
+
 ## Scheme access
 
 [PayInc's disclosure, page 7](https://www.bankservafrica.com/api/public/v2/filehandler/image/68b0d07ae6783c00010849f6#page=7) identifies its role as clearing system operator for rapid payments. [SARB's transition material](https://www.resbank.co.za/en/home/what-we-do/payments-and-settlements/psmb) describes the institutional arrangements. No public universal PayShap merchant credential, merchant sandbox or direct scheme checkout endpoint was established. A merchant can investigate a bank's merchant product or a provider offering PayShap Request. Scheme participation alone does not establish support for a particular checkout.
@@ -27,7 +69,7 @@ Before contracting, verify the exact contracting entity, sponsor and permitted a
 
 ## First technical candidate — Standard Bank
 
-The indexed official [Merchants Payshap 1.0.0 catalogue](https://developer.standardbank.co.za/product/14443) lists the following REST operations. Direct retrieval of the product page failed in this review. The API specification archive and authenticated console were not inspected. These are relative catalogue paths under distinct products. No base URL, header format or response schema is inferred.
+The indexed official [Merchants Payshap 1.0.0 catalogue](https://developer.standardbank.co.za/product/14443) lists the following REST operations. The portal's published catalogue was available through its indexed text. The API specification archive and authenticated console were not inspected. These are relative catalogue paths under distinct products. No base URL, header format or response schema is inferred.
 
 | API | Documented operations | What remains unknown |
 | --- | --- | --- |
