@@ -99,6 +99,10 @@ begin
     return jsonb_build_object('error','replay');
   end if;
   perform pg_advisory_xact_lock(4102,hashtext((e->>'provider')||':'||(e->>'eventId')));
+  -- HTTP validation can precede pool waits and contention. Recheck at persistence.
+  if p_time is null or abs(floor(extract(epoch from clock_timestamp()))-p_time)>120 then
+    return jsonb_build_object('error','stale');
+  end if;
   select * into previous from payshap_test.inbox
     where environment='test' and provider=e->>'provider' and event_id=(e->>'eventId')::uuid;
   if found then

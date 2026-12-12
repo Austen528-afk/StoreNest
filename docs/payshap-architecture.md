@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 7 (revised) · 12 December 2026 · StoreNest synthetic provider. Production disabled.
+Phase 1 · Step 8 verified · 12 December 2026 · StoreNest synthetic provider. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -146,8 +146,8 @@ The default test window is 900 seconds, configurable from one second to one hour
 
 Run as a non-root user with Node, pg, Playwright with Chromium, and PostgreSQL including pgcrypto. Put initdb and pg_ctl on PATH or set PG_BIN to their directory. The verification run used PostgreSQL 19.0 from the embedded Linux package 19.0.0-beta.20 and pg 8.23.1.
 
-- `node tests/payshap/expected.cjs` tests real constraints, transaction rollback, forced collision recovery, grants, ownership, versioning, state transitions, 24 simultaneous requests for one order and 64 independent creates.
-- `node tests/payshap/browser.cjs` exercises the same database-backed operations in Chromium at widths 1440, 390 and 320. Set PAYSHAP_PREVIEW=1 for an interactive mobile pause. The server binds a synthetic session and order. The test changes both browser total labels and checks that the server total wins.
+- `NODE_ENV=test node tests/payshap/expected.cjs` tests real constraints, transaction rollback, forced collision recovery, grants, ownership, versioning, state transitions, 24 simultaneous requests for one order and 64 independent creates.
+- `NODE_ENV=test node tests/payshap/browser.cjs` exercises the same database-backed operations in Chromium at widths 1440, 390 and 320. Set PAYSHAP_PREVIEW=1 for an interactive mobile pause. The server binds a synthetic session and order. The test changes both browser total labels and checks that the server total wins.
 - Run both Step 2 suites above. The database tests cover simple product orders. Bookings remain visual regression fixtures only.
 
 ## Step 4 · Independent transaction receiver
@@ -360,11 +360,44 @@ Run `NODE_ENV=test node tests/payshap/handoff.cjs` with the existing test prereq
 
 **Remaining dependencies.** Confirm the designated account, supported authenticated bank feed, reference preservation and finality semantics. Bind the interface to a reviewed StoreNest financial consumer with durable idempotency, dispute handling and explicit final paid authority. The local stub shares one PostgreSQL instance. It does not prove cross-service delivery, live bank settlement or production throughput. No production migration or financial release is included.
 
+## Step 8 — Final synthetic verification
+
+**Phase 1 assessment.** The isolated system passed the corrected eight-step scope. [Measured results](payshap-phase1-results.json) and [live integration requirements](payshap-live-integration.md) distinguish local verification from future banking and production work. No live banking integration, settlement, distribution, production consumer or fulfilment was tested or enabled.
+
+Run the previous suites with NODE_ENV=test, then `NODE_ENV=test node tests/payshap/security.cjs` and `NODE_ENV=test node tests/payshap/load.cjs`. Use the Step 3 disposable database prerequisites and local Chromium. Keep hosted and external database variables unset. Both new runners create output under evidence/step8. The database is discarded after each run.
+
+### Security review
+
+- The original expected-payment helper did not independently require explicit test mode. Runtime checks varied between components and a blank hosting flag could pass a truthiness check. The shared test guard now rejects missing test intent, hosting markers and external connection or signing configuration before setup. The client demo also requires the exact loopback origin scheme, host, fixture path and marker. No production receiver route was added to api/paystack.js or vercel.json. All migrations remain in tests. No actual banking credentials or privileged browser credentials were found in the reviewed files. Removed full synthetic attempt and reference logging from two test runners.
+- A signed request could age between HTTP authentication and persistence. PostgreSQL now rechecks the 120-second window after the advisory locks. The receiver rejects stale requests. Original transport tests reject forged, altered, malformed, expired, unknown-key, revoked, wrong-audience and wrong-provider events. Only accepted authoritative test credits can match. Replays, conflicts, fresh retries, signing rotation, restart and lost responses retain evidence. Genuine additional credits remain reviewable.
+- All 15 private tables had RLS and denied direct anonymous and authenticated access. All 27 functions had fixed search paths and denied anonymous, authenticated and service-role execution. Constraints were validated. Customer actions cannot override amount, identity, reference, destination, verification, acknowledgement or paid state. Local database roles and the issuer remain test trust boundaries. The HTTP verifier is trusted to attest evidence to the narrowly scoped ingestion role. Do not grant that role to untrusted clients.
+- The accounting check previously scanned all eligible confirmations per receipt. It now checks the locked matched attempt directly, with the same approved destination, evidence and hold predicates. All previous regression stages passed. The shared table locks and serialized handoff stages remain throughput risks. Review these before any production design.
+
+### Integrated tests and performance
+
+47 security and integration checks covered nine browser checkouts at eight amounts from R0.01 to R10,000.00, including concurrent independent R249.50 orders, delayed delivery, receiver interruption and restart. A R249.49 credit on R249.50 entered review. The integrated fixture recorded 34 decisions from 34 inbox items and R13,606.11 on each journal side. No paid orders, fees or commissions. Reversals and corrections were tested before verification and after each of verification, receipt, dispatch and acknowledgement. In-flight reversal tests at booking, dispatch and acknowledgement preserved history and restricted further processing.
+
+Previous and final suites exercised 24 duplicate sends, 24 detector workers doing transactional matching, 24 concurrent bookings, dispatches and acknowledgements, rollback, competing method, cancellation, expiry, destination and order races. Browser and load database runs are independent. The load runner prepared orders first, then used 24 sending slots and 24 detector workers. Each batch checked every transaction against its order and reference, balanced journal legs, matched counts and a unique acknowledgement. Workload latency is submission to stub commit in ms, with nearest-rank percentiles. Batch elapsed includes completion polling. No bank or browser time is included.
+
+| Credits | Batch ms | Credits/s | Median ms | p95 ms | Maximum ms |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 528.80 | 121.03 | 373.98 | 498.37 | 514.94 |
+| 100 | 725.91 | 137.76 | 471.22 | 585.22 | 604.75 |
+| 500 | 6056.46 | 82.56 | 3340.79 | 5539.39 | 5614.84 |
+| 1000 | 11112.78 | 89.99 | 9214.74 | 10522.46 | 11047.77 |
+
+### Regression evidence and limits
+
+- Passed selector, checkout, expected payment, connected browser, receiver, simulator catalogue (130), matching (168), suspense (55), handoff (56), 38 offline Ozow and Paystack checks, collection paths, card ledger, concurrent recovery and capture. Separate fixture counts must not be summed as unique live payments.
+- EFT at `69946bc831a42efb8d1305b3f5bfc03f3acece3d` passed 11 Node tests, Chromium, checkout concurrency, authenticated HTTP, detection, matching, recovery, 23 reconciliation outcomes and 16 browser credits (12 matches, four expected exclusions, 12 restart retries). Local Node pg adapters supplied psql commands and the two JWT-scoped loopback RPCs because native psql and PostgREST were unavailable. Real branch receiver, simulator, SQL functions, role checks and PostgreSQL ran. Native gateway compatibility was not retested.
+- Bank Bridge at `ed196958c2d16b1383b3faa631a1801a49967bc1` passed 14 receiver tests and candidate SQL against a reduced two-store fixture and real EFT migrations in a separate cluster. The [successful push workflow for that exact head](https://github.com/Austen528-afk/StoreNest/actions/runs/48959845001) independently covered financial isolation, debug unit tests, build, lint, emulator and API 35 queue recovery. The Android SDK and emulator were unavailable locally. No physical device or live provider was used.
+- These integrations are regression subjects only. PayShap uses no EFT engine, Android listener, SMS, Bridge, Ozow or Paystack processor. Branch sources were inspected and run separately without merging. The production safety review covered repository routing, environment checks, permissions and test effects. No production database or hosted configuration was queried or changed.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–6 complete (6/6 each). Revised Step 7 complete (7/7). Phase 1 has 7/8 steps (87.5%) and 43/51 tasks (84.3%) complete. Eight tasks remain.
+Synthetic Phase 1 complete. Steps 1–6 each passed 6/6, revised Step 7 passed 7/7 and Step 8 passed 8/8. Total 8/8 steps and 51/51 tasks (100%). Production disabled.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -432,11 +465,11 @@ Steps 1–6 complete (6/6 each). Revised Step 7 complete (7/7). Phase 1 has 7/8 
 
 ### Step 8 — Security hardening and final verification
 
-- [ ] Test forged transaction rejection.
-- [ ] Test replay and duplicate payment protection.
-- [ ] Test concurrent payment processing.
-- [ ] Verify database security and payment system isolation.
-- [ ] Run complete end-to-end simulation tests.
-- [ ] Run EFT, Ozow and Bank Bridge regression tests.
-- [ ] Verify production PayShap remains disabled.
-- [ ] Prepare live API integration documentation.
+- [x] Test forged transaction rejection.
+- [x] Test replay and duplicate payment protection.
+- [x] Test concurrent payment processing.
+- [x] Verify database security and payment system isolation.
+- [x] Run complete end-to-end simulation tests.
+- [x] Run EFT, Ozow and Bank Bridge regression tests.
+- [x] Verify production PayShap remains disabled.
+- [x] Prepare live API integration documentation.

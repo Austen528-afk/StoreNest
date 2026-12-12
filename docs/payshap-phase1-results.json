@@ -1,0 +1,202 @@
+{
+  "database": "16.16",
+  "audit": {
+    "tables": 15,
+    "rls": true,
+    "denied": true
+  },
+  "functions": {
+    "functions": 27,
+    "fixed": true,
+    "denied": true
+  },
+  "totals": {
+    "inbox": 34,
+    "decisions": 34,
+    "paid": 0,
+    "commissions": 0,
+    "fees": 0,
+    "debit": 1360611,
+    "credit": 1360611
+  },
+  "flows": [
+    {
+      "kind": "mobile",
+      "cents": 24950,
+      "reference": "25970F9AFEC9F6CC",
+      "order": "021a3a24-8973-4baf-bcaf-b854fb5f0b0b",
+      "transaction": "b906ea18-d8bf-47a7-8da6-2e22608f292f",
+      "ack": "54bd5a47-7d0a-4725-bd27-4817617e355a"
+    },
+    {
+      "kind": "desktop",
+      "cents": 24950,
+      "reference": "D1C32BAD45209C9B",
+      "order": "dbcc0380-95b9-4ff6-8b92-e68f05cf2ddc",
+      "transaction": "7513f296-9b51-4937-9ce4-f6faa212fe4f",
+      "ack": "d45b6bbf-009a-4e5a-b047-d1c4ff5d2e7d"
+    },
+    {
+      "kind": "desktop",
+      "cents": 1,
+      "reference": "01EEDB5FD17F0AA1",
+      "order": "1ed054b3-4220-4602-a362-bc57a48a4f98",
+      "transaction": "018ef178-c02f-4ed3-8c84-871478c046ca",
+      "ack": "8c56df1d-c8b8-4115-bfb1-4c4bdf119e99"
+    },
+    {
+      "kind": "mobile",
+      "cents": 10,
+      "reference": "80C6D1E957350305",
+      "order": "af99fd91-80d7-4b14-9f29-fbb8369a3730",
+      "transaction": "d281fddb-dc07-417d-97f9-8efb137d5ba0",
+      "ack": "7d76b550-9836-4e78-a63b-4610ee234cbf"
+    },
+    {
+      "kind": "desktop",
+      "cents": 100,
+      "reference": "1CE2AC28AD3923C1",
+      "order": "56418dc3-fdaf-40eb-9cd1-aa5a2f58497b",
+      "transaction": "ad3e689e-6bdf-4dbf-a3fa-f4a382bbbee7",
+      "ack": "4b6632f7-c2c5-4062-a7a8-d31df559308a"
+    },
+    {
+      "kind": "mobile",
+      "cents": 1000,
+      "reference": "DDF028DF1814ED0B",
+      "order": "23282e87-8763-4881-8b8f-ad2511ce3368",
+      "transaction": "e5b4d7d8-9e47-4457-a019-4cceaaad2910",
+      "ack": "221ac5aa-a239-4ae4-901b-1d8d8b55149a"
+    },
+    {
+      "kind": "desktop",
+      "cents": 10000,
+      "reference": "336FEBC17BA9DF79",
+      "order": "81cf56f8-cf7b-40b9-a234-3b3fececbee4",
+      "transaction": "602a28c7-de33-459f-a690-33885370f269",
+      "ack": "212653b5-4d9b-41e3-b827-b2cd6d0981c3"
+    },
+    {
+      "kind": "mobile",
+      "cents": 100000,
+      "reference": "A9AE874766B0EFED",
+      "order": "495ed5a0-cb69-44b4-81ec-dfceac6d55d2",
+      "transaction": "5a760f7c-03fe-49a9-9131-56858fe67f76",
+      "ack": "c884ce5c-55df-43ed-9b4b-31e5e6161587"
+    },
+    {
+      "kind": "desktop",
+      "cents": 1000000,
+      "reference": "8E6E943D3142CB36",
+      "order": "1cc2f8c2-30c9-4c0d-b810-32e2818fd230",
+      "transaction": "3b1c350f-eebe-4198-9209-9b3263fc9208",
+      "ack": "ff9e22cf-b3ff-49fd-9281-25634683397e"
+    }
+  ],
+  "checks": [
+    "All private tables RLS enabled and client privileges denied",
+    "Fixed search paths and no anonymous, client or service execution",
+    "All constraints validated",
+    "Non-privileged fixture logins",
+    "Fail closed NODE_ENV",
+    "Fail closed VERCEL",
+    "Fail closed VERCEL_ENV",
+    "Fail closed AWS_LAMBDA_FUNCTION_NAME",
+    "Fail closed DATABASE_URL",
+    "Fail closed SUPABASE_URL",
+    "Fail closed PGHOST",
+    "Fail closed PAYSHAP_LIVE",
+    "mobile verified and acknowledged 24950",
+    "desktop verified and acknowledged 24950",
+    "Equal amounts distinct customers, businesses and references",
+    "desktop verified and acknowledged 1",
+    "mobile verified and acknowledged 10",
+    "desktop verified and acknowledged 100",
+    "mobile verified and acknowledged 1000",
+    "desktop verified and acknowledged 10000",
+    "mobile verified and acknowledged 100000",
+    "desktop verified and acknowledged 1000000",
+    "Restart retry retains original acknowledgement",
+    "Server rejects browser override of amountCents",
+    "Server rejects browser override of reference",
+    "Server rejects browser override of destinationId",
+    "Server rejects browser override of owner",
+    "Server rejects browser override of verification",
+    "Server rejects browser override of acknowledgement",
+    "Server rejects browser override of paid",
+    "Customer isolation",
+    "Forged delivery rejected",
+    "One cent short enters review",
+    "Reused nonce after restart",
+    "reversal before verification",
+    "reversal after verification",
+    "reversal after receipt",
+    "reversal after dispatch",
+    "reversal after ack",
+    "correction before verification",
+    "correction after verification",
+    "correction after receipt",
+    "correction after dispatch",
+    "correction after ack",
+    "Reversal during handoff",
+    "Reversal during acknowledgement",
+    "Conservation and isolation"
+  ],
+  "load": [
+    {
+      "payments": 64,
+      "elapsedMs": 528.8,
+      "perSecond": 121.03,
+      "medianMs": 373.98,
+      "p95Ms": 498.37,
+      "maxMs": 514.94
+    },
+    {
+      "payments": 100,
+      "elapsedMs": 725.91,
+      "perSecond": 137.76,
+      "medianMs": 471.22,
+      "p95Ms": 585.22,
+      "maxMs": 604.75
+    },
+    {
+      "payments": 500,
+      "elapsedMs": 6056.46,
+      "perSecond": 82.56,
+      "medianMs": 3340.79,
+      "p95Ms": 5539.39,
+      "maxMs": 5614.84
+    },
+    {
+      "payments": 1000,
+      "elapsedMs": 11112.78,
+      "perSecond": 89.99,
+      "medianMs": 9214.74,
+      "p95Ms": 10522.46,
+      "maxMs": 11047.77
+    }
+  ],
+  "scope": "Local synthetic checkout, signed loopback HTTP, PostgreSQL 16.16, restricted accounting stub. Amounts in ZAR cents. No settlement. Load is measured separately from browser flows.",
+  "latency": "Per-event elapsed time from submission to PostgreSQL acknowledgement commit. Nearest rank, 24 sending slots. Batch throughput includes completion polling. Excludes order setup, browser display and bank delivery.",
+  "regressions": {
+    "simulator": 130,
+    "matching": 168,
+    "suspense": 55,
+    "handoff": 56,
+    "offlineOzowAndPaystack": 38,
+    "EFT": {
+      "head": "69946bc831a42efb8d1305b3f5bfc03f3acece3d",
+      "node": 11,
+      "reconciliation": 23,
+      "browserCredits": 16,
+      "restartReplays": 12,
+      "transport": "Node pg and loopback RPC adapter in place of native psql and PostgREST"
+    },
+    "bankBridge": {
+      "head": "ed196958c2d16b1383b3faa631a1801a49967bc1",
+      "localReceiver": 14,
+      "candidateSQL": "passed against reduced synthetic two-store fixture",
+      "androidExistingCIRun": 48959845001
+    }
+  }
+}

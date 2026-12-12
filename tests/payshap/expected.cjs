@@ -5,7 +5,6 @@ const fixtures=require("./fixtures.cjs");
 require("./cluster.cjs")(async (db,backend)=>{
   const {one,query,execute,alice,bob,owner,other,item,dest,rotate,versionSql,order,open,read,cancel}=await fixtures(db,backend);
   const row=await order(), p=await open(row);
-  console.log("Synthetic record",await one("select * from payshap_test.attempts where id=$1",[p.id]));
   assert.equal(p.amountCents,"24950");
   assert.equal(p.status,"pending");
   assert.equal(p.currency,"ZAR");

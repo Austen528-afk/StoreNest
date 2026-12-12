@@ -7,6 +7,7 @@ const path = require("node:path");
 const {Pool} = require("pg");
 const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
 module.exports = async (run,{receiver=false,matching=false,accounting=false,handoff=false,report=console.log}={}) => {
+  if (!require("../../server/payshap/environment-test.cjs")()) throw Error("Isolated test environment required");
   if (handoff && (handoff!==true || !accounting)) throw Error("Handoff requires isolated accounting");
   if (accounting && (accounting!==true || !matching)) throw Error("Accounting requires isolated matching");
   if (matching && (matching!==true || !receiver || process.env.NODE_ENV!=="test" || process.env.VERCEL))

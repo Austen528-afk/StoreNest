@@ -151,7 +151,6 @@ async function run(db,backend,detector,provider) {
       const successful=await complete(a,true);
       record("equal amount other customer untouched",await claims(b.s),0);
       await assert.rejects(execute(bob,"read",{id:a.s.p.id}),/unavailable/);
-      console.log("Example",a.s.input.order,a.s.p.reference,successful.transactionId);
       await complete(b,true);
       await expect("post-confirmation reversal",await send(event(a.s,{type:"reversal",status:"reversed",
         direction:"outgoing",transactionId:successful.transactionId})),"reversal");

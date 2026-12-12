@@ -112,7 +112,9 @@ begin
   perform from payshap_test.destinations where (id,version)=(a.destination_id,a.destination_version) and approved for share;
   if not found then return null; end if;
   lock table payshap_test.inbox,payshap_test.deliveries in share mode;
-  if not exists(select from payshap_test.ready_for_accounting() where confirmation=k)
+  -- Check the one locked attempt, avoiding a scan of all historical confirmations.
+  -- Approved destination is locked above, matching the Step 6 handoff predicate.
+  if a.status<>'matched' or payshap_test.payment_view(a) is distinct from 'verified'
     or not exists(select from payshap_test.inbox i join payshap_test.decisions d using(receipt_id)
       where i.receipt_id=c.receipt_id and payshap_test.authoritative(i) and d.reason='matched'
       and (d.attempt_id,i.provider,i.transaction_id,i.amount_cents,i.reference,i.currency,i.destination_id,i.destination_version)

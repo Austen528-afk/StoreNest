@@ -43,7 +43,7 @@ async function persist(pool,raw,identity) {
 }
 
 async function startReceiver({pool,trust,environment}) {
-  if (environment!=="test" || process.env.NODE_ENV!=="test" || process.env.VERCEL ||
+  if (environment!=="test" || !require("./environment-test.cjs")() ||
       pool.options.host!==HOST || pool.options.database!=="payshap_synthetic" ||
       pool.options.user!=="ps_ingest_fixture") throw Error("Isolated receiver only");
   const {rows:[db]}=await pool.query(`select current_database() as name,current_user as role,
@@ -70,6 +70,7 @@ async function startReceiver({pool,trust,environment}) {
       adapter.normalize(raw,identity);
       // V1 is already in normal form. Persist the exact bytes we authenticated.
       const result=await persist(pool,raw,identity);
+      if (result.error==="stale") throw new Rejection(401);
       if (result.error==="destination") throw new Rejection(422);
       if (result.error==="replay" || result.error==="conflict") throw new Rejection(409);
       if (!result.receiptId) throw Error("No committed receipt");

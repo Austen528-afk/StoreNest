@@ -3,6 +3,9 @@
 // authenticated principal to an opaque server-side session, never to a form field.
 module.exports = function expectedPayments(pool, resolveSession) {
   return async function operation(session, action, data) {
+    if (!require("./environment-test.cjs")() ||
+        pool.options.host!=="127.0.0.1" || pool.options.database!=="payshap_synthetic" ||
+        pool.options.user!=="ps_fixture") throw Error("fixture only");
     const owner = resolveSession(session);
     const create = action === "create";
     const fields = create ? "order,request,version" : "id";

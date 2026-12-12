@@ -4,7 +4,7 @@ const book=require("./accounting-test.cjs");
 
 // Three independently committed operations. Each pass resumes from durable keys.
 async function startHandoff(ledger,consumer,{enabled=false,interval=50}={}){
-  if(enabled!==true || process.env.NODE_ENV!=="test" || process.env.VERCEL ||
+  if(enabled!==true || !require("./environment-test.cjs")() ||
     !Number.isInteger(interval) || interval<10 || interval>5000) throw Error("Isolated handoff required");
   for(const [pool,user] of [[ledger,"ps_books_fixture"],[consumer,"sn_consumer_fixture"]]){
     if(pool.options.host!=="127.0.0.1" || pool.options.user!==user ||

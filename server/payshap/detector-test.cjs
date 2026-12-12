@@ -4,7 +4,7 @@ const {setTimeout:wait}=require("node:timers/promises");
 // No event or order IDs enter this interface. The private database queue
 // discovers committed evidence and arbitrates concurrent claims.
 async function startDetector(pool,{interval=50,workers=1,enabled=false}={}) {
-  if (!enabled || enabled!==true || process.env.NODE_ENV!=="test" || process.env.VERCEL ||
+  if (!enabled || enabled!==true || !require("./environment-test.cjs")() ||
       pool.options.user!=="ps_detector_fixture" || pool.options.host!=="127.0.0.1" ||
       pool.options.database!=="payshap_synthetic" || !Number.isInteger(interval) ||
       interval<5 || interval>5000 || !Number.isInteger(workers) || workers<1 || workers>24)

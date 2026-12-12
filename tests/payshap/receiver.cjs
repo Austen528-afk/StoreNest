@@ -99,6 +99,11 @@ async function main(db,backend,pool) {
     assert.equal((await one("select count(*) from payshap_test.deliveries")).count,"0");
     console.log("PASS transport limits, timeout, strict validation, signature context and environment gates");
 
+    // A delivery can age while waiting for a database connection or a lock.
+    const late=await pool.query("select payshap_test.receive($1,$2,$3,$4,$5) result",
+      ["fixture","one",uuid(),seconds()-121,Buffer.from(signed.raw)]);
+    assert.equal(late.rows[0].result.error,"stale");
+    assert.equal(await count(e.eventId),0);
     const original=await send(signed);
     await send(signed,409);
     await send(envelope(event(),{nonce:signed.headers["x-ps-nonce"]}),409);

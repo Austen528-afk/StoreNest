@@ -3,7 +3,7 @@
 // unbooked work. A receipt ID acknowledges custody, never distribution or payment.
 module.exports=async function sweep(pool,{enabled=false}={}) {
   const config=pool.options||pool.connectionParameters;
-  if(enabled!==true || process.env.NODE_ENV!=="test" || process.env.VERCEL ||
+  if(enabled!==true || !require("./environment-test.cjs")() ||
      config.user!=="ps_books_fixture" || config.database!=="payshap_synthetic" ||
      config.host!=="127.0.0.1") throw Error("Isolated ledger required");
   const {rows}=await pool.query("select payshap_test.unbooked() as id");
