@@ -3,7 +3,8 @@
     "deploymentEnabled": {
       "feat/social-media-platforms": false,
       "feat/paystack-main-integration": false,
-      "feat/eft-realtime-detection": false
+      "feat/eft-realtime-detection": false,
+      "feat/bank-notification-bridge": false
     }
   },
   "functions": {
@@ -12,6 +13,14 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/bank-bridge/v1/evidence",
+      "destination": "/api/paystack?operation=bridge-evidence"
+    },
+    {
+      "source": "/api/bank-bridge/v1/enroll",
+      "destination": "/api/paystack?operation=bridge-enroll"
+    },
     {
       "source": "/api/eft/webhook",
       "destination": "/api/paystack?operation=eft-webhook"

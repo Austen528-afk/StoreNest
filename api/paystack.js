@@ -5,12 +5,14 @@ const facebookStart = require("../server/facebook/oauth-start.cjs");
 const facebookCallback = require("../server/facebook/oauth-callback.cjs");
 const facebookPages = require("../server/facebook/pages.cjs");
 const eftReceiver = require("../server/eft/receiver.cjs").createReceiver();
+const bridgeReceiver = require("../server/bank-bridge/receiver.cjs").createReceiver();
 const paystackRouter = createPaystackRouter();
 
 // Reuse the existing API entrypoint to stay within Vercel's Hobby function limit.
 // All original Paystack operations still use the original router unchanged.
 module.exports = async function storeNestApiRouter(req, res) {
   const operation = req?.query?.operation;
+  if (operation === "bridge-evidence" || operation === "bridge-enroll") return bridgeReceiver(req,res);
   if (operation === "eft-webhook") return eftReceiver(req,res);
   if (operation === "facebook-callback") return facebookCallback(req,res);
   if (operation === "facebook-pages" || operation === "facebook-start") {

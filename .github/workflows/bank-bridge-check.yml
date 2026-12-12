@@ -1,0 +1,104 @@
+name: Bank Bridge Android checks
+on:
+  push:
+    branches: [feat/bank-notification-bridge]
+    paths: ['android/bank-bridge/**', 'server/bank-bridge/**', 'tests/bank-bridge/**', 'api/paystack.js', 'vercel.json', '.github/workflows/bank-bridge-check.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-postgres
+        ports: ['127.0.0.1:55432:5432']
+        options: --health-cmd "pg_isready -U postgres -d postgres" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      BRIDGE_TEST_PG_PASSWORD: disposable-ci-postgres
+      BRIDGE_DEV_RECEIVER: enabled
+      BRIDGE_DEV_ENROLLMENT: enabled
+      BRIDGE_CHECK_EFT: 'yes'
+      NODE_ENV: development
+    defaults:
+      run:
+        working-directory: android/bank-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare disposable receiver credentials
+        run: |
+          for role in RX ENROLL ADMIN MATCH REVIEW; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "BRIDGE_${role}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+      - name: Test receiver and financial isolation in local PostgreSQL
+        working-directory: .
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '55432'
+          PGDATABASE: bridge_step4_dev
+          PGUSER: postgres
+          PGPASSWORD: disposable-ci-postgres
+        run: |
+          npm ci --ignore-scripts --prefix server/bank-bridge
+          node tests/bank-bridge/setup.cjs
+          bash tests/bank-bridge/financial-fixture.sh
+          psql -X -v ON_ERROR_STOP=1 -f server/bank-bridge/migrations/002_candidate_matching.sql
+          psql -X -v ON_ERROR_STOP=1 -f server/bank-bridge/migrations/003_security.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/bank-bridge/candidate-checkout.sql
+          node tests/bank-bridge/candidate-provision.cjs
+          psql -X -v ON_ERROR_STOP=1 -f tests/bank-bridge/candidate-cases.sql
+          node --test tests/bank-bridge/receiver.test.cjs
+          node --test tests/*.test.cjs payments/*.test.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintDebug --no-daemon --stacktrace
+      - name: Allow the runner to use its emulator accelerator
+        run: |
+          if [ -c /dev/kvm ] && [ ! -w /dev/kvm ]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+      - name: Exercise the shell on a disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: android/bank-bridge
+          script: |
+            python3 checks/emulator_smoke.py
+            node ../../tests/bank-bridge/emulator-proof.cjs
+      - name: Build opt-in synthetic TLS lab APK
+        run: |
+          lab_dir=$(mktemp -d)
+          chmod 700 "$lab_dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=StoreNest-Disposable-Loopback -addext subjectAltName=IP:127.0.0.1 -keyout "$lab_dir/key.pem" -out "$lab_dir/cert.pem"
+          chmod 600 "$lab_dir/key.pem"
+          export BRIDGE_LAB_CERT=$(openssl x509 -in "$lab_dir/cert.pem" -outform DER | base64 -w0)
+          echo "BRIDGE_LAB_DIR=$lab_dir" >> "$GITHUB_ENV"
+          gradle -PbridgeQueueLab=true :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+      - name: Restore and verify emulator accelerator access
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Verify durable uploads on a clean API 35 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: android/bank-bridge
+          disable-linux-hw-accel: false
+          script: node ../../tests/bank-bridge/queue-recovery.cjs
