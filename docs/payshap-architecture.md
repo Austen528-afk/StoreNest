@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 6 · 12 December 2026 · StoreNest synthetic provider. Production disabled.
+Phase 1 · Step 7 (partial) · 12 December 2026 · StoreNest synthetic provider. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -327,11 +327,33 @@ Seven local browser flows measured median / p95 / maximum in milliseconds using 
 
 The 64-credit burst took 159.69 ms. No measurement includes bank delivery time. The original 130-scenario simulator, receiver, expected payments, selector, browser checkout and 38 offline Ozow and Paystack tests passed. Separate EFT detection and Android branch suites were outside this run.
 
+## Step 7 — Synthetic receipt accounting and suspense
+
+The owner directed that all funds stay in suspense until PayShap rules are approved. This supersedes the illustrative split above. Only the accounting handoff and incoming journal have passed. No PayShap fee, distribution, final accounting acknowledgement or payout entitlement is enabled.
+
+### Existing financial rules reviewed at b260897d
+
+- [Current card ledger and collection rules](../supabase/migrations/20261128233000_card_financial_ledger_and_atomic_reconciliation.sql) and [earlier card and collection commission flow](../supabase/migrations/20261115160258_publisher_card_commission_flow.sql) use 5% of subtotal, then 15% of the rounded fee for the referred publisher. PostgreSQL numeric round to two decimal places rounds positive half cents up. These functions restrict the method. Collection creates outstanding obligations and pending commissions. Fee recovery gates earned status. Card settlement checks capture and completed exchange. It reads the business owner profile at settlement. The referral comes from businesses.owner_id → business_owner_profiles.referred_by_publisher_id → publisher_profiles.id. A referral alone does not establish an approved active-status test or attribution date for PayShap.
+- [Card split calculation](../payments/paystack-exchange-release.cjs) uses 500 basis points, integer half-up rounding and caps historical fee recovery at the post-fee residual. The remaining portion goes to the business. Recoveries must be distinguished from current revenue. The reservation, capture, fee event and settlement operations are specific to card orders. Existing order dashboard summaries cannot establish payout eligibility. No method-neutral PayShap settlement, debt recovery, balance release or payout authority was verified.
+- Do not invoke card capture or collection confirmation here. Approval is still needed for rates, basis, rounding, referral timing and eligibility, historical recovery, fee recognition, net revenue and payout conditions. No live provider fee is assumed. The simulated provider cost is zero.
+
+### Implementation and verification
+
+Run `NODE_ENV=test node tests/payshap/accounting.cjs` with the Step 6 prerequisites. Only accountingFixture enables [the test migration](../tests/payshap/migrations/20261212000400_accounting.sql) in a disposable local cluster. It uses the existing order, merchant, owner profile, referral and Step 6 data. The separate receipt ledger avoids the card and collection constraints. No shared financial table is repurposed.
+
+- contexts records the server-side business, owner, referral and publisher status at attempt creation to detect drift. This snapshot confers no earnings. A missing profile or changed association blocks posting. The isolated worker enumerates unbooked confirmations. Only ps_books can request a receipt through the restricted function. No amount, beneficiary or rate comes from a caller.
+- book() serialises by provider transaction, locks the order, attempt, association and destination, then fences incoming evidence writes with short shared table locks and rechecks the Step 6 handoff at READ COMMITTED. These locks can delay ingestion and require load testing before any future production design. A committed reversal blocks new posting. An event waiting behind the fence is a subsequent exception. receipt_review() links immutable review evidence to the original posting for restricted investigation. No automatic reversal or refund is made. Future corrections require separate compensating entries.
+- receipts records a unique original per provider transaction, order, attempt and confirmation under receipt-only-v1. journal records one bank debit and one unallocated liability credit in integer ZAR cents. A deferred constraint verifies both legs at commit. RLS, fixed function paths, restricted grants and append-only triggers protect the records. The returned ID acknowledges only the receipt. Retrying returns the same ID while eligible. Orders stay unpaid and attempts stay matched. No available balance or payout record exists.
+- [Scenario report](payshap-accounting-results.json) includes 55 checks on PostgreSQL 16.16, eight amounts, four businesses, two active referral profiles, one inactive and one absent referral, two customers, 24 duplicate calls, 24 worker connections and 64 concurrent orders. Faults include worker disconnect, lost response, aborted insert, incomplete journal at commit, conflicting evidence and concurrent reversal. 106 inbox events produced 106 decisions. 81 original receipts totalled R28,228.61 on each side before any resolution of disputes. This is a historical test total, not an available balance.
+- The original selector, browser, expected payment, receiver, 130 simulator scenarios, 168 matching checks and 38 offline Ozow and Paystack tests passed. The existing PostgreSQL card ledger, concurrent fee recovery and concurrent capture scripts passed in a separate disposable database using a Node pg adapter for the psql arguments used by those scripts. Separate EFT and Android branches and live payouts were not exercised.
+
+Tasks 3–5, full duplicate allocation and payout testing in task 6, and distribution in task 7 remain blocked by the suspense decision. Resume Step 7 after approval before beginning Step 8.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–6 complete (6/6 each). Phase 1 has 6/8 steps (75%) and 36/51 tasks (70.6%) complete.
+Steps 1–6 complete (6/6 each). Step 7 has 2/7 tasks complete (28.6%). Phase 1 has 6/8 steps (75%) and 38/51 tasks (74.5%) complete. 13 tasks remain.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -389,8 +411,8 @@ Steps 1–6 complete (6/6 each). Phase 1 has 6/8 steps (75%) and 36/51 tasks (70
 
 ### Step 7 — StoreNest accounting and distribution
 
-- [ ] Connect verified payments to StoreNest's existing accounting interface.
-- [ ] Record incoming funds in the transaction ledger.
+- [x] Connect verified payments to StoreNest's existing accounting interface.
+- [x] Record incoming funds in the transaction ledger.
 - [ ] Verify business earnings allocation.
 - [ ] Verify publisher commission allocation.
 - [ ] Verify StoreNest revenue allocation.
