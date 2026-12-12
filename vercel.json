@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "feat/payshap-ui-acceptance": false,
       "feat/social-media-platforms": false,
       "feat/paystack-main-integration": false
     }
