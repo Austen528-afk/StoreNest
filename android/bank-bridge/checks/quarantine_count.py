@@ -1,4 +1,5 @@
 """Read an aggregate from a disposable emulator without restarting the application."""
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -20,6 +21,6 @@ with tempfile.TemporaryDirectory() as directory:
     os.chdir(directory)
     try:
         with sqlite3.connect("file:synthetic.db?mode=ro", uri=True) as db:
-            print(db.execute("SELECT count(*) FROM upload_queue WHERE state='quarantined'").fetchone()[0])
+            print(json.dumps(dict(db.execute("SELECT state, count(*) FROM upload_queue GROUP BY state"))))
     except sqlite3.DatabaseError:
-        print(-1)
+        print("{}")

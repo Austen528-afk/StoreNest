@@ -45,9 +45,9 @@ async function snapshot(db){
   }
   return result;
 }
-async function quarantineCount(){
+async function queueCounts(){
   const probe=await exec("python3",["checks/quarantine_count.py"],{timeout:20000});
-  return Number(probe.stdout.trim());
+  return JSON.parse(probe.stdout);
 }
 async function main(){
   assert.equal(await adb("shell","getprop","ro.kernel.qemu"),"1");
@@ -84,6 +84,8 @@ async function main(){
   await new Promise(r=>tls.listen(54335,"127.0.0.1",r));
   try{
     await adb("reverse","tcp:54335","tcp:54335");
+    await stage("revocationRace");
+    console.log("PASS: Room revokes 2 with an outstanding lease and 1 after the prior ACK is durable");
     await stage("migration");await stage("faults");
     console.log("PASS: historical v2 body backfill and stale lease fencing");
     await network(false);
@@ -143,24 +145,49 @@ async function main(){
       fault=kind;const expected=(await count())+1;const start=attempts.length;
       await stage("seed",{count:1});await launch();
       await waitFor(async()=>await count()===expected,kind+" recovery");await delay(1500);
-      if(kind==="malformed") await waitFor(async()=>await quarantineCount()===1,"durable malformed receipt quarantine");
+      if(kind==="malformed") await waitFor(async()=>(await queueCounts()).quarantined===1,"durable malformed receipt quarantine");
       const state=await stage("inspect");
-      if(kind==="malformed")assert.equal(state.counts.quarantined,1);
+      if(kind==="malformed")assert.equal(state.counts.quarantined,1,"malformed ACK quarantine");
       else {if(kind!=="unavailable")assert.ok(attempts[start+1].at-faultAt>=12000);assert.equal(state.counts.acknowledged,expected);}
     }
     fault="409";await stage("seed",{count:1});await launch();
-    await waitFor(async()=>attempts.at(-1)?.status===409 && await quarantineCount()===2,"durable conflict quarantine");
+    await waitFor(async()=>attempts.at(-1)?.status===409 && (await queueCounts()).quarantined===2,"durable conflict quarantine");
     fault="";
     assert.equal((await stage("inspect")).counts.quarantined,2);
     fault="skew";await stage("seed",{count:1});await launch();
     await waitFor(()=>attempts.at(-1)?.status===401,"clock skew rejection");await delay(1000);
     assert.equal((await stage("inspect")).enrollment,"auth_review");
-    await stage("resume");await launch();await waitFor(async()=>await count()===45,"manual clock recovery");
+    // Force the server-commit / missing-local-ACK window before revocation.
+    // Instrumentation restarts the app, so poll a read-only copy until Room has the receipt.
+    const recoveryStart=attempts.length;
+    fault="lost";
+    await stage("resume");
+    await launch();
+    await waitFor(async()=>await count()===45,"manual clock recovery");
+    const committed=attempts.slice(recoveryStart).find(a=>a.status===202);
+    assert.ok(committed?.receipt && committed.id,"clock recovery must commit a new receipt");
+    console.log("Clock recovery after server commit",JSON.stringify(await queueCounts()));
+    await waitFor(async()=>{
+      const counts=await queueCounts();
+      return counts.acknowledged===44 && counts.quarantined===2;
+    },"44 durable acknowledgments and 2 quarantines before revocation");
+    const replay=attempts.slice(recoveryStart).find(a=>a.id===committed.id && a.status===200);
+    assert.equal(replay?.receipt,committed.receipt,"clock recovery replay must return original receipt");
+    const recovered=await stage("inspect",{receiptFor:committed.id});
+    assert.equal(recovered.receiptForLost,committed.receipt,"clock recovery receipt in Room");
+    assert.equal(recovered.size,46,"pre-revocation queue size");
+    assert.equal(recovered.counts.acknowledged,44,"pre-revocation acknowledgments");
+    assert.equal(recovered.counts.quarantined,2,"pre-revocation quarantines");
+    console.log("Before revocation",JSON.stringify(recovered.counts));
     await one(admin,"select bridge.revoke_device($1) result",[ch.device]);
     await stage("seed",{count:1});await launch();
     await waitFor(()=>attempts.at(-1)?.status===401,"authentication hold");await delay(1000);
     assert.equal((await stage("inspect")).enrollment,"auth_review");
-    const blocked=await stage("revoke");assert.equal(blocked.counts.revoked,1);
+    const blocked=await stage("revoke");
+    console.log("After revocation",JSON.stringify(blocked.counts));
+    assert.equal(blocked.counts.revoked,1,"only the post-revocation seed should be blocked");
+    assert.equal(blocked.counts.acknowledged,44,"revocation must preserve acknowledged rows");
+    assert.equal(blocked.counts.quarantined,2,"revocation must preserve quarantined rows");
     assert.equal(await count(),45);
     const after=await snapshot(db);
     assert.deepEqual(after,before);
@@ -171,4 +198,8 @@ async function main(){
   }finally{await network(true);await new Promise(r=>tls.close(r));await receiver.close();await skewed.close();await db.end();await admin.end();}
 }
 module.exports={adb,stage,waitFor,launch,snapshot,pkg};
-if(require.main===module) main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(require.main===module) main().catch(e=>{
+  console.error(e.message);
+  console.error(e.stack?.split("\n").filter(line=>line.includes("queue-recovery.cjs:")).join("\n"));
+  process.exitCode=1;
+});

@@ -65,6 +65,29 @@ class QueueRecoveryTest {
                 val row = requireNotNull(box.claim(System.currentTimeMillis()))
                 output.put("leaseId",row.id)
             }
+            "revocationRace" -> {
+                for (persistAck in listOf(false, true)) {
+                    val name = "revocation-${java.util.UUID.randomUUID()}.db"
+                    val fixture = BridgeDb.builder(c, name).build()
+                    try {
+                        val out = fixture.outbox()
+                        val device = java.util.UUID.randomUUID().toString()
+                        out.enroll(Enrollment(device=device, fingerprint="fixture", state="active"))
+                        val now = System.currentTimeMillis()
+                        fixture.queue().record(SyntheticEvidence.generate(3500))
+                        val previous = requireNotNull(out.claim(now))
+                        if (persistAck) out.acknowledge(previous, java.util.UUID.randomUUID().toString(), now)
+                        fixture.queue().record(SyntheticEvidence.generate(3500))
+                        val rejected = requireNotNull(out.claim(now))
+                        out.pauseAuth(rejected, now)
+                        out.confirmRevoked(device, now)
+                        assertEquals(if (persistAck) 1 else 2, out.heartbeat().blocked)
+                    } finally {
+                        fixture.close()
+                        c.deleteDatabase(name)
+                    }
+                }
+            }
             "migration" -> {
                 val name = "fixture-v2.db"
                 val sample = SyntheticEvidence.generate(3500)
