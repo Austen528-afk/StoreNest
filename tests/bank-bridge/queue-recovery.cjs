@@ -45,8 +45,8 @@ async function snapshot(db){
   }
   return result;
 }
-async function queueCounts(){
-  const probe=await exec("python3",["checks/quarantine_count.py"],{timeout:20000});
+async function queueHealth(){
+  const probe=await exec("python3",["checks/quarantine_count.py","--health"],{timeout:20000});
   return JSON.parse(probe.stdout);
 }
 async function main(){
@@ -130,7 +130,7 @@ async function main(){
         enrollment:local.enrollment,error:local.error,loopbackForward:reverse.includes("tcp:54335 tcp:54335")}));
       throw error;
     }
-    await delay(2000);
+    await waitFor(async()=>(await queueHealth()).acknowledged===40,"40 durable Room acknowledgments");
     const done=await stage("inspect");assert.equal(done.counts.acknowledged,40);assert.equal(done.hash,offline.hash);
     const retry=attempts.find(a=>a.status===200),first=attempts.find(a=>a.id===retry.id && a.status===202);
     const saved = await stage("inspect",{receiptFor:retry.id});
@@ -144,18 +144,21 @@ async function main(){
     for(const kind of ["503","429","unavailable","malformed"]){
       fault=kind;const expected=(await count())+1;const start=attempts.length;
       await stage("seed",{count:1});await launch();
-      await waitFor(async()=>await count()===expected,kind+" recovery");await delay(1500);
-      if(kind==="malformed") await waitFor(async()=>(await queueCounts()).quarantined===1,"durable malformed receipt quarantine");
+      await waitFor(async()=>await count()===expected,kind+" recovery");
+      await waitFor(async()=>{
+        const health=await queueHealth();
+        return kind==="malformed" ? health.quarantined===1 : health.acknowledged===expected;
+      },kind+" durable Room result");
       const state=await stage("inspect");
       if(kind==="malformed")assert.equal(state.counts.quarantined,1,"malformed ACK quarantine");
       else {if(kind!=="unavailable")assert.ok(attempts[start+1].at-faultAt>=12000);assert.equal(state.counts.acknowledged,expected);}
     }
     fault="409";await stage("seed",{count:1});await launch();
-    await waitFor(async()=>attempts.at(-1)?.status===409 && (await queueCounts()).quarantined===2,"durable conflict quarantine");
+    await waitFor(async()=>attempts.at(-1)?.status===409 && (await queueHealth()).quarantined===2,"durable conflict quarantine");
     fault="";
     assert.equal((await stage("inspect")).counts.quarantined,2);
     fault="skew";await stage("seed",{count:1});await launch();
-    await waitFor(()=>attempts.at(-1)?.status===401,"clock skew rejection");await delay(1000);
+    await waitFor(async()=>attempts.at(-1)?.status===401 && (await queueHealth()).enrollment==="auth_review","clock skew rejection");
     assert.equal((await stage("inspect")).enrollment,"auth_review");
     // Force the server-commit / missing-local-ACK window before revocation.
     // Instrumentation restarts the app, so poll a read-only copy until Room has the receipt.
@@ -163,12 +166,12 @@ async function main(){
     fault="lost";
     await stage("resume");
     await launch();
-    await waitFor(async()=>await count()===45,"manual clock recovery");
+    await waitFor(async()=>await count()===45 && attempts.slice(recoveryStart).some(a=>a.status===202),"manual clock recovery");
     const committed=attempts.slice(recoveryStart).find(a=>a.status===202);
     assert.ok(committed?.receipt && committed.id,"clock recovery must commit a new receipt");
-    console.log("Clock recovery after server commit",JSON.stringify(await queueCounts()));
+    console.log("Clock recovery after server commit",JSON.stringify(await queueHealth()));
     await waitFor(async()=>{
-      const counts=await queueCounts();
+      const counts=await queueHealth();
       return counts.acknowledged===44 && counts.quarantined===2;
     },"44 durable acknowledgments and 2 quarantines before revocation");
     const replay=attempts.slice(recoveryStart).find(a=>a.id===committed.id && a.status===200);
@@ -181,7 +184,7 @@ async function main(){
     console.log("Before revocation",JSON.stringify(recovered.counts));
     await one(admin,"select bridge.revoke_device($1) result",[ch.device]);
     await stage("seed",{count:1});await launch();
-    await waitFor(()=>attempts.at(-1)?.status===401,"authentication hold");await delay(1000);
+    await waitFor(async()=>attempts.at(-1)?.status===401 && (await queueHealth()).enrollment==="auth_review","authentication hold");
     assert.equal((await stage("inspect")).enrollment,"auth_review");
     const blocked=await stage("revoke");
     console.log("After revocation",JSON.stringify(blocked.counts));

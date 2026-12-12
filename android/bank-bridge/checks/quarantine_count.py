@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 package = "za.storenest.bankbridge.lab"
@@ -21,6 +22,12 @@ with tempfile.TemporaryDirectory() as directory:
     os.chdir(directory)
     try:
         with sqlite3.connect("file:synthetic.db?mode=ro", uri=True) as db:
-            print(json.dumps(dict(db.execute("SELECT state, count(*) FROM upload_queue GROUP BY state"))))
+            counts = dict(db.execute("SELECT state, count(*) FROM upload_queue GROUP BY state"))
+            if "--health" in sys.argv:
+                row = db.execute("SELECT state FROM upload_enrollment WHERE slot=1").fetchone()
+                counts["enrollment"] = row[0] if row else None
+                print(json.dumps(counts))
+            else:
+                print(counts.get("quarantined", 0))
     except sqlite3.DatabaseError:
-        print("{}")
+        print("{}" if "--health" in sys.argv else -1)
