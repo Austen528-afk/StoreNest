@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 7 (partial) · 12 December 2026 · StoreNest synthetic provider. Production disabled.
+Phase 1 · Step 7 (revised) · 12 December 2026 · StoreNest synthetic provider. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -84,7 +84,7 @@ Private schema with RLS and explicit revocation of public, anonymous and custome
 | payshap_outbox | Unique payment and action key, retry count and delivery state. Accounting consumer enforces the same key. |
 | payshap_reconciliation | Per-account cursor, statement controls, exceptions and signed-off resolutions. Preserve evidence and actor history. |
 
-Attempt lifecycle runs from pending to matched after verified credit, then paid after accounting acknowledgement. Cancelled, expired or failed attempts cannot reopen automatically. Credits progress from observed to verified, applied and reconciled, with a separate review or reversal path. Unknown or out-of-order events cannot independently advance an order.
+An attempt moves from pending to matched on verified credit. A future final paid transition requires separate StoreNest authority after accounting acknowledgement. The test acknowledgement never releases an order. Cancelled, expired or failed attempts cannot reopen automatically. Credits progress from observed to verified, applied and reconciled, with a separate review or reversal path. Unknown or out-of-order events cannot independently advance an order.
 
 ## StoreNest accounting and distribution
 
@@ -92,9 +92,7 @@ Attempt lifecycle runs from pending to matched after verified credit, then paid 
 - `supabase/migrations/20261114200227_publisher_commission_test1.sql` defines private platform fee obligations, publisher commissions and recovery checks. The collection routine calculates 5% of order value and 15% of that fee for an eligible publisher. It guards earning against fee recovery. `publisher.js` reads summary and record RPCs. The collection routine and existing method constraints cannot simply accept PayShap.
 - `payments-dashboard.js` derives sales from order history and explicitly identifies missing payout ledger connectivity. Never derive available funds from completed order totals. A universal posting and payout interface was not verified on main.
 
-Step 7 should expose a narrow StoreNest posting operation over reviewed shared rules. Reuse compatible journals and balances after schema verification. If necessary, add a method-neutral posting boundary with approved migration and regression coverage. Never invoke cash confirmation or fabricate a card reservation. Snapshot pricing, referral eligibility, historical fee recovery authority and provider fee policy. Require a balanced, immutable journal and unique allocation keys per payment, beneficiary and allocation kind. Track recovery separately from new revenue. Reconcile unmatched cash to suspense.
-
-Illustrative test only, assuming those existing rates are approved, no old debt, no provider fee and one eligible publisher. A R100 credit debits bank R100 and credits seller payable R95, publisher payable R0.75 and platform revenue R4.25 once eligible. Until eligibility and recovery are established, hold the conditional amount separately. Validate cent conservation and rounding. Do not treat this example as approved PayShap pricing.
+Step 7 hands verified receipts to StoreNest. StoreNest owns all subsequent allocation, revenue recognition, reconciliation and payout decisions. No provider-specific distribution policy is required to test this boundary.
 
 StoreNest owns internal balances and payout management. Separate payout permission from posting. Require reconciled available balance, verified beneficiaries, dual approval, unique payout instructions, audit and a hold on exceptions. Phase 1 uses a recording stub with no bank transport.
 
@@ -327,15 +325,15 @@ Seven local browser flows measured median / p95 / maximum in milliseconds using 
 
 The 64-credit burst took 159.69 ms. No measurement includes bank delivery time. The original 130-scenario simulator, receiver, expected payments, selector, browser checkout and 38 offline Ozow and Paystack tests passed. Separate EFT detection and Android branch suites were outside this run.
 
-## Step 7 — Synthetic receipt accounting and suspense
+## Step 7 — Verified receipt handoff to StoreNest
 
-The owner directed that all funds stay in suspense until PayShap rules are approved. This supersedes the illustrative split above. Only the accounting handoff and incoming journal have passed. No PayShap fee, distribution, final accounting acknowledgement or payout entitlement is enabled.
+**Owner scope correction, 12 December 2026.** PayShap serves two objectives, direct customer payment into StoreNest’s designated account and automatic verification of incoming credits. Tasks 3–7 replace PayShap distribution work with a verified handoff to StoreNest. The original eight steps and 51 tasks are retained. All synthetic funds stay in suspense. The direct bank transfer and live verification remain external integration dependencies.
 
 ### Existing financial rules reviewed at b260897d
 
 - [Current card ledger and collection rules](../supabase/migrations/20261128233000_card_financial_ledger_and_atomic_reconciliation.sql) and [earlier card and collection commission flow](../supabase/migrations/20261115160258_publisher_card_commission_flow.sql) use 5% of subtotal, then 15% of the rounded fee for the referred publisher. PostgreSQL numeric round to two decimal places rounds positive half cents up. These functions restrict the method. Collection creates outstanding obligations and pending commissions. Fee recovery gates earned status. Card settlement checks capture and completed exchange. It reads the business owner profile at settlement. The referral comes from businesses.owner_id → business_owner_profiles.referred_by_publisher_id → publisher_profiles.id. A referral alone does not establish an approved active-status test or attribution date for PayShap.
 - [Card split calculation](../payments/paystack-exchange-release.cjs) uses 500 basis points, integer half-up rounding and caps historical fee recovery at the post-fee residual. The remaining portion goes to the business. Recoveries must be distinguished from current revenue. The reservation, capture, fee event and settlement operations are specific to card orders. Existing order dashboard summaries cannot establish payout eligibility. No method-neutral PayShap settlement, debt recovery, balance release or payout authority was verified.
-- Do not invoke card capture or collection confirmation here. Approval is still needed for rates, basis, rounding, referral timing and eligibility, historical recovery, fee recognition, net revenue and payout conditions. No live provider fee is assumed. The simulated provider cost is zero.
+- Do not invoke card capture or collection confirmation here. Those decisions remain with StoreNest outside this handoff. No live provider fee is assumed. The simulated provider cost is zero.
 
 ### Implementation and verification
 
@@ -347,13 +345,26 @@ Run `NODE_ENV=test node tests/payshap/accounting.cjs` with the Step 6 prerequisi
 - [Scenario report](payshap-accounting-results.json) includes 55 checks on PostgreSQL 16.16, eight amounts, four businesses, two active referral profiles, one inactive and one absent referral, two customers, 24 duplicate calls, 24 worker connections and 64 concurrent orders. Faults include worker disconnect, lost response, aborted insert, incomplete journal at commit, conflicting evidence and concurrent reversal. 106 inbox events produced 106 decisions. 81 original receipts totalled R28,228.61 on each side before any resolution of disputes. This is a historical test total, not an available balance.
 - The original selector, browser, expected payment, receiver, 130 simulator scenarios, 168 matching checks and 38 offline Ozow and Paystack tests passed. The existing PostgreSQL card ledger, concurrent fee recovery and concurrent capture scripts passed in a separate disposable database using a Node pg adapter for the psql arguments used by those scripts. Separate EFT and Android branches and live payouts were not exercised.
 
-Tasks 3–5, full duplicate allocation and payout testing in task 6, and distribution in task 7 remain blocked by the suspense decision. Resume Step 7 after approval before beginning Step 8.
+### Restricted StoreNest accounting handoff
+
+The [public settlement wrapper](../supabase/migrations/20261129130000_paystack_api_wrappers_and_order_gate.sql) calls private.record_card_settlement_confirmation. The [cash operation](../supabase/migrations/20261129010000_fix_cash_confirmation_updated_at_ambiguity.sql) requires pay_on_collection. Neither accepts independent PayShap credits. No compatible shared acknowledgement operation was verified. The [test migration](../tests/payshap/migrations/20261212000500_handoff.sql) supplies a restricted method-neutral receipt contract and an isolated consumer. Only the PayShap source adapter is enabled.
+
+Run `NODE_ENV=test node tests/payshap/handoff.cjs` with the existing test prerequisites. Only handoffFixture installs this migration. The automatic [worker](../server/payshap/handoff-test.cjs) polls independently committed stages using separate producer and consumer credentials. No customer or browser input can supply accounting fields.
+
+1. Signed synthetic HTTP evidence passes through the receiver and detector. The exact matched confirmation unlocks the original balanced suspense receipt. That receipt is the durable idempotency key.
+2. The producer dispatches a server-derived envelope containing the receipt, environment, actual method, provider transaction, confirmation, order, business, integer cents and currency. A unique receipt, order, confirmation and provider transaction prevent duplicate submissions. The producer cannot acknowledge.
+3. The isolated StoreNest consumer accepts only a delivered receipt. Both stages call the locked receipt check again, including Step 6 authority, evidence conflicts, customer order, ownership context and destination checks. Acceptance records a unique immutable acknowledgement with outcome received_in_suspense. An eligible retry returns the original identifier. A rollback leaves prior stages intact for automatic rediscovery.
+4. Reversals before either stage exclude that work from retries. Later reversals retain all original identifiers and create a restricted review exception. The acknowledgement records historical receipt only. Order status stays unpaid, attempt stays matched, and fulfilment stays disabled.
+
+[56 handoff checks](payshap-handoff-results.json) passed on PostgreSQL 16.16. Of 70 verified receipts, 69 were dispatched and 68 acknowledged. One reversal preceded dispatch and one preceded acceptance. Another came after acceptance. Debits and credits each totalled R17,465.00. Tests include independent customers, 24 duplicate deliveries, 24 concurrent dispatches, 24 concurrent acknowledgements, 64 independent credits, access denials and forced commit failures with restart recovery. The original 55 suspense checks and preceding regression suites passed separately.
+
+**Remaining dependencies.** Confirm the designated account, supported authenticated bank feed, reference preservation and finality semantics. Bind the interface to a reviewed StoreNest financial consumer with durable idempotency, dispute handling and explicit final paid authority. The local stub shares one PostgreSQL instance. It does not prove cross-service delivery, live bank settlement or production throughput. No production migration or financial release is included.
 
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–6 complete (6/6 each). Step 7 has 2/7 tasks complete (28.6%). Phase 1 has 6/8 steps (75%) and 38/51 tasks (74.5%) complete. 13 tasks remain.
+Steps 1–6 complete (6/6 each). Revised Step 7 complete (7/7). Phase 1 has 7/8 steps (87.5%) and 43/51 tasks (84.3%) complete. Eight tasks remain.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -409,15 +420,15 @@ Steps 1–6 complete (6/6 each). Step 7 has 2/7 tasks complete (28.6%). Phase 1 
 - [x] Handle unmatched and ambiguous transactions.
 - [x] Implement automatic order confirmation in the test environment.
 
-### Step 7 — StoreNest accounting and distribution
+### Step 7 — Verified payment handoff
 
-- [x] Connect verified payments to StoreNest's existing accounting interface.
+- [x] Connect verified payments to the accounting interface.
 - [x] Record incoming funds in the transaction ledger.
-- [ ] Verify business earnings allocation.
-- [ ] Verify publisher commission allocation.
-- [ ] Verify StoreNest revenue allocation.
-- [ ] Prevent duplicate allocations and payouts.
-- [ ] Test distribution without transferring real money.
+- [x] Identify the existing StoreNest financial handoff interface.
+- [x] Implement a secure verified payment handoff.
+- [x] Prevent duplicate financial handoffs.
+- [x] Verify payment and accounting acknowledgement transitions.
+- [x] Test the complete handoff without transferring real money.
 
 ### Step 8 — Security hardening and final verification
 

@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {Pool} = require("pg");
 const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
-module.exports = async (run,{receiver=false,matching=false,accounting=false,report=console.log}={}) => {
+module.exports = async (run,{receiver=false,matching=false,accounting=false,handoff=false,report=console.log}={}) => {
+  if (handoff && (handoff!==true || !accounting)) throw Error("Handoff requires isolated accounting");
   if (accounting && (accounting!==true || !matching)) throw Error("Accounting requires isolated matching");
   if (matching && (matching!==true || !receiver || process.env.NODE_ENV!=="test" || process.env.VERCEL))
     throw Error("Synthetic matching only");
@@ -56,11 +57,15 @@ module.exports = async (run,{receiver=false,matching=false,accounting=false,repo
         await client.query("set storenest.accounting='enabled'");
         await client.query(read("migrations/20261212000400_accounting.sql"));
       }
+      if (handoff) {
+        await client.query("set storenest.handoff='enabled'");
+        await client.query(read("migrations/20261212000500_handoff.sql"));
+      }
     } finally {client.release()}
     const secret = require("node:crypto").randomBytes(32).toString("hex");
     await db.query("create role ps_fixture login noinherit password '"+secret+"' in role ps_backend");
     const backend = new Pool({...options,user:"ps_fixture",password:secret,database:"payshap_synthetic"});
-    let ingest,detector,ledger;
+    let ingest,detector,ledger,consumer;
     try {
       if (receiver) {
         const key = require("node:crypto").randomBytes(32).toString("hex");
@@ -79,8 +84,14 @@ module.exports = async (run,{receiver=false,matching=false,accounting=false,repo
         await db.query("create role ps_books_fixture login inherit password '"+key+"' in role ps_books");
         ledger = new Pool({...options,user:"ps_books_fixture",password:key,database:"payshap_synthetic",max:24});
       }
-      await run(db,backend,ingest,detector,ledger);
+      if (handoff) {
+        const key = require("node:crypto").randomBytes(32).toString("hex");
+        await db.query("create role sn_consumer_fixture login inherit password '"+key+"' in role sn_consumer");
+        consumer = new Pool({...options,user:"sn_consumer_fixture",password:key,database:"payshap_synthetic",max:24});
+      }
+      await run(db,backend,ingest,detector,ledger,consumer);
     } finally {
+      if (consumer) await consumer.end();
       if (ledger) await ledger.end();
       if (detector) await detector.end();
       if (ingest) await ingest.end();

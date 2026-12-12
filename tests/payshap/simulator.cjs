@@ -172,7 +172,13 @@ async function accountingFixture(run) {
     withProvider(ingest,provider=>run(db,backend,detector,provider,ledger)),
     {receiver:true,matching:true,accounting:true});
 }
-module.exports={simulate,matchingFixture,accountingFixture};
+async function handoffFixture(run) {
+  preflight({});
+  await cluster((db,backend,ingest,detector,ledger,consumer)=>
+    withProvider(ingest,provider=>run(db,backend,detector,provider,ledger,consumer)),
+    {receiver:true,matching:true,accounting:true,handoff:true});
+}
+module.exports={simulate,matchingFixture,accountingFixture,handoffFixture};
 if (require.main===module) {
   const [group="all",delay="300",...extra]=process.argv.slice(2);
   if (extra.length || !/^\d+$/.test(delay)) {
