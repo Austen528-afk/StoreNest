@@ -1,0 +1,1003 @@
+{
+  "metrics": {
+    "counts": {
+      "evidence": 137,
+      "decisions": 137,
+      "confirmations": 86,
+      "transitions": 86,
+      "paid": 0,
+      "commissions": 0,
+      "fees": 0
+    },
+    "review": 40,
+    "unit": "milliseconds",
+    "browserSamples": 7,
+    "browser": {
+      "detection": {
+        "median": 3.48,
+        "p95": 14.56,
+        "max": 14.56
+      },
+      "matching": {
+        "median": 2.39,
+        "p95": 9.91,
+        "max": 9.91
+      },
+      "checkout": {
+        "median": 217.93,
+        "p95": 229.81,
+        "max": 229.81
+      },
+      "endToEnd": {
+        "median": 230.62,
+        "p95": 237.82,
+        "max": 237.82
+      }
+    },
+    "concurrentSamples": 64,
+    "burstElapsed": 159.69,
+    "concurrent": {
+      "detection": {
+        "median": 14.24,
+        "p95": 44.48,
+        "max": 45.7
+      },
+      "matching": {
+        "median": 16.49,
+        "p95": 25.01,
+        "max": 29.13
+      }
+    }
+  },
+  "timing": [
+    {
+      "cents": 24950,
+      "detection": 1.762,
+      "matching": 9.914,
+      "checkout": 117.85791015625,
+      "endToEnd": 132.685546875
+    },
+    {
+      "cents": 24950,
+      "detection": 10.685,
+      "matching": 2.53,
+      "checkout": 111.320068359375,
+      "endToEnd": 126.8369140625
+    },
+    {
+      "cents": 1,
+      "detection": 0.231,
+      "matching": 2.474,
+      "checkout": 229.81103515625,
+      "endToEnd": 235.849365234375
+    },
+    {
+      "cents": 1000,
+      "detection": 14.563,
+      "matching": 2.387,
+      "checkout": 217.926025390625,
+      "endToEnd": 237.823974609375
+    },
+    {
+      "cents": 10000,
+      "detection": 3.482,
+      "matching": 1.867,
+      "checkout": 224.16796875,
+      "endToEnd": 232.220947265625
+    },
+    {
+      "cents": 100000,
+      "detection": 11.126,
+      "matching": 2.249,
+      "checkout": 213.268798828125,
+      "endToEnd": 228.83203125
+    },
+    {
+      "cents": 1000000,
+      "detection": 1.616,
+      "matching": 2.125,
+      "checkout": 224.5322265625,
+      "endToEnd": 230.623046875
+    }
+  ],
+  "examples": [
+    {
+      "order": "8bfbf1d2-9d95-4a51-805d-39dea40de984",
+      "reference": "71FB48D6D75577BA",
+      "transaction": "ac775a93-4fde-40b7-a250-be4d1708f66d",
+      "event": "130cb01c-5fef-4c56-8d07-6e728fe38907",
+      "receipt": "4de6868d-14c8-474d-a708-7c3f33be9724",
+      "amountCents": 24950
+    },
+    {
+      "order": "a4648c79-cd8c-4e6f-a2b5-333556cfe60c",
+      "reference": "0B37515FC469601D",
+      "transaction": "ea430375-4da7-4962-9066-f97ca5cba914",
+      "event": "7b2a671a-5e2c-401c-8da3-0bee13a2e8d7",
+      "receipt": "8af3d1ca-cfda-4ea8-8df4-c196b9ce02f7",
+      "amountCents": 24950
+    },
+    {
+      "order": "528f5096-5ded-4c46-8aab-f98cc1b4c4cd",
+      "reference": "23AF0011FBC159EC",
+      "transaction": "477c7d91-7c87-4ba6-a7d0-a45a7a8e0160",
+      "event": "9770e092-1391-447b-af26-199d3791b4b1",
+      "receipt": "07142826-b322-4959-80eb-dffe59fcc97d",
+      "amountCents": 1
+    },
+    {
+      "order": "a214dfc3-63d2-4627-a532-1962dfdb80f8",
+      "reference": "07A0B8E9D2754706",
+      "transaction": "f9790135-9084-4d3e-ab07-70c49daa4bc9",
+      "event": "c73866b0-6aed-4d3f-9e86-5123fbb32503",
+      "receipt": "58eef896-d83c-4e46-ae18-ef741c962191",
+      "amountCents": 1000
+    },
+    {
+      "order": "7355900e-7dc1-4b4b-b3dd-c76a380433f4",
+      "reference": "73D3A0D347C41598",
+      "transaction": "e839ba45-57f3-4a5d-a5b8-89988585815c",
+      "event": "2dc12101-b778-4f19-8853-59623e961527",
+      "receipt": "de1350ec-3647-4653-a364-338720307be5",
+      "amountCents": 10000
+    },
+    {
+      "order": "539dcc37-d10d-434a-932f-8da1d141bbf1",
+      "reference": "A96D79654D5BF7F6",
+      "transaction": "c23eb663-13b5-4607-9c01-7cb0b1cc44fb",
+      "event": "e108c06e-61d1-4406-b0f4-e387ff9730dc",
+      "receipt": "53a9ef5f-f928-46c5-94de-7206fe3bc7d1",
+      "amountCents": 100000
+    },
+    {
+      "order": "1afdab31-c73a-4542-80f7-59ceadf7f58c",
+      "reference": "1BFDF5A685637BBC",
+      "transaction": "9ad21199-b7df-4633-8df4-c522e0ec1bf3",
+      "event": "ba5095bb-8ea0-43ea-8e45-13394191f11e",
+      "receipt": "07ab0393-108b-4983-8ef0-ffc06610ff12",
+      "amountCents": 1000000
+    }
+  ],
+  "results": [
+    {
+      "name": "baseline automatic credit",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "verified status",
+      "actual": "verified",
+      "expected": "verified"
+    },
+    {
+      "name": "no customer verification",
+      "actual": "pending",
+      "expected": "pending"
+    },
+    {
+      "name": "browser 24950 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "equal amount other customer untouched",
+      "actual": 0,
+      "expected": 0
+    },
+    {
+      "name": "browser 24950 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "post-confirmation reversal",
+      "actual": "reversal",
+      "expected": "reversal"
+    },
+    {
+      "name": "browser 1 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "browser 1000 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "browser 10000 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "browser 100000 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "browser 1000000 cents",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "browser pending evidence",
+      "actual": "pending_verification",
+      "expected": "pending_verification"
+    },
+    {
+      "name": "under",
+      "actual": "underpayment_or_partial",
+      "expected": "underpayment_or_partial"
+    },
+    {
+      "name": "over",
+      "actual": "overpayment",
+      "expected": "overpayment"
+    },
+    {
+      "name": "cent under",
+      "actual": "underpayment_or_partial",
+      "expected": "underpayment_or_partial"
+    },
+    {
+      "name": "cent over",
+      "actual": "overpayment",
+      "expected": "overpayment"
+    },
+    {
+      "name": "missing reference",
+      "actual": "missing_reference",
+      "expected": "missing_reference"
+    },
+    {
+      "name": "unknown reference",
+      "actual": "unknown_reference",
+      "expected": "unknown_reference"
+    },
+    {
+      "name": "truncated",
+      "actual": "unknown_reference",
+      "expected": "unknown_reference"
+    },
+    {
+      "name": "incorrect",
+      "actual": "unknown_reference",
+      "expected": "unknown_reference"
+    },
+    {
+      "name": "pre-order evidence",
+      "actual": "invalid_time",
+      "expected": "invalid_time"
+    },
+    {
+      "name": "currency (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "destination (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "version (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "outgoing (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "unsupported (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "production (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "lowercase (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "whitespace (HTTP)",
+      "actual": 422,
+      "expected": 422
+    },
+    {
+      "name": "signed confirmation from notification-only key",
+      "actual": "unverified_source",
+      "expected": "unverified_source"
+    },
+    {
+      "name": "partial 10000",
+      "actual": "underpayment_or_partial",
+      "expected": "underpayment_or_partial"
+    },
+    {
+      "name": "partial 14950",
+      "actual": "underpayment_or_partial",
+      "expected": "underpayment_or_partial"
+    },
+    {
+      "name": "exact valid reference with payer identity unavailable",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "other customer's reference wrong amount",
+      "actual": "overpayment",
+      "expected": "overpayment"
+    },
+    {
+      "name": "cancelled",
+      "actual": "cancelled",
+      "expected": "cancelled"
+    },
+    {
+      "name": "version",
+      "actual": "stale_order",
+      "expected": "stale_order"
+    },
+    {
+      "name": "different method",
+      "actual": "other_method",
+      "expected": "other_method"
+    },
+    {
+      "name": "order state",
+      "actual": "ineligible_order",
+      "expected": "ineligible_order"
+    },
+    {
+      "name": "owner",
+      "actual": "owner_changed",
+      "expected": "owner_changed"
+    },
+    {
+      "name": "competing payment pending",
+      "actual": "already_paid_or_ineligible",
+      "expected": "already_paid_or_ineligible"
+    },
+    {
+      "name": "catalogue change",
+      "actual": "stale_order",
+      "expected": "stale_order"
+    },
+    {
+      "name": "request created",
+      "actual": "request_created",
+      "expected": "request_created"
+    },
+    {
+      "name": "request approved",
+      "actual": "request_approved",
+      "expected": "request_approved"
+    },
+    {
+      "name": "pending",
+      "actual": "pending_verification",
+      "expected": "pending_verification"
+    },
+    {
+      "name": "notified",
+      "actual": "pending_verification",
+      "expected": "pending_verification"
+    },
+    {
+      "name": "failed",
+      "actual": "failed",
+      "expected": "failed"
+    },
+    {
+      "name": "pending then confirmed #1",
+      "actual": "pending_verification",
+      "expected": "pending_verification"
+    },
+    {
+      "name": "pending then confirmed #2",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "pending then failed #1",
+      "actual": "pending_verification",
+      "expected": "pending_verification"
+    },
+    {
+      "name": "pending then failed #2",
+      "actual": "failed",
+      "expected": "failed"
+    },
+    {
+      "name": "failed then confirmed #1",
+      "actual": "failed",
+      "expected": "failed"
+    },
+    {
+      "name": "failed then confirmed #2",
+      "actual": "contradictory_evidence",
+      "expected": "contradictory_evidence"
+    },
+    {
+      "name": "confirmed then failed #1",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "confirmed then failed #2",
+      "actual": "contradictory_evidence",
+      "expected": "contradictory_evidence"
+    },
+    {
+      "name": "reversal first #1",
+      "actual": "reversal",
+      "expected": "reversal"
+    },
+    {
+      "name": "reversal first #2",
+      "actual": "disputed_history",
+      "expected": "disputed_history"
+    },
+    {
+      "name": "correction after confirmation #1",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "correction after confirmation #2",
+      "actual": "correction",
+      "expected": "correction"
+    },
+    {
+      "name": "newer confirmation first",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "older pending after confirmation",
+      "actual": "superseded",
+      "expected": "superseded"
+    },
+    {
+      "name": "original confirmation",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "newer pending conflicts",
+      "actual": "contradictory_evidence",
+      "expected": "contradictory_evidence"
+    },
+    {
+      "name": "duplicate credit status #1",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "duplicate credit status #2",
+      "actual": "duplicate_transaction",
+      "expected": "duplicate_transaction"
+    },
+    {
+      "name": "conflicting amounts #1",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "conflicting amounts #2",
+      "actual": "contradictory_evidence",
+      "expected": "contradictory_evidence"
+    },
+    {
+      "name": "first genuine credit",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "second genuine credit",
+      "actual": "additional_credit",
+      "expected": "additional_credit"
+    },
+    {
+      "name": "before conflict",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "same-event conflict held",
+      "actual": false,
+      "expected": false
+    },
+    {
+      "name": "unique transaction owner",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "transaction reused on second order",
+      "actual": "contradictory_evidence",
+      "expected": "contradictory_evidence"
+    },
+    {
+      "name": "24 identical concurrent deliveries",
+      "actual": 1,
+      "expected": 1
+    },
+    {
+      "name": "simultaneous distinct credits 0",
+      "actual": "ambiguous_credits",
+      "expected": "ambiguous_credits"
+    },
+    {
+      "name": "simultaneous distinct credits 1",
+      "actual": "ambiguous_credits",
+      "expected": "ambiguous_credits"
+    },
+    {
+      "name": "worker restart with durable backlog",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "24 worker slots one confirmation",
+      "actual": 1,
+      "expected": 1
+    },
+    {
+      "name": "concurrent order 1",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 6",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 4",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 8",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 9",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 2",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 15",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 7",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 13",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 10",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 16",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 5",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 3",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 14",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 11",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 12",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 17",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 18",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 19",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 20",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 21",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 22",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 23",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 24",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 25",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 26",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 27",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 28",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 29",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 33",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 34",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 35",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 36",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 37",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 39",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 40",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 42",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 30",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 46",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 47",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 48",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 49",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 50",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 51",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 53",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 43",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 44",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 45",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 55",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 56",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 57",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 58",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 59",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 60",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 61",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 52",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 54",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 62",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 63",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 64",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 32",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 38",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 31",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "concurrent order 41",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "64 independent orders",
+      "actual": 64,
+      "expected": 64
+    },
+    {
+      "name": "rolled-back attempt unchanged",
+      "actual": "pending",
+      "expected": "pending"
+    },
+    {
+      "name": "restart after rollback",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "transient retry count",
+      "actual": 1,
+      "expected": 1
+    },
+    {
+      "name": "persistent fault quarantined",
+      "actual": "processing_failed",
+      "expected": "processing_failed"
+    },
+    {
+      "name": "bounded retry count",
+      "actual": 3,
+      "expected": 3
+    },
+    {
+      "name": "healthy work behind failed event",
+      "actual": "matched",
+      "expected": "matched"
+    },
+    {
+      "name": "cancel during match",
+      "actual": "cancelled",
+      "expected": "cancelled"
+    },
+    {
+      "name": "order changed during match",
+      "actual": "stale_order",
+      "expected": "stale_order"
+    },
+    {
+      "name": "competing method during match",
+      "actual": "other_method",
+      "expected": "other_method"
+    },
+    {
+      "name": "revoked before match",
+      "actual": "wrong_destination",
+      "expected": "wrong_destination"
+    },
+    {
+      "name": "expiry during match",
+      "actual": "expired",
+      "expected": "expired"
+    },
+    {
+      "name": "expiry state",
+      "actual": "expired",
+      "expected": "expired"
+    },
+    {
+      "name": "expired reference",
+      "actual": "expired",
+      "expected": "expired"
+    },
+    {
+      "name": "privilege restrictions anon",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions authenticated",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions service_role",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions ps_backend",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions ps_ingest",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions ps_detector_fixture",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions ps_reviewer",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "privilege restrictions ps_handoff",
+      "actual": "denied",
+      "expected": "denied"
+    },
+    {
+      "name": "RLS on decision tables",
+      "actual": 3,
+      "expected": 3
+    },
+    {
+      "name": "all evidence processed once",
+      "actual": 137,
+      "expected": 137
+    },
+    {
+      "name": "one transition per confirmation",
+      "actual": 86,
+      "expected": 86
+    },
+    {
+      "name": "no paid orders or financial postings",
+      "actual": 0,
+      "expected": 0
+    }
+  ]
+}

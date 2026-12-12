@@ -20,3 +20,42 @@ html[data-theme="dark"]  .payment-online-notice{color:#c5d4cb}
 html[data-theme="dark"] .payment-online-guidance{background:#264237;color:#d3e9dc}
 
 .payment-method-button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:62px;text-align:left;padding:12px;border:1px solid #dfe7e2;border-radius:11px;background:transparent;color:inherit;cursor:pointer;font:inherit}.payment-method-button span:first-child{display:grid;gap:4px}.payment-method-button strong{font-size:13px}.payment-method-button small{font-size:11px;color:#6b776f;line-height:1.4}.payment-method-button:focus-visible{outline:2px solid #187353;outline-offset:2px}.payment-method-button:hover{border-color:#36ad8b;background:#effaf5}
+
+/* Local PayShap preview. Native modal keeps the underlying form inert. */
+dialog.sn-payshap {
+  width:min(540px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 28px);
+  margin:auto; padding:0; border:0; border-radius:20px; overflow:auto; overscroll-behavior:contain;
+  background:white; color:#18342c; font:15px/1.45 system-ui,sans-serif;
+  box-shadow:0 18px 64px #0c302639; overflow-wrap:anywhere;
+}
+.sn-payshap::backdrop { background:#102e29a8; backdrop-filter:blur(6px) }
+.sn-payshap header { background:#104e41; color:white; padding:8px 24px 18px }
+.sn-payshap header div,.sn-payshap .ps-total { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px }
+.sn-payshap :is(h2,h3,p,ol,dl,dd) { margin:0 }
+.sn-payshap h2 { font-size:28px; letter-spacing:-.8px }
+.sn-payshap header strong { background:#c9f6df; color:#104e41; padding:4px 10px; border-radius:20px; font-size:13px }
+.sn-payshap button { min-height:44px; padding:0; background:transparent; color:inherit; border:0; cursor:pointer; font:600 14px system-ui }
+.sn-payshap button:focus-visible { outline:2px solid currentColor; outline-offset:2px }
+.sn-payshap .ps-body { display:grid; gap:16px; padding:20px 24px }
+.sn-payshap h3 { font-size:16px; margin-bottom:5px }
+.sn-payshap [data-items],.sn-payshap dt { color:#50675f }
+.sn-payshap .ps-total { margin-top:10px; border-top:1px solid #d9e6df; padding-top:8px; font-weight:600 }
+.sn-payshap .ps-total strong { font-size:24px; color:#10664d }
+.sn-payshap .ps-status { background:#fff5dc; color:#684109; padding:12px 14px; border-radius:12px }
+.sn-payshap p,.sn-payshap dt { font-size:14px }
+.sn-payshap dd { font-weight:600 }
+.sn-payshap dl { display:grid; gap:10px }
+.sn-payshap ol { padding-left:23px }
+.sn-payshap li { padding-left:3px; margin-top:4px }
+.sn-payshap li::marker { color:#147059; font-weight:700 }
+.sn-payshap [data-cancel] { color:#98352c; border:1px solid #e4c6c3; border-radius:10px }
+@media(max-width:480px) {
+  .sn-payshap header { padding:4px 16px 12px }
+  .sn-payshap .ps-body { padding:14px 16px; gap:12px }
+  .sn-payshap li { margin-top:2px }
+  .sn-payshap .ps-status { padding:10px 12px }
+}
+.sn-payshap [data-state="verified"] { background:#dff7eb; color:#10543e }
+.sn-payshap [data-state="verified"] strong::before { content:"✓ "; font-weight:800 }
+.sn-payshap [data-state="verifying"] { background:#e5f1fc; color:#16476c }
+.sn-payshap :is([data-state="review"],[data-state="unavailable"]) { background:#fce9df; color:#87351e }
