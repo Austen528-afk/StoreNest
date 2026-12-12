@@ -1,6 +1,6 @@
 # StoreNest PayShap live integration readiness
 
-12 December 2026 · Phase 1 design only · Production disabled
+12 December 2026 · Phase 2 account assessment · Production disabled
 
 **Release decision.** Keep PayShap unavailable outside the isolated checkout. There is no approved live source, receiving destination or production acknowledgement consumer in this implementation. No bank capability, fee, latency or transaction limit is inferred from a fixture.
 
@@ -46,7 +46,30 @@ Reconcile the bank history to inbox, unmatched evidence, suspense receipts and c
 
 ## Phase 2 implementation checklist
 
-No Phase 2 work has started.
+Step 1 is in progress. No approvals have been recorded. The Phase 1 owner acceptance result remains outstanding.
+
+### Step 1 account evidence register
+
+Scope as of 12 December 2026. Evaluate personal accounts at FNB and Capitec. Neither bank has been selected. No account identifiers or credentials belong in this document. Evidence below comes from public documents. No bank has been contacted.
+
+| Candidate | Public evidence | Missing evidence |
+| --- | --- | --- |
+| FNB | The [integration catalogue](https://www.fnb.co.za/integration-channel/catalogue/serviceCatalogue-ZA/) lists real-time account notifications, transaction history and statements. | Personal product eligibility, permission for marketplace receipts, API scope and costs. Confirm that incoming PayShap credits are distinguishable, including full recipient reference and authoritative credit status. |
+| Capitec | [Personal PayShap](https://www.capitecbank.co.za/personal/transact/payshap/) supports receiving by ShapID. The [personal agreement](https://www.capitecbank.co.za/globalassets/pages/documents-library/agreements/personal-client-account-agreement.pdf), clause 3.6, allows the holder's personal or business use and prohibits use by other entities. | Confirm how the agreement applies to marketplace collections. An authenticated machine-readable history or notification feed for a personal account remains unverified. |
+
+Investigate FNB first for technical feasibility because its catalogue identifies both notification and history services. If neither bank supports the proposed account and collection model, reconsider the account type with the owner. Keep the existing isolated tests available. Do not treat app alerts, screenshots, proof of payment or a payer's approval as confirmation.
+
+### Evidence needed before marking Step 1 complete
+
+1. Document who sells the goods, whose debt is discharged, who owns the credited funds and which entity owes the seller. Obtain written bank confirmation covering the actual account product and onward settlement model. Check applicable third-party payment obligations with a qualified adviser using the [SARB regulatory material](https://www.resbank.co.za/en/home/what-we-do/payments-and-settlements/regulation). No classification is assumed.
+2. Record the provider specification version and evidence for every field in the contract above. Require read-only access, direct settlement, documented costs, reference handling, retry rules and lifecycle history. Identify the authoritative lookup when a notification is incomplete.
+3. Record approval references, dates, scope and unresolved exclusions without storing sensitive information here. Keep ingestion, matching, financial handoff and final paid authority disabled pending separate approvals.
+
+### Step 2 validation cases to retain
+
+Use only an approved independent sandbox. Capture redacted results for a R59.00 credit with a unique reference, one-cent underpayment and overpayment, wrong reference, reference truncation, wrong destination, missing rail, pending credit, repeated delivery, two distinct credits with the same reference, missing notification recovered through history and a linked reversal after acknowledgement. Replay must preserve one confirmation. A second distinct credit must remain available for reconciliation. Missing authority must prevent automatic confirmation.
+
+### Approval checklist
 
 - [ ] Approve the account, direct settlement terms, evidence contract and applicable commercial and regulatory requirements.
 - [ ] Obtain independent sandbox credentials and validate reference preservation, confirmation semantics, retries and reversal history.
