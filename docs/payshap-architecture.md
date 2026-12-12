@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 1 · 12 December 2026 · Design only. Production disabled.
+Phase 1 · Step 2 · 12 December 2026 · Test checkout only. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -104,11 +104,24 @@ Use a dedicated test database, synthetic orders and identities, separate issuer 
 
 Default server flags for checkout, ingestion, matching, posting and payouts to off. Production deny takes precedence over UI settings and all test overrides. Require distinct approval for every live capability after Phase 1. Before any activation, verify account ownership, direct settlement, merchant and regulatory clearance, reference fidelity, finality mapping, API authentication, sandbox results, monitoring, reconciliation, audit retention, incident handling and rollback. On uncertainty stop confirmation and payouts, preserve evidence and reconcile before resuming. Phase 2 covers access and integration. Phase 3 requires separately authorised live verification.
 
+## Step 2 verification
+
+The existing selector opens a native modal only on the synthetic checkout form at the intercepted HTTP loopback path `/__tests__/payshap-checkout.html` on 127.0.0.1. No deployed page or production switch was added. The fixture reads the displayed summary and checks that both total labels agree. These labels are suitable only for a demo. Step 3 must compute amounts on the server.
+
+The modal contains plain text, non-payable placeholders and a fixed pending state. Back, Cancel and Escape remove it and return focus. Cancellation also displays a local notice. No request, persistent attempt, paid transition, accounting operation or bank capability exists in this preview. The origin check limits presentation only. It cannot authorise a payment.
+
+Run with Playwright and Chromium installed from the project root.
+
+- `node tests/browser-payment-selector-smoke.cjs` checks the existing unavailable state and selector behaviour.
+- `node tests/browser-payshap-checkout.cjs` intercepts all traffic and exercises the storefront markup, summary renderer, real selector and payment navigation. Set `PAYSHAP_SHOTS` to an existing output directory for screenshots. Use `PAYSHAP_PREVIEW=1` on a graphical workstation to pause on the interactive mobile preview and resume after inspection.
+
+Passed locally in Chromium at 1440 × 1024, 390 × 844 and 320 × 700 with product and booking fixtures. Tests cover pending state, changed totals, cancellation, preserved fields, method switches, layout, console errors and blocked origins. The booking slot and fulfilment fields are synthetic. EFT uses a stub RPC and Paystack submission is intercepted. This does not verify live integrations, complete order submission, the full appointment application or physical devices.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Step 1 complete (6/6). Phase 1 has 1/8 steps (12.5%) and 6/51 tasks (11.8%) complete.
+Steps 1 and 2 complete (6/6 each). Phase 1 has 2/8 steps (25%) and 12/51 tasks (23.5%) complete.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -121,12 +134,12 @@ Step 1 complete (6/6). Phase 1 has 1/8 steps (12.5%) and 6/51 tasks (11.8%) comp
 
 ### Step 2 — PayShap checkout development
 
-- [ ] Connect the existing PayShap payment button.
-- [ ] Create a dedicated PayShap checkout screen.
-- [ ] Display the order amount and payment instructions.
-- [ ] Implement back and cancellation navigation.
-- [ ] Display pending payment status.
-- [ ] Test desktop and mobile checkout.
+- [x] Connect the existing PayShap payment button.
+- [x] Create a dedicated PayShap checkout screen.
+- [x] Display the order amount and payment instructions.
+- [x] Implement back and cancellation navigation.
+- [x] Display pending payment status.
+- [x] Test desktop and mobile checkout.
 
 ### Step 3 — Expected payments and transaction references
 
