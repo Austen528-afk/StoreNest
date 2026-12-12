@@ -63,7 +63,8 @@ async function main(){
       const a={nonce:req.headers["x-bridge-nonce"],sig:req.headers["x-bridge-signature"],ts:req.headers["x-bridge-timestamp"],at:Date.now()};
       attempts.push(a);
       const current=fault;
-      if(current!=="409" && current!=="malformed") fault="";
+      // Clock skew persists across process death and retries until the operator corrects it.
+      if(!["409","malformed","skew"].includes(current)) fault="";
       const end=res.end.bind(res);
       res.end=(data,...rest)=>{
         a.status=res.statusCode;
@@ -157,9 +158,24 @@ async function main(){
     await waitFor(async()=>attempts.at(-1)?.status===409 && (await queueHealth()).quarantined===2,"durable conflict quarantine");
     fault="";
     assert.equal((await stage("inspect")).counts.quarantined,2);
-    fault="skew";await stage("seed",{count:1});await launch();
-    await waitFor(async()=>attempts.at(-1)?.status===401 && (await queueHealth()).enrollment==="auth_review","clock skew rejection");
-    assert.equal((await stage("inspect")).enrollment,"auth_review");
+    async function checkAuthenticationHold(label){
+      const start=attempts.length;
+      await stage("seed",{count:1});
+      await launch();
+      let previous="";
+      await waitFor(async()=>{
+        const health=await queueHealth();
+        const statuses=attempts.slice(start).map(a=>a.status);
+        const progress=JSON.stringify({health,statuses});
+        if(progress!==previous) console.log(label,progress);
+        previous=progress;
+        return statuses.includes(401) && health.enrollment==="auth_review";
+      },label);
+      assert.equal((await stage("inspect")).enrollment,"auth_review",label);
+    }
+    fault="skew";
+    await checkAuthenticationHold("clock skew rejection");
+    assert.equal(await count(),44,"skewed uploads must not commit");
     // Force the server-commit / missing-local-ACK window before revocation.
     // Instrumentation restarts the app, so poll a read-only copy until Room has the receipt.
     const recoveryStart=attempts.length;
@@ -183,9 +199,7 @@ async function main(){
     assert.equal(recovered.counts.quarantined,2,"pre-revocation quarantines");
     console.log("Before revocation",JSON.stringify(recovered.counts));
     await one(admin,"select bridge.revoke_device($1) result",[ch.device]);
-    await stage("seed",{count:1});await launch();
-    await waitFor(async()=>attempts.at(-1)?.status===401 && (await queueHealth()).enrollment==="auth_review","authentication hold");
-    assert.equal((await stage("inspect")).enrollment,"auth_review");
+    await checkAuthenticationHold("revoked device authentication hold");
     const blocked=await stage("revoke");
     console.log("After revocation",JSON.stringify(blocked.counts));
     assert.equal(blocked.counts.revoked,1,"only the post-revocation seed should be blocked");
