@@ -17,10 +17,10 @@ module.exports = async (db,backend) => {
   }
   await rotate(1);
   const versionSql="(extract(epoch from updated_at)*1000000)::bigint::text as version";
-  async function order({method="payshap",paid="unpaid",status="new",items=[{item_id:item,quantity:2}],subtotal="249.50"}={}) {
+  async function order({customer=owner,method="payshap",paid="unpaid",status="new",items=[{item_id:item,quantity:2}],subtotal="249.50"}={}) {
     const row=await one(`insert into public.storefront_orders(business_id,customer_user_id,payment_method,payment_status,status,items,subtotal)
       values($1,$2,$3,$4,$5,$6,$7) returning id as "order",${versionSql}`,
-      [store,owner,method,paid,status,JSON.stringify(items),subtotal]);
+      [store,customer,method,paid,status,JSON.stringify(items),subtotal]);
     return {...row,request:uuid()};
   }
   const open = data=>execute(alice,"create",data);

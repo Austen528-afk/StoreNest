@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {Pool} = require("pg");
 const read = name => fs.readFileSync(path.join(__dirname,name),"utf8");
-module.exports = async (run,{receiver=false,report=console.log}={}) => {
+module.exports = async (run,{receiver=false,matching=false,report=console.log}={}) => {
+  if (matching && (matching!==true || !receiver || process.env.NODE_ENV!=="test" || process.env.VERCEL))
+    throw Error("Synthetic matching only");
   const dir = fs.mkdtempSync("/tmp/snps-");
   const data = path.join(dir,"data");
   const exec = (bin,...args) => execFileSync(path.join(process.env.PG_BIN || "",bin),
@@ -22,7 +24,7 @@ module.exports = async (run,{receiver=false,report=console.log}={}) => {
   try {
     fs.writeFileSync(dir+"/pw",password+"\n",{mode:0o600});
     exec("initdb","-U","postgres","-A","scram-sha-256","--pwfile="+dir+"/pw","--no-locale","-E","UTF8");
-    exec("pg_ctl","-l",dir+"/postgres.log","-o","-h 127.0.0.1 -p "+port+" -c unix_socket_directories=''","-w","start");
+    exec("pg_ctl","-l",dir+"/postgres.log","-o","-c track_commit_timestamp=on -h 127.0.0.1 -p "+port+" -c unix_socket_directories=''","-w","start");
     started = true;
     admin = new Pool({...options,database:"postgres"});
     await admin.query("create database payshap_synthetic");
@@ -45,11 +47,15 @@ module.exports = async (run,{receiver=false,report=console.log}={}) => {
       await client.query("set storenest.fixture='payshap_v1'");
       await client.query(migration);
       if (receiver) await client.query(read("migrations/20261212000200_transaction_receiver.sql"));
+      if (matching) {
+        await client.query("set storenest.matching='enabled'");
+        await client.query(read("migrations/20261212000300_matching.sql"));
+      }
     } finally {client.release()}
     const secret = require("node:crypto").randomBytes(32).toString("hex");
     await db.query("create role ps_fixture login noinherit password '"+secret+"' in role ps_backend");
     const backend = new Pool({...options,user:"ps_fixture",password:secret,database:"payshap_synthetic"});
-    let ingest;
+    let ingest,detector;
     try {
       if (receiver) {
         const key = require("node:crypto").randomBytes(32).toString("hex");
@@ -57,8 +63,15 @@ module.exports = async (run,{receiver=false,report=console.log}={}) => {
         ingest = new Pool({...options,user:"ps_ingest_fixture",password:key,database:"payshap_synthetic",
           connectionTimeoutMillis:3000,application_name:"synthetic-ingestion"});
       }
-      await run(db,backend,ingest);
+      if (matching) {
+        const key = require("node:crypto").randomBytes(32).toString("hex");
+        await db.query("create role ps_detector_fixture login inherit password '"+key+"' in role ps_detector");
+        detector = new Pool({...options,user:"ps_detector_fixture",password:key,database:"payshap_synthetic",
+          max:24,connectionTimeoutMillis:5000,application_name:"synthetic-detector"});
+      }
+      await run(db,backend,ingest,detector);
     } finally {
+      if (detector) await detector.end();
       if (ingest) await ingest.end();
       await backend.end();
     }

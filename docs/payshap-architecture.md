@@ -1,6 +1,6 @@
 # StoreNest PayShap architecture
 
-Phase 1 · Step 5 · 12 December 2026 · StoreNest synthetic provider. Production disabled.
+Phase 1 · Step 6 · 12 December 2026 · StoreNest synthetic provider. Production disabled.
 
 A customer pays StoreNest directly from a banking app. Only evidence from an authorised source can establish receipt. StoreNest controls the ledger, balances and subsequent distribution. No live credentials, registration, bank contact, money movement or production changes in Phase 1.
 
@@ -300,11 +300,38 @@ The full run used 76 synthetic orders. PostgreSQL recorded 117 unique events, 11
 
 The simulator tests repeat the full catalogue and run a separate one-hour delayed lifecycle group. Step 4 receiver, Step 3 payment and connected checkout, Step 2 checkout and selector tests passed, as did 38 offline Ozow and Paystack tests. These results establish test reception only. Step 6 must independently verify finality and matching eligibility before any test order confirmation.
 
+## Step 6 — Automatic detection and matching
+
+Run `NODE_ENV=test node tests/payshap/matching.cjs` with the simulator prerequisites and PostgreSQL 16. The matching fixture explicitly enables commit timestamps, the isolated migration `tests/payshap/migrations/20261212000300_matching.sql` and the loopback detector in `server/payshap/detector-test.cjs`. The original simulator remains receiver-only. No production migration, provider authority or scheduled production process is configured.
+
+### From receipt to verification
+
+1. The signed HTTP receiver commits immutable evidence independently of the worker. Discovery reads committed receipts even if the network acknowledgement is lost. A unique job per receipt survives restarts. Configure 1–24 workers and a 5–5000 ms interval. The test uses 15 ms. Workers skip locked jobs. Three failed attempts with bounded delays lead to quarantine with diagnostics, allowing other jobs to proceed.
+2. The worker serialises decisions by provider transaction, locks the order and related pricing, destination and attempt records, then checks their current state. Require an exact active reference, consistent ownership, eligible time, current unpaid order and version, exact integer ZAR cents, approved destination and configuration version. No fuzzy match or combination of partial amounts is allowed.
+3. Only a confirmed incoming synthetic PayShap credit with an accepted delivery, approved test signing authority and intact evidence qualifies. Request approval, a signed notification alone and pending status cannot confirm receipt. A pending event may resolve to confirmation or failure. Contradictions, reversals and corrections preserve history and block downstream use.
+4. The job, immutable decision, unique confirmation and transition to matched commit atomically. Uniqueness covers the provider transaction, attempt and order. A verified test order remains financially unpaid. The owner sees status through restricted polling every 250 ms with a slower retry on temporary errors. A reference selects the eligible order and does not prove payer identity. Without payer data, a different person paying the exact amount against a valid reference can fund the referenced order. Live reference preservation and payer policy require provider verification.
+5. The private jobs, decisions and confirmations tables use row security and restricted functions. The detector can discover and process work. Reviewers use `review_queue()` for unresolved evidence and exceptions. Two competing genuine credits visible before matching are ambiguous. A later extra credit places the prior confirmation on hold. The read-only `ready_for_accounting()` interface withholds unresolved, conflicting or retired-destination matches. Step 7 must recheck eligibility atomically with accounting and enforce idempotency. No ledger, allocation, paid transition or payout occurs here.
+
+### Verification on PostgreSQL 16.16
+
+[Complete matching results](payshap-matching-results.json) cover 168 checks, 137 receipts, 137 decisions, 86 synthetic confirmations and 40 review entries including later holds. No orders were marked paid. The suite exercises 24 duplicate deliveries, 24 workers, 64 independent credits, separate customers with equal totals, competing updates, rollback, restart and exhausted retries. All six amounts from R0.01 through R10,000.00 are synthetic.
+
+Seven local browser flows measured median / p95 / maximum in milliseconds using PostgreSQL commit times, job detection timestamps and browser DOM observation. The nearest-rank p95 equals the maximum for seven observations.
+
+| Interval | Median | p95 | Maximum |
+|---|---:|---:|---:|
+| Inbox commit to detection | 3.48 | 14.56 | 14.56 |
+| Detection to confirmation commit | 2.39 | 9.91 | 9.91 |
+| Confirmation commit to checkout | 217.93 | 229.81 | 229.81 |
+| Signed HTTP submission to checkout | 230.62 | 237.82 | 237.82 |
+
+The 64-credit burst took 159.69 ms. No measurement includes bank delivery time. The original 130-scenario simulator, receiver, expected payments, selector, browser checkout and 38 offline Ozow and Paystack tests passed. Separate EFT detection and Android branch suites were outside this run.
+
 ## Phase 1 checklist
 
 [Draft PR #226](https://github.com/Austen528-afk/StoreNest/pull/226) · `feat/payshap-realtime-detection` → `main`
 
-Steps 1–5 complete (6/6 each). Phase 1 has 5/8 steps (62.5%) and 30/51 tasks (58.8%) complete.
+Steps 1–6 complete (6/6 each). Phase 1 has 6/8 steps (75%) and 36/51 tasks (70.6%) complete.
 
 ### Step 1 — Infrastructure inspection and architecture
 
@@ -353,12 +380,12 @@ Steps 1–5 complete (6/6 each). Phase 1 has 5/8 steps (62.5%) and 30/51 tasks (
 
 ### Step 6 — Automatic detection and matching
 
-- [ ] Implement automatic incoming payment detection.
-- [ ] Match transaction references to expected payments.
-- [ ] Verify amounts, currency and receiving account.
-- [ ] Verify authoritative payment confirmation status.
-- [ ] Handle unmatched and ambiguous transactions.
-- [ ] Implement automatic order confirmation in the test environment.
+- [x] Implement automatic incoming payment detection.
+- [x] Match transaction references to expected payments.
+- [x] Verify amounts, currency and receiving account.
+- [x] Verify authoritative payment confirmation status.
+- [x] Handle unmatched and ambiguous transactions.
+- [x] Implement automatic order confirmation in the test environment.
 
 ### Step 7 — StoreNest accounting and distribution
 

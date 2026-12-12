@@ -39,7 +39,7 @@ async function setup(browser, width, height, url, booking = false) {
   page.on("console", message => { if(message.type()==="error") errors.push(message.text()); });
   await page.route("**/*", route => {
     if (route.request().url() === url && route.request().isNavigationRequest())
-      return route.fulfill({contentType:"text/html",body:html});
+      return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
     errors.push(route.request().url());
     return route.abort();
   });

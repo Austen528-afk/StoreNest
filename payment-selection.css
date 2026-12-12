@@ -55,3 +55,7 @@ dialog.sn-payshap {
   .sn-payshap li { margin-top:2px }
   .sn-payshap .ps-status { padding:10px 12px }
 }
+.sn-payshap [data-state="verified"] { background:#dff7eb; color:#10543e }
+.sn-payshap [data-state="verified"] strong::before { content:"✓ "; font-weight:800 }
+.sn-payshap [data-state="verifying"] { background:#e5f1fc; color:#16476c }
+.sn-payshap :is([data-state="review"],[data-state="unavailable"]) { background:#fce9df; color:#87351e }

@@ -69,18 +69,21 @@ function transport(url,wire,lose) {
 async function withProvider(pool,run) {
   const key=generateKeyPairSync("ed25519");
   const wrong=generateKeyPairSync("ed25519");
+  const notificationKey=generateKeyPairSync("ed25519");
   const issuer="storenest-synthetic";
   const entry={provider:"fixture-a",environment:"test",active:true,publicKey:key.publicKey};
   const trust=new Map([[issuer,new Map([["active",entry],
     ["outside",{...entry,environment:"production",publicKey:wrong.publicKey}]])]]);
+  trust.get(issuer).set("notice",{...entry,publicKey:notificationKey.publicKey});
   let server;
   const start=async()=>{server=await startReceiver({pool,environment:"test",trust})};
   await start();
   function signed(raw,mode,nonce) {
-    const kid=mode==="outside"?"outside":"active";
+    const kid=["notice","outside"].includes(mode)?mode:"active";
     const stamp=String(Math.floor(Date.now()/1000));
     const context=[AUDIENCE,"POST",PATH,issuer,kid,stamp,nonce,""].join("\n");
-    const privateKey=["outside","invalid"].includes(mode)?wrong.privateKey:key.privateKey;
+    const privateKey=mode==="notice"?notificationKey.privateKey:
+      ["outside","invalid"].includes(mode)?wrong.privateKey:key.privateKey;
     return {raw,headers:{"content-type":"application/json","x-ps-issuer":issuer,"x-ps-key":kid,
       "x-ps-time":stamp,"x-ps-nonce":nonce,
       "x-ps-signature":sign(null,Buffer.from(context+raw),privateKey).toString("base64url")}};
@@ -156,7 +159,14 @@ async function simulate(options={}) {
   report.passed=report.scenarios.every(s=>s.pass) && report.scenarios.length>0;
   return report;
 }
-module.exports={simulate};
+// Only the isolated test runner can opt into the additional migration.
+async function matchingFixture(run) {
+  preflight({});
+  await cluster((db,backend,ingest,detector)=>
+    withProvider(ingest,provider=>run(db,backend,detector,provider)),
+    {receiver:true,matching:true});
+}
+module.exports={simulate,matchingFixture};
 if (require.main===module) {
   const [group="all",delay="300",...extra]=process.argv.slice(2);
   if (extra.length || !/^\d+$/.test(delay)) {

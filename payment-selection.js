@@ -33,6 +33,12 @@ class StoreNestPaymentSelection extends HTMLElement {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (this.demoBusy) return;
+      if (this.pendingDemo?.status === "matched") {
+        const note = this.querySelector(".payment-online-notice");
+        note.hidden = false;
+        note.textContent = "This order already has a PayShap confirmation. Open PayShap to check its status.";
+        return;
+      }
       this.demoBusy = true;
       this.cancelDemo().then(() => {
         this.demoBusy = false;
@@ -78,6 +84,7 @@ class StoreNestPaymentSelection extends HTMLElement {
   async cancelDemo() {
     if (!this.pendingDemo) return;
     const result = await window.storeNestTestAttempt("cancel",this.pendingDemo.id);
+    if (result.status === "matched") this.pendingDemo = result;
     if (!["cancelled","failed","expired"].includes(result.status)) throw Error("Cancellation unavailable");
     this.pendingDemo = null;
   }
@@ -103,7 +110,7 @@ class StoreNestPaymentSelection extends HTMLElement {
         attempt = this.pendingDemo
           ? await operation("read",this.pendingDemo.id)
           : await operation("create");
-        if (attempt.status !== "pending") {
+        if (attempt.status !== "pending" && attempt.status !== "matched") {
           this.pendingDemo = null;
           const notice = this.querySelector(".payment-online-notice");
           notice.hidden = false;
@@ -161,12 +168,13 @@ class StoreNestPaymentSelection extends HTMLElement {
     dialog.querySelector(".ps-total strong").textContent = total;
     let refreshTimer;
     let closing = false;
+    let resume;
     if (attempt) {
       const cents = BigInt(attempt.amountCents);
       dialog.querySelector(".ps-total strong").textContent =
         "R" + (cents / 100n) + "." + String(cents % 100n).padStart(2,"0");
       const details = dialog.querySelector("dl");
-      details.querySelector("div:last-child dd").textContent = "DEMO ONLY · DO NOT PAY · " + attempt.reference;
+      details.querySelector(":scope > div:last-child > dd").textContent = "DEMO ONLY · DO NOT PAY · " + attempt.reference;
       const expiry = document.createElement("div");
       expiry.innerHTML = "<dt>Test expiry (South African time)</dt><dd><time></time></dd>";
       const time = expiry.querySelector("time");
@@ -175,34 +183,59 @@ class StoreNestPaymentSelection extends HTMLElement {
         timeZone:"Africa/Johannesburg",dateStyle:"medium",timeStyle:"medium"
       });
       details.append(expiry);
+      const status = dialog.querySelector(".ps-status");
+      const messages = {
+        pending:["Awaiting payment confirmation","StoreNest will check this test payment automatically."],
+        verifying:["Payment verification in progress","StoreNest is checking the incoming payment."],
+        verified:["Payment verified successfully","Test payment confirmed. No money has moved."],
+        expired:["Test payment expired","Return to payment methods to start again."],
+        cancelled:["Payment cancelled","This test payment has been closed."],
+        review:["Payment requires review","StoreNest needs to check this payment. Please do not pay again."],
+        unavailable:["Verification temporarily unavailable","StoreNest will retry automatically."]
+      };
+      const display = current => {
+        const state = current.verification || current.status;
+        const [heading,detail] = messages[state] || messages.unavailable;
+        if (status.dataset.state !== state) {
+          status.dataset.state = state;
+          const label = document.createElement("strong");
+          const note = document.createElement("p");
+          label.textContent = heading;
+          note.textContent = detail;
+          status.replaceChildren(label,note);
+        }
+        dialog.querySelector("[data-cancel]").hidden = current.status !== "pending";
+        dialog.querySelector(".ps-body > section:last-of-type").hidden = state !== "pending";
+        expiry.hidden = current.status === "matched";
+        if (current.status === "matched") this.pendingDemo = current;
+        if (["expired","cancelled","failed"].includes(current.status)) this.pendingDemo = null;
+      };
+      display(attempt);
       const refresh = async () => {
         if (!dialog.open || closing) return;
-        try {
-          const current = await operation("read",attempt.id);
-          if (!dialog.open || closing) return;
-          if (current.status === "pending") {
-            refreshTimer = setTimeout(refresh,Math.max(250,Math.min(15000,Date.parse(current.expiresAt)-Date.now())));
-            return;
-          }
-          this.pendingDemo = null;
-          dialog.querySelector(".ps-status").textContent = current.status === "expired"
-            ? "Test payment expired. No payment was made." : "Test payment ended. No payment was made.";
-          dialog.querySelector("[data-cancel]").hidden = true;
-        } catch {
-          dialog.querySelector(".ps-status").textContent = "Test status unavailable. Return to payment methods to retry.";
-        }
+        let current;
+        try { current = await operation("read",attempt.id); }
+        catch { current = {status:"unavailable"}; }
+        if (!dialog.open || closing) return;
+        display(current);
+        if (["expired","cancelled","failed"].includes(current.status)) return;
+        refreshTimer = setTimeout(refresh,current.status==="unavailable"?1000:250);
       };
-      refreshTimer = setTimeout(refresh,Math.max(250,Math.min(15000,Date.parse(attempt.expiresAt)-Date.now())));
+      resume = refresh;
+      refreshTimer = setTimeout(refresh,250);
     }
     const exit = async cancelled => {
       if (closing) return;
       closing = true;
       clearTimeout(refreshTimer);
+      if (cancelled && this.pendingDemo?.status==="matched") cancelled=false;
       if (cancelled && this.pendingDemo) {
         try { await this.cancelDemo(); }
         catch {
           dialog.querySelector(".ps-status").textContent = "Cancellation could not be confirmed. Please retry.";
           closing = false;
+          dialog.querySelector("[data-back]").focus();
+          if (resume) refreshTimer = setTimeout(resume,250);
           return;
         }
       }
