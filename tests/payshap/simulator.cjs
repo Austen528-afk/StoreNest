@@ -9,7 +9,6 @@ const {AUDIENCE,PATH} = require("../../server/payshap/transaction-test.cjs");
 const {startReceiver} = require("../../server/payshap/receiver-test.cjs");
 const cluster = require("./cluster.cjs");
 const fixtures = require("./fixtures.cjs");
-const {scenarios} = require("./simulator-cases.cjs");
 const groups = ["all","credits","lifecycle","mismatch","recovery"];
 
 function preflight(options,env=process.env) {
@@ -149,6 +148,7 @@ async function controls(report) {
 }
 
 async function simulate(options={}) {
+  const {scenarios}=require("./simulator-cases.cjs");
   const config=preflight(options);
   const report={provider:"StoreNest synthetic provider",...config,scenarios:[]};
   if(config.group==="all") await controls(report);

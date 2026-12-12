@@ -12,7 +12,7 @@ module.exports = async (run,{receiver=false,matching=false,accounting=false,hand
   if (accounting && (accounting!==true || !matching)) throw Error("Accounting requires isolated matching");
   if (matching && (matching!==true || !receiver || process.env.NODE_ENV!=="test" || process.env.VERCEL))
     throw Error("Synthetic matching only");
-  const dir = fs.mkdtempSync("/tmp/snps-");
+  const dir = fs.mkdtempSync(path.join(process.platform==="win32" ? require("node:os").tmpdir() : "/tmp","snps-"));
   const data = path.join(dir,"data");
   const exec = (bin,...args) => execFileSync(path.join(process.env.PG_BIN || "",bin),
     ["-D",data,...args],{stdio:"pipe"});
