@@ -368,3 +368,15 @@ test("Facebook display fields, expired authorization and scoped disconnect",asyn
   allowed=false;
   assert.equal((await call("disconnect")).error,"disconnect_failed");
 });
+
+test("Facebook product management stays read-only and separate from publishing",()=>{
+  const fs=require("node:fs");
+  const file=name=>fs.readFileSync(require("node:path").join(__dirname,"..",name),"utf8");
+  const script=file("facebook-products.js");
+  assert.doesNotMatch(script,/\bfetch\s*\(|\.(?:rpc|insert|upsert|update|delete)\s*\(|graph\.facebook\.com/);
+  assert.match(script,/\.eq\("owner_id",owner\)/);
+  assert.match(script,/\.eq\("business_id",id\)\.eq\("item_type","product"\)/);
+  assert.match(script,/action\.disabled = true/);
+  assert.match(file("business-owner.html"),/src="\/facebook-products\.js/);
+  assert.match(file("storefront.html"),/openProductGallery\(requested.id,null\)/);
+});
