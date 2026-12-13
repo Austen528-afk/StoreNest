@@ -60,6 +60,31 @@ with sync_playwright() as w:
  p.evaluate("document.documentElement.dataset.theme='light'")
  p.evaluate("document.querySelectorAll('#fpList img').forEach(img=>img.loading='eager')")
  p.wait_for_function("Array.from(fpList.querySelectorAll('img')).every(i=>i.naturalWidth>0)")
+ # Exercise the actual owner dashboard with its sidebar and mobile navigation.
+ for width,columns in [(1600,4),(1440,4),(1366,3),(1280,3),(1050,3),(1024,2),(768,2),(390,2),(360,2),(320,1)]:
+  p.set_viewport_size({'width':width,'height':1100})
+  for theme in ('light','dark'):
+   p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+   layout=p.evaluate('''()=>{
+    const cards=[...fpList.children];
+    return {
+      columns:getComputedStyle(fpList).gridTemplateColumns.split(" ").length,
+      heights:new Set(cards.map(c=>c.offsetHeight)).size,
+      fits:fpList.scrollWidth<=fpList.clientWidth && cards.every(c=>{
+        const img=c.querySelector("img").getBoundingClientRect();
+        return c.scrollWidth<=c.clientWidth && Math.abs(img.width/img.height-4/3)<0.01 &&
+          img.bottom<=c.querySelector("h5").getBoundingClientRect().top;
+      })
+    }
+   }''')
+   assert layout==dict(columns=columns,heights=1,fits=True),(width,theme,layout)
+   if width in (1600,1280,768,390,320):
+    p.set_viewport_size({'width':width,'height':4200})
+    p.locator('#fbProducts').screenshot(path=output/f'Grid-{width}-{theme}.png')
+    p.set_viewport_size({'width':width,'height':1100})
+ print('PASS responsive grid at 10 widths in light and dark modes')
+ p.set_viewport_size({'width':1420,'height':1050})
+ p.evaluate("document.documentElement.dataset.theme='light'")
  snap('Desktop')
  p.evaluate("document.documentElement.dataset.theme='dark'")
  snap('Desktop-dark')
