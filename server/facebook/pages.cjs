@@ -82,7 +82,7 @@ module.exports = async function facebookPages(req, res) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -103,6 +103,11 @@ module.exports = async function facebookPages(req, res) {
     },key);
     const record = Array.isArray(rows) ? rows[0] : rows;
     if (!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
+    if (body.action === "permissions") {
+      const credentials = await rpc("facebook_oauth_credentials",{},key);
+      const config = Array.isArray(credentials) ? credentials[0] : credentials;
+      return reply(res,200,await require("./permissions.cjs")(record,config));
+    }
     if (body.action === "profile") {
       const profile = await fetch("https://graph.facebook.com/v23.0/me?fields=id,name,picture.type(small)", {
         headers: {Authorization:"Bearer " + record.access_token},
@@ -135,3 +140,7 @@ module.exports = async function facebookPages(req, res) {
     return reply(res,502,{error:reason[body.action] || "facebook_pages_unavailable"});
   }
 };
+
+module.exports.verifyUser = verifyUser;
+module.exports.managedPages = managedPages;
+module.exports.rpc = rpc;

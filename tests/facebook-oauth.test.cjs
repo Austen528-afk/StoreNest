@@ -380,3 +380,114 @@ test("Facebook product management stays read-only and separate from publishing",
   assert.match(file("business-owner.html"),/src="\/facebook-products\.js/);
   assert.match(file("storefront.html"),/openProductGallery\(requested.id,null\)/);
 });
+
+const permissionApi = require("../server/facebook/pages.cjs");
+const businessId = "00000000-0000-4000-8000-000000000002";
+const ownerId = "00000000-0000-4000-8000-000000000001";
+const headers = {"content-type":"application/json",authorization:"Bearer "+"a".repeat(40)};
+const scopes = ["pages_show_list","pages_manage_posts","pages_read_engagement"];
+const config = {meta_app_id:"123456",meta_app_secret:"test-secret",oauth_redirect_url:"https://storenest-eight.vercel.app/api/facebook/oauth/callback"};
+
+function facebookFixture(t, modify=()=>{}) {
+  const env=process.env;
+  for (const [key,value] of Object.entries({STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY:"test-key",STORENEST_FACEBOOK_LOGIN_CONFIG_ID:"1234567"})) {
+    const prior=env[key];
+    env[key]=value;
+    t.after(()=>{if(prior===undefined) delete env[key]; else env[key]=prior});
+  }
+  const calls=[];
+  let hash;
+  t.mock.method(global,"fetch",async (url,options)=>{
+    const path=new URL(url).pathname.split("/").pop();
+    const params=typeof options.body==="string" && options.body.startsWith("{")?JSON.parse(options.body):{};
+    calls.push({path,params,method:options.method,url,auth:options.headers.Authorization});
+    const page=options.headers.Authorization==="Bearer private-page" || url.includes("input_token=private-page");
+    if (path==="facebook_oauth_begin") hash=params.p_state_hash;
+    const body={
+      user:{id:ownerId},facebook_page_server_context:params.p_business_id===businessId?
+        [{access_token:"private-user",selected_page_id:"77"}]:[],
+      facebook_oauth_credentials:[config],facebook_oauth_begin:[config],facebook_oauth_validate:hash===params.p_state_hash,
+      facebook_oauth_finish:hash===params.p_state_hash,facebook_page_server_select:true,
+      access_token:{access_token:"private-new"},
+      debug_token:{data:{type:page?"PAGE":"USER",app_id:"123456",is_valid:true,expires_at:0,scopes:[...scopes]}},
+      permissions:{data:scopes.map(permission=>({permission,status:"granted"}))},
+      accounts:{data:[{id:"77",name:"Test Page",tasks:["CREATE_CONTENT"],access_token:"private-page"}]},
+      me:{id:page?"77":"444"},posts:{data:[{id:"private-post"}]}
+    }[path];
+    return modify(path,body,page) || Response.json(body);
+  });
+  return calls;
+}
+async function permissions(id=businessId) {
+  const res=response();
+  await permissionApi({method:"POST",headers,body:{action:"permissions",businessId:id,pageId:"99",userId:"forged"}},res);
+  assert.doesNotMatch(JSON.stringify(res.body),/private-|test-secret|test-key|access_token/);
+  assert.equal(res.headers["Cache-Control"],"no-store");
+  return res.body;
+}
+test("permission checker scopes all reads to the verified owner and stored Page",async t=>{
+  const calls=facebookFixture(t);
+  assert.equal((await permissions(ownerId)).error,"facebook_authorization_required");
+  assert.equal(calls.length,2);
+  const result=await permissions();
+  assert.equal(result.ready,true);
+  assert.equal(result.read,"verified");
+  assert.deepEqual(calls[3].params,{p_business_id:businessId,p_user_id:ownerId});
+  const graph=calls.filter(c=>c.url.startsWith("https://graph.facebook.com/"));
+  assert.equal(graph.length,6);
+  assert.ok(graph.every(c=>c.method==="GET"));
+  assert.equal(graph.at(-1).auth,"Bearer private-page");
+  assert.match(graph.at(-1).url,/\/77\/posts/);
+});
+for (const [name,endpoint,change,key,expected] of [
+  ["declined","permissions",b=>{b.data[1].status="declined"},"pages_manage_posts","missing"],
+  ["absent","permissions",b=>{b.data.pop()},"pages_read_engagement","missing"],
+  ["expired grant","permissions",b=>{b.data[0].status="expired"},"pages_show_list","expired"],
+  ["incomplete","permissions",b=>{b.data=[];b.paging={next:"private-next"}},"pages_show_list","unverified"],
+  ["expired account","debug_token",b=>{b.data.expires_at=1},"account","expired"],
+  ["expired data access","debug_token",b=>{b.data.data_access_expires_at=1},"account","expired"],
+  ["expired without metadata","debug_token",b=>{b.data={is_valid:false,error:{code:190,error_subcode:463}}},"account","expired"],
+  ["invalid","debug_token",b=>{b.data.is_valid=false},"account","invalid"],
+  ["wrong app","debug_token",b=>{b.data.app_id="555"},"account","unverified"],
+  ["wrong target","debug_token",b=>{b.data.granular_scopes=[{scope:scopes[1],target_ids:["99"]}]},"pages_manage_posts","missing"],
+  ["missing task","accounts",b=>{b.data[0].tasks=["ANALYZE"]},"task","missing"],
+  ["lost Page","accounts",b=>{b.data=[]},"page","missing"],
+  ["no saved Page","facebook_page_server_context",b=>{b[0].selected_page_id=null},"page","not_selected"],
+  ["different Page","me",b=>{b.id="99"},"pageToken","invalid"],
+  ["expired Page","debug_token",(b,page)=>{if(page)b.data.expires_at=1},"pageToken","expired"],
+  ["missing Page grant","debug_token",(b,page)=>{if(page)b.data.scopes.pop()},"pages_read_engagement","missing"],
+  ["revoked","permissions",()=>Response.json({error:{code:190}},{status:400}),"account","invalid"],
+  ["API failure","posts",()=>{throw Error("private-error")},"read","unverified"]
+]) test("permissions fail closed: "+name,async t=>{
+  facebookFixture(t,(path,b,page)=>path===endpoint && change(b,page));
+  const result=await permissions();
+  assert.equal(result.ready,false);
+  assert.equal(result[key]??result.permissions[key],expected);
+});
+
+for (const scenario of ["restore","tamper","lost","restore failure"]) test("permission rerequest: "+scenario,async t=>{
+  const calls=facebookFixture(t,(path,b)=>{
+    if (scenario==="lost" && path==="accounts") b.data=[];
+    if (scenario==="restore failure" && path==="facebook_page_server_select") return Response.json(false);
+  });
+  const res=response();
+  await start({method:"POST",headers,body:{businessId,reauthorize:true,pageId:"99"}},res);
+  const url=new URL(res.body.authorization_url);
+  assert.equal(url.searchParams.get("auth_type"),"rerequest");
+  assert.equal(url.searchParams.get("config_id"),"1234567");
+  assert.ok(!url.href.includes(ownerId));
+  let cookie=res.headers["Set-Cookie"];
+  assert.match(cookie,/\.77;.*HttpOnly; Secure/);
+  assert.doesNotMatch(cookie,/private-/);
+  if (scenario==="tamper") cookie=cookie.replace(".77;",".99;");
+  const back=response();
+  await callback({method:"GET",headers:{cookie},query:{state:url.searchParams.get("state"),code:"test"}},back);
+  if (["lost","tamper"].includes(scenario)) {
+    assert.ok(back.statusCode>=400);
+    assert.ok(!calls.some(c=>c.path==="facebook_oauth_finish"));
+  } else {
+    assert.deepEqual(calls.at(-1).params,{p_business_id:businessId,p_user_id:ownerId,p_page_id:"77",p_page_name:"Test Page"});
+    assert.equal(back.statusCode,scenario==="restore"?303:409);
+    if (scenario==="restore failure") assert.match(back.body,/fb_error=page/);
+  }
+});

@@ -24,8 +24,19 @@ module.exports = async function facebookStart(req,res) {
  const match=/^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(authHeader);
  if(!match)return reply(res,401,{error:"sign_in_required"});
  const state=randomBytes(32).toString("hex");
- const hash=createHash("sha256").update(state).digest("hex");
  try{
+   let cookie=state;
+   if(body.reauthorize===true){
+     const pages=require("./pages.cjs");
+     const key=process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+     const user=await pages.verifyUser(match[1],key);
+     if(!user) return reply(res,401,{error:"sign_in_required"});
+     const [record]=await pages.rpc("facebook_page_server_context",{p_user_id:user,p_business_id:body.businessId},key);
+     if(!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
+     // Bind the owner and saved Page to the one-time DB state. Only the nonce goes to Meta.
+     cookie+="."+body.businessId+"."+user+"."+(record.selected_page_id || "0");
+   }
+   const hash=createHash("sha256").update(cookie).digest("hex");
    const response=await fetch(BASE+"/rest/v1/rpc/facebook_oauth_begin",{
      method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
      headers:{"apikey":PUBLIC_KEY,"Authorization":"Bearer "+match[1],"Content-Type":"application/json"},
@@ -42,7 +53,8 @@ module.exports = async function facebookStart(req,res) {
    url.searchParams.set("response_type","code");
    url.searchParams.set("state",state);
    url.searchParams.set("config_id", process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID);
-   res.setHeader("Set-Cookie","storenest_fb_oauth="+state+"; Path=/api/facebook/oauth; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
+   if(body.reauthorize===true) url.searchParams.set("auth_type","rerequest");
+   res.setHeader("Set-Cookie","storenest_fb_oauth="+cookie+"; Path=/api/facebook/oauth; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
    return reply(res,200,{authorization_url:url.toString()});
  }catch(_error){return reply(res,502,{error:"facebook_authorization_unavailable"})}
 };
