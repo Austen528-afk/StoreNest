@@ -725,6 +725,15 @@ html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 
 /* Facebook connection */
 #fbCard{padding:clamp(14px,3vw,24px);font-size:14px;overflow-wrap:anywhere}
+#fbCard{container-type:inline-size;display:flex;flex-wrap:wrap}
+#fbCard .fb-column{min-width:0;width:100%}
+@container (min-width:660px){
+  #fbCard .fb-column{box-sizing:border-box;width:50%}
+  #fbCard .fb-column:first-child{padding-right:22px}
+  #fbCard .fb-column:last-child{padding-left:22px;border-left:1px solid #869e934d}
+  #fbCard .fb-column header{min-height:42px}
+  #fbCard #fbPages{border-top:0;margin-top:0;padding-top:0}
+}
 #fbCard [hidden]{display:none!important}
 #fbCard header,#fbCard footer,#fbCard .fb-buttons,#fbCard .fb-person{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #fbCard header{margin-bottom:16px}
@@ -1016,28 +1025,32 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
         <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Manage Facebook access for this business. Automatic posting is disabled.</p></div></div>
 
         <article class="panel settings-panel social-flow-card" id="fbCard" aria-labelledby="facebookAuthorizationHeading">
-          <header><div class="fb-brand" aria-hidden="true">f</div>
-            <div><h4 id="facebookAuthorizationHeading">Facebook</h4><small id="fbBusiness"></small></div>
-            <strong id="fbStatus" role="status">Checking</strong>
-          </header>
-          <p id="fbAlert" role="alert" hidden></p>
-          <div id="fbAccount" class="fb-person" hidden></div>
-          <p id="facebookOAuthMessage" role="status">Checking saved authorization…</p>
-          <div class="fb-buttons">
-            <button id="facebookConnectButton" type="button" class="button button-primary" disabled>Connect Facebook</button>
-            <button id="facebookRefresh" type="button" class="button button-secondary">Refresh status</button>
+          <div class="fb-column">
+            <header><div class="fb-brand" aria-hidden="true">f</div>
+              <div><h4 id="facebookAuthorizationHeading">Facebook</h4><small id="fbBusiness"></small></div>
+              <strong id="fbStatus" role="status">Checking</strong>
+            </header>
+            <p id="fbAlert" role="alert" hidden></p>
+            <div id="fbAccount" class="fb-person" hidden></div>
+            <p id="facebookOAuthMessage" role="status">Checking saved authorization…</p>
+            <div class="fb-buttons">
+              <button id="facebookConnectButton" type="button" class="button button-primary" disabled>Connect Facebook</button>
+              <button id="facebookRefresh" type="button" class="button button-secondary">Refresh status</button>
+            </div>
           </div>
-          <section id="fbPages" aria-labelledby="facebookPageSelectionHeading" hidden>
-            <header><h4 id="facebookPageSelectionHeading">Facebook Page</h4>
-              <button type="button" class="button button-secondary" id="fbChange" hidden>Change Page</button></header>
-            <div class="fb-person" id="fbSelected" hidden></div>
-            <p id="facebookPageMessage" role="status"></p>
-            <fieldset class="social-page-options" id="facebookPageOptions" hidden></fieldset>
-            <button id="facebookPageContinue" type="button" class="button button-primary" disabled hidden>Save Page</button>
-          </section>
-          <footer><div><strong>Automatic product posting</strong><small>Disabled · No products will be published.</small></div>
-            <input type="checkbox" role="switch" aria-label="Automatic product posting" disabled></footer>
-          <button type="button" id="fbDisconnect" hidden>Disconnect Facebook</button>
+          <div class="fb-column">
+            <section id="fbPages" aria-labelledby="facebookPageSelectionHeading" hidden>
+              <header><h4 id="facebookPageSelectionHeading">Facebook Page</h4>
+                <button type="button" class="button button-secondary" id="fbChange" hidden>Change Page</button></header>
+              <div class="fb-person" id="fbSelected" hidden></div>
+              <p id="facebookPageMessage" role="status"></p>
+              <fieldset class="social-page-options" id="facebookPageOptions" hidden></fieldset>
+              <button id="facebookPageContinue" type="button" class="button button-primary" disabled hidden>Save Page</button>
+            </section>
+            <footer><div><strong>Automatic product posting</strong><small>Disabled · No products will be published.</small></div>
+              <input type="checkbox" role="switch" aria-label="Automatic product posting" disabled></footer>
+            <button type="button" id="fbDisconnect" hidden>Disconnect Facebook</button>
+          </div>
         </article>
         <article id="fbProducts" class="panel settings-panel" aria-labelledby="fpTitle">
           <div class="fp-heading"><h4 id="fpTitle">Facebook Product Management</h4>

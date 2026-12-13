@@ -65,6 +65,13 @@ with sync_playwright() as w:
   p.set_viewport_size({'width':width,'height':1100})
   for theme in ('light','dark'):
    p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+   placement=p.evaluate("""()=>{
+    const [account,page]=fbCard.querySelectorAll('.fb-column');
+    const a=account.getBoundingClientRect(), b=page.getBoundingClientRect();
+    return [Math.abs(a.top-b.top)<1 && a.right<=b.left+1,b.top>=a.bottom-1,
+      fbProducts.getBoundingClientRect().top>=Math.max(a.bottom,b.bottom) && fbCard.scrollWidth<=fbCard.clientWidth];
+   }""")
+   assert placement==[width>=1024,width<1024,True],(width,theme,placement)
    layout=p.evaluate('''()=>{
     const cards=[...fpList.children];
     return {

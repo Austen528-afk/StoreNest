@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "feat/facebook-connection-row": false,
       "feat/facebook-product-grid": false,
       "feat/facebook-product-management": false,
       "fix/facebook-account-panel": false,
