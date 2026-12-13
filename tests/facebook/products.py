@@ -42,7 +42,9 @@ def route(r):
      caption=a[0]['name']+' · R%.2f'%a[0]['price']+'\n\n'+a[0]['description'].strip()+'\n\n'+url+'storefront.html?slug='+d['slug']+'&item='+a[0]['id']
      assert body['digest']==hashlib.sha256(json.dumps([caption,a[0]['image_url']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     pilot.update(phase='unpublished' if action=='remove' else 'published',version=str(int(pilot['version'])+1))
-   published=pilot['phase']=='published'
+    if action=='verifyPost' and pilot.pop('still_present',False):
+     return r.fulfill(json=dict(**pilot,published=True,removal='still_published'))
+   published=pilot['phase'] in ('published','deleted')
    return r.fulfill(json=dict(**pilot,published=published,url='https://www.facebook.com/123456/posts/88' if published else None))
   if action=='permissions':
    assert r.request.post_data_json=={'businessId':d['id'],'action':'permissions'}
@@ -248,6 +250,28 @@ with sync_playwright() as w:
  card().get_by_text('Remove from Facebook').click()
  p.click('#fpApprove')
  counts(0)
+ # An acknowledged DELETE can still leave the original post on the Page.
+ pilot.update(phase='deleted',still_present=True)
+ load()
+ counts(1)
+ p.wait_for_selector('text=Removal pending verification')
+ assert not card().get_by_text('Remove from Facebook').count()
+ n=calls.count('remove')
+ card().get_by_text('Verify status').click()
+ p.wait_for_selector('text=Facebook still lists this post')
+ assert calls.count('remove')==n
+ assert card().get_by_text('Remove from Facebook').is_enabled()
+ load()
+ counts(1)
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpCancel')
+ assert calls.count('remove')==n
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpApprove')
+ counts(0)
+ assert calls.count('remove')==n+1
+ assert p.locator('#fpList article').count()==len(a)
+ print('PASS acknowledged deletion, read-only recovery, persistence and fresh confirmation')
  pilot['phase']='publishing'
  p.click('#fpRefresh')
  p.wait_for_selector('text=Outcome unconfirmed')

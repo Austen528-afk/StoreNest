@@ -502,8 +502,17 @@ function manualFixture(t,scenario="") {
   const digest=require("node:crypto").createHash("sha256").update(JSON.stringify([caption,image])).digest("hex");
   const row={phase:"unpublished",version:"0",stamp:"now"};
   const writes=[];
-  let removed=false, lag=scenario==="lag";
+  let afterReads=0, confirmations=0, removed=false, lag=scenario==="lag";
   const calls=facebookFixture(t,(path,b,page,p,o)=>{
+    if (path==="facebook_manual_confirm_present") {
+      if (scenario==="tooSoon" || p.p_version!==row.version || p.p_post!==row.post ||
+          p.p_authorized!==row.stamp || p.p_owner!==ownerId || row.phase!=="deleted") return Response.json(null);
+      confirmations++;
+      removed=false;
+      row.phase="published";
+      row.version=String(+row.version+1);
+      return Response.json(row);
+    }
     if (path==="facebook_manual_step") {
       if (p.p_owner!==ownerId || p.p_business!==business || p.p_page!==pageId || p.p_item!==itemId || scenario==="wrongOwner")
         return Response.json(null);
@@ -511,7 +520,7 @@ function manualFixture(t,scenario="") {
       if (p.p_version!==row.version) return Response.json(null);
       const transitions={publish:"publishing",record:"checking",verified:"published",remove:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
       row.version=String(+row.version+1);
-      row.phase=transitions[p.p_action];
+      row.phase=p.p_action==="cancel" && row.phase==="removing" ? "published" : transitions[p.p_action];
       if (p.p_post) row.post=p.p_post;
       if (row.phase==="unpublished") delete row.post;
       return Response.json({...row,product:{name:"King Kota",price:25,description:"Chips",slug:"dinos",image}});
@@ -530,14 +539,22 @@ function manualFixture(t,scenario="") {
       if (scenario==="photoOnly") return Response.json({id:"823"});
       return Response.json({id:"123",post_id:scenario==="foreign"?"999_823":post});
     }
+    if (path==="posts" && removed) {
+      const listed=["stillThere","tooSoon","contradiction"].includes(scenario) && !confirmations;
+      return Response.json({data:listed?[{id:post}]:[],paging:scenario==="incomplete"?{next:"private-next"}:{}});
+    }
     if (path===post) {
       if (o.method==="DELETE") {
         writes.push([o.method,path]);
+        if (scenario==="refused") return Response.json({error:{code:200}},{status:403});
         removed=true;
         if (scenario==="lostAck") throw Error();
         return Response.json({success:true});
       }
-      if (removed && scenario!=="stillThere") return Response.json({error:{code:100,error_subcode:33}},{status:scenario==="upstreamFailure"?500:400});
+      if (removed && scenario==="expiredRead") return Response.json({error:{code:190}},{status:400});
+      const delayed=scenario==="delayedRemoval" && removed && ++afterReads===1;
+      if (removed && !delayed && (confirmations || !["stillThere","tooSoon","notListed"].includes(scenario)))
+        return Response.json({error:{code:100,error_subcode:33,is_transient:scenario==="transient"}},{status:scenario==="upstreamFailure"?500:400});
       if (lag) { lag=false;return Response.json({},{status:503}); }
       return Response.json({id:post,is_published:scenario!=="draft",from:{id:scenario==="wrongPage"?"99":pageId}});
     }
@@ -607,5 +624,76 @@ for (const scenario of ["stillThere","lostAck","upstreamFailure"]) test("uncerta
   assert.equal((await call("publications")).published,true);
   assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("remove")).error,"refresh_required");
+  assert.equal(writes.length,2);
+});
+
+test("acknowledged removal: verify the same live post without writing or losing its ID",async t=>{
+  const {call,calls,writes,post}=manualFixture(t,"stillThere");
+  const saved=await call("publish");
+  const pending=await call("remove");
+  assert.equal(pending.phase,"deleted");
+  assert.equal(pending.removal,"settling");
+  assert.equal(pending.url,saved.url);
+  assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_present"));
+  const verified=await call("verifyPost");
+  assert.equal(verified.removal,"still_published");
+  assert.equal(verified.phase,"published");
+  assert.equal(verified.url,saved.url);
+  assert.equal((await call("publications")).version,verified.version);
+  assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
+  assert.equal((await call("verifyPost",{version:pending.version})).error,"refresh_required");
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal(writes.length,2);
+  const retry=await call("remove");
+  assert.equal(retry.phase,"unpublished");
+  assert.equal((await call("publications")).published,false);
+  assert.deepEqual(writes.slice(1),[["DELETE",post],["DELETE",post]]);
+});
+
+test("definitive deletion refusal retains the existing published post",async t=>{
+  const {call,writes}=manualFixture(t,"refused");
+  const before=await call("publish");
+  assert.equal((await call("remove")).error,"meta_rejected");
+  const after=await call("publications");
+  assert.equal(after.phase,"published");
+  assert.equal(after.url,before.url);
+  assert.equal(writes.length,2);
+});
+
+for (const scenario of ["contradiction","transient","expiredRead","notListed","tooSoon","incomplete","upstreamFailure"]) {
+  test("removal verification keeps writes locked: "+scenario,async t=>{
+    const {call,writes}=manualFixture(t,scenario);
+    const initial=await call("publish");
+    const attempt=await call("remove");
+    const check=await call("verifyPost");
+    assert.equal(check.phase,"deleted");
+    assert.equal(check.version,attempt.version);
+    assert.equal(check.url,initial.url);
+    assert.equal((await call("publications")).published,true);
+    assert.equal((await call("remove")).error,"refresh_required");
+    assert.equal((await call("publish")).error,"refresh_required");
+    assert.equal(writes.length,2);
+  });
+}
+
+test("delayed disappearance completes the saved removal using only reads",async t=>{
+  const {call,calls,writes}=manualFixture(t,"delayedRemoval");
+  await call("publish");
+  const ack=await call("remove");
+  assert.equal(ack.phase,"deleted");
+  const start=calls.length;
+  assert.equal((await call("verifyPost")).phase,"unpublished");
+  assert.equal((await call("publications")).published,false);
+  assert.ok(calls.slice(start).filter(c=>c.url.startsWith("https://graph.facebook.com/")).every(c=>c.method==="GET"));
+  assert.equal(writes.length,2);
+});
+
+test("simultaneous verification never resends DELETE or restores a stale version",async t=>{
+  const {call,writes}=manualFixture(t,"stillThere");
+  await call("publish");
+  await call("remove");
+  const checks=await Promise.all([call("verifyPost"),call("verifyPost")]);
+  assert.equal(checks.filter(c=>c.removal==="still_published").length,1);
+  assert.equal((await call("publications")).phase,"published");
   assert.equal(writes.length,2);
 });

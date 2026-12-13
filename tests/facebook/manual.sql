@@ -16,6 +16,7 @@ insert into public.business_items select '8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',
 insert into private.facebook_user_authorizations select id,owner_id,'test','1420850784453881',
   '2026-12-13 19:52:11.813162+00' from public.businesses;
 \ir ../../server/facebook/manual.sql
+\ir ../../server/facebook/removal-verification.sql
 
 do $$
 declare
@@ -26,6 +27,9 @@ begin
   select business_id,owner_id,item_id,version into strict b,o,i,v from private.facebook_manual;
   select authorized_at into stamp from private.facebook_user_authorizations;
   assert not has_function_privilege('authenticated','public.facebook_manual_step(uuid,uuid,text,uuid,text,uuid,text,timestamptz)','execute');
+  assert not has_function_privilege('authenticated','public.facebook_manual_confirm_present(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
+  assert not has_function_privilege('anon','public.facebook_manual_confirm_present(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
+  assert has_function_privilege('service_role','public.facebook_manual_confirm_present(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
   assert not has_table_privilege('anon','private.facebook_manual','select');
   assert public.facebook_manual_step(b,gen_random_uuid(),page,i,'publish',v,null,stamp) is null;
   assert public.facebook_manual_step(b,o,'33',i,'publish',v,null,stamp) is null;
@@ -45,6 +49,22 @@ begin
       assert public.facebook_manual_step(b,o,page,i,'publish',v,null,stamp) is null;
     elsif op='verified' then
       assert result->>'post'=page||'_123';
+    elsif op='ack' then
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      -- Advance the disposable fixture past the consistency window.
+      update private.facebook_manual set changed_at=now()-interval '2 minutes';
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_999',stamp) is null;
+      assert public.facebook_manual_confirm_present(b,gen_random_uuid(),page,i,v,page||'_123',stamp) is null;
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',now()) is null;
+      assert public.facebook_manual_confirm_present(b,o,page,i,old_v,page||'_123',stamp) is null;
+      result:=public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp);
+      assert result->>'phase'='published' and result->>'post'=page||'_123';
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      assert public.facebook_manual_step(b,o,page,i,'remove',v,null,stamp) is null;
+      result:=public.facebook_manual_step(b,o,page,i,'remove',(result->>'version')::uuid,null,stamp);
+      result:=public.facebook_manual_step(b,o,page,i,'ack',(result->>'version')::uuid,null,stamp);
+      v:=(result->>'version')::uuid;
+      assert v is not null;
     elsif op='absent' then
       assert result->>'post' is null and result->>'phase'='unpublished';
     end if;
