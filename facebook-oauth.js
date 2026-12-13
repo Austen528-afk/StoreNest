@@ -21,6 +21,67 @@
     history.replaceState(history.state,"",url);
   }
 
+  const check = el("fbCheck"), request = el("fbRequest");
+  const message = el("fbCheckMessage"), checks = el("fbChecks");
+  const labels = {
+    pages_show_list:"pages_show_list",pages_manage_posts:"pages_manage_posts",
+    pages_read_engagement:"pages_read_engagement",account:"Account authorization",
+    page:"Selected Page access",pageToken:"Page authorization",task:"Create content task",read:"Read Page posts"
+  };
+  function clearChecks() {
+    checks.replaceChildren();
+    check.disabled = request.hidden = true;
+    check.onclick = request.onclick = null;
+    message.textContent = "Connect Facebook to check permissions.";
+  }
+  function renderChecks(result) {
+    const statuses = {granted:"Granted",missing:"Missing",expired:"Expired",invalid:"Invalid or revoked",
+      valid:"Valid",not_selected:"No Page selected",verified:"Verified"};
+    let needsLogin = false;
+    for (const [key,title] of Object.entries(labels)) {
+      const value = key.startsWith("pages_") ? result.permissions?.[key] : result[key];
+      const row = document.createElement("div"), term = document.createElement("dt"), state = document.createElement("dd");
+      term.textContent = title;
+      state.textContent = Object.hasOwn(statuses,value) ? statuses[value] : "Unverified";
+      if (["valid","verified","granted"].includes(value)) state.dataset.kind="ok";
+      if (["expired","invalid","missing"].includes(value)) {
+        state.dataset.kind="warn";
+        if (key!=="task") needsLogin=true;
+      }
+      const expiry = key==="account" ? result.accountExpires : key==="pageToken" ? result.pageExpires : null;
+      if (expiry>0) state.textContent+=" · "+new Date(expiry*1000).toLocaleString();
+      if (expiry===0 && value==="valid") state.textContent+=" · No scheduled expiry";
+      row.append(term,state);
+      checks.append(row);
+    }
+    request.hidden = !needsLogin;
+    message.textContent = result.ready===true ? "Publishing and removal prerequisites met. Reading Page posts verified. No write actions tested."
+      : result.page==="not_selected" ? "Select a Page, then check again."
+      : result.task==="missing" ? "Ask a Page administrator for permission to create content, then check again."
+      : needsLogin ? "Review Facebook access for the saved Page. After reauthorization, check again."
+      : "Some checks are unverified. Try again before relying on these results.";
+  }
+  function bindChecks(post,active,login) {
+    message.textContent = "Check access for this business and its saved Page.";
+    check.disabled=false;
+    request.onclick=()=>login(true,request);
+    check.onclick=async()=>{
+      if (!active() || check.disabled) return;
+      const run=check.onclick;
+      check.disabled=request.hidden=true;
+      checks.replaceChildren();
+      message.textContent="Checking with Facebook…";
+      try {
+        const result=await post("permissions");
+        if (active() && check.onclick===run) renderChecks(result);
+      } catch {
+        if (active() && check.onclick===run) renderChecks({});
+      } finally {
+        if (active() && check.onclick===run) check.disabled=false;
+      }
+    };
+  }
+
   function status(label, text, tone="") {
     badge.textContent = label;
     badge.dataset.tone = tone;
@@ -33,6 +94,7 @@
   function reset() {
     revision++;
     view.clear();
+    clearChecks();
     warn("");
     account.replaceChildren();
     account.hidden = disconnect.hidden = connect.hidden = true;
@@ -55,12 +117,12 @@
       const {data:{session}} = await client.auth.getSession();
       if (!active()) return;
       if (!session?.access_token) throw Error();
-      const post = async (action,pageId) => {
+      const post = async (action,pageId,reauthorize=false) => {
         const start = action==="start";
         const response = await fetch(start ? "/api/facebook/oauth/start" : "/api/facebook/pages",{
           method:"POST",cache:"no-store",redirect:"error",
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
-          body:JSON.stringify(start ? {businessId:id} : {action,businessId:id,pageId})
+          body:JSON.stringify(start ? {businessId:id,reauthorize} : {action,businessId:id,pageId})
         });
         const result = await response.json();
         if (!response.ok) throw Error(result.error || "unavailable");
@@ -79,14 +141,18 @@
         returning = pending?.owner===session.user.id && pending.business===id && Date.now()-pending.time<900000;
         if (returning) sessionStorage.removeItem("snFacebookReturn");
       } catch {}
-      if (failure==="persistence") warn("Connection save failed. Refresh to check the saved record before retrying.");
+      if (failure==="page") warn("Authorization saved. Select your Facebook Page again.");
+      else if (failure==="persistence") warn("Connection save failed. Refresh to check the saved record before retrying.");
       else if (failure) warn("Authorization failed or was cancelled. Check Facebook access and try again.");
       else if (returning && !saved.is_authorized) warn("No saved connection was found after login. Please try again.");
       failure = null;
 
-      async function allowLogin(reconnect) {
-        connect.hidden = false;
-        connect.textContent = reconnect ? "Reconnect Facebook" : "Connect Facebook";
+      async function allowLogin(reconnect, target=connect) {
+        if (!active()) return;
+        if (target===connect) {
+          connect.hidden = false;
+          connect.textContent = reconnect ? "Reconnect Facebook" : "Connect Facebook";
+        }
         if (location.origin!=="https://storenest-eight.vercel.app") {
           note.textContent += " Login requires the configured StoreNest domain.";
           return;
@@ -98,15 +164,16 @@
           note.textContent += " Facebook login is currently unavailable.";
           return;
         }
-        connect.disabled = false;
-        connect.onclick = async () => {
-          if (connect.disabled || !active() || (reconnect && !confirm("Reconnect Facebook? You will need to select your Page again."))) return;
+        if (target===connect) connect.disabled = false;
+        const begin = async () => {
+          if (target.disabled || !active() || (reconnect && !confirm("Review Facebook permissions? Include your saved Page to keep it connected."))) return;
           connect.disabled = disconnect.disabled = refresh.disabled = true;
           warn("");
           view.clear();
+          clearChecks();
           status("Connecting","Opening Facebook to request authorization…");
           try {
-            const result = await post("start");
+            const result = await post("start",undefined,reconnect);
             if (!active()) return;
             if (new URL(result.authorization_url).origin!=="https://www.facebook.com") throw Error();
             try {
@@ -120,11 +187,14 @@
             }
           }
         };
+        if (target===connect) connect.onclick=begin;
+        else if (!target.hidden) await begin();
       }
       if (!saved.is_authorized) {
         status("Not connected",notice || "Connect your Facebook account to choose a Page for this business.");
         return allowLogin(false);
       }
+      bindChecks(post,active,allowLogin);
       const stamp = saved.authorized_at ? " · " + new Date(saved.authorized_at).toLocaleString() : "";
       status("Connection saved","Authorization successful. Verifying Facebook access…" + stamp);
       disconnect.hidden = false;
@@ -133,6 +203,7 @@
           "? The saved Page and token for this business will be removed. Other businesses stay connected.")) return;
         const change = ++revision;
         view.clear();
+        clearChecks();
         disconnect.disabled = connect.disabled = refresh.disabled = true;
         status("Disconnecting","Removing this business’s connection…");
         try {
@@ -164,6 +235,7 @@
           if (!active()) return;
           el("facebookPageOptions").disabled = el("facebookPageContinue").disabled = el("fbChange").disabled = true;
           refresh.disabled = disconnect.disabled = connect.disabled = true;
+          clearChecks();
           el("facebookPageMessage").textContent = "Saving Page…";
           try {
             const result = await post("select",pageId);

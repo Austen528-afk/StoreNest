@@ -816,7 +816,7 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
 @media(max-width:560px){.social-card-heading{gap:8px}.social-card-heading h4{font-size:14px}.social-card-heading p,.social-flow-copy{font-size:12px}.social-preview-label{font-size:9px;padding:4px 7px}.social-config-status{flex-wrap:wrap}.social-preview-caption{margin-left:0}.social-page-option{gap:8px;padding:9px}.social-page-avatar{width:36px;height:36px;flex-basis:36px}.social-page-name strong,.social-connected-details strong{font-size:12px}.social-page-name small,.social-connected-details small{font-size:10px}.social-page-tag{font-size:9px;padding:4px 7px}.social-connected-account{align-items:flex-start;flex-wrap:wrap}.social-connected-details{flex-basis:calc(100% - 56px)}.social-connection-badge{font-size:10px}.social-account-actions{justify-content:stretch}.social-account-actions .button{flex:1;min-width:0}.social-state-grid{gap:7px}.social-state-card{padding:10px}.social-state-card p{font-size:11px}}
 </style>
 <link rel="stylesheet" href="/overview-dashboard.css?v=1">
-<link rel="stylesheet" href="/facebook-products.css?v=1">
+<link rel="stylesheet" href="/facebook-products.css?v=63">
 </head>
 <body data-page-kind="owner" class="workspace-header-collapsed">
 <div class="wrap">
@@ -1051,6 +1051,15 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
               <input type="checkbox" role="switch" aria-label="Automatic product posting" disabled></footer>
             <button type="button" id="fbDisconnect" hidden>Disconnect Facebook</button>
           </div>
+        </article>
+        <article id="fbPermissions" class="panel settings-panel" aria-labelledby="fbPermissionTitle">
+          <header><h4 id="fbPermissionTitle">Facebook Publishing Permissions</h4>
+            <button id="fbCheck" type="button" disabled>Check permissions</button>
+          </header>
+          <p id="fbCheckMessage" role="status">Connect Facebook to check permissions.</p>
+          <dl id="fbChecks"></dl>
+          <button id="fbRequest" type="button" hidden>Reauthorize Facebook</button>
+          <small>Read-only check. Publishing, removal and automatic posting stay disabled.</small>
         </article>
         <article id="fbProducts" class="panel settings-panel" aria-labelledby="fpTitle">
           <div class="fp-heading"><h4 id="fpTitle">Facebook Product Management</h4>
@@ -3497,7 +3506,7 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/chat-launcher.js" defer></script>
 <script src="/facebook-api-config.js"></script>
 <script src="/facebook-pages.js?v=5b"></script>
-<script src="/facebook-oauth.js?v=5b"></script>
+<script src="/facebook-oauth.js?v=63"></script>
 <script src="/facebook-products.js?v=1"></script>
 </body>
 </html>

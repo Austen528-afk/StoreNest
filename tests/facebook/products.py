@@ -19,12 +19,29 @@ images={x['image_url']:x['id'] for x in a}
 a.sort(key=lambda x:x['display_order'])
 url='https://storenest-eight.vercel.app/'
 errors=[];calls=[]
+check_state='unverified'
 def route(r):
  u=r.request.url; path=urlsplit(u).path.lstrip('/')
  if u in images:return r.fulfill(path=source.parent/images[u],content_type='image/jpeg')
  if u.startswith(url) and '..' not in path and Path(path).is_file():return r.fulfill(path=path)
+ if path=='api/facebook/oauth/start':
+  assert r.request.method=='GET'
+  return r.fulfill(json={'available':True})
  if path=='api/facebook/pages':
   action=r.request.post_data_json['action'];calls.append(action)
+  if action=='permissions':
+   assert r.request.post_data_json=={'businessId':d['id'],'action':'permissions'}
+   if check_state=='unverified':return r.fulfill(status=502,json={'error':'unavailable'})
+   result=dict(account='valid',page='granted',pageToken='valid',task='granted',read='verified',
+               permissions=dict.fromkeys(['pages_show_list','pages_read_engagement','pages_manage_posts'],'granted'),
+               ready=check_state=='granted')
+   if check_state=='missing':result['permissions']['pages_manage_posts']='missing'
+   if check_state=='task':result['task']='missing'
+   if check_state=='lost':result.update(page='missing',pageToken='unverified',task='unverified',read='unverified')
+   if check_state in ('expired','revoked'):
+    result=dict(account='expired' if check_state=='expired' else 'invalid',
+                permissions=dict.fromkeys(result['permissions'],'expired' if check_state=='expired' else 'unverified'))
+   return r.fulfill(json=result)
   assert action in ['profile','list']
   return r.fulfill(json=({'name':'Test owner'} if action=='profile' else {'pages':[{'id':'123456','name':'StoreNest'}],'selectedPageId':'123456'}))
  return r.abort()
@@ -53,6 +70,38 @@ with sync_playwright() as w:
   print(p.locator('#fpState').text_content(),p.locator('#fbStatus').text_content())
   p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && fpPublished.textContent==='0' && fpUnpublished.textContent===fpTotal.textContent && fbSelected.textContent.includes('StoreNest')")
  load()
+ # Exercise the real panel with isolated API fixtures, never live grants.
+ def run_check(state,expected):
+  global check_state
+  check_state=state
+  p.click('#fbCheck')
+  p.wait_for_function("!fbCheck.disabled && fbChecks.children.length===8")
+  assert expected in p.inner_text('#fbPermissions'),(state,p.inner_text('#fbPermissions'))
+  assert p.is_visible('#fbRequest')==(state in ['missing','expired','revoked','lost'])
+  assert p.evaluate("fbPermissions.scrollWidth<=fbPermissions.clientWidth && fbPermissions.offsetTop<fbProducts.offsetTop")
+ for width,theme,state,expected in [
+    (1440,'light','granted','prerequisites met'),(1280,'dark','missing','Missing'),
+    (390,'light','expired','Expired'),(390,'dark','unverified','Unverified'),
+    (768,'light','lost','Missing'),(320,'dark','revoked','Invalid or revoked'),
+    (1366,'light','task','administrator'),(390,'dark','granted','prerequisites met')]:
+  p.set_viewport_size({'width':width,'height':1300})
+  p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+  run_check(state,expected)
+  p.locator('#fbPermissions').screenshot(path=output/f'check-{width}-{theme}-{state}.png')
+  if width==1440:
+   p.evaluate('fbCard.scrollIntoView({block:"start"})')
+   p.wait_for_timeout(400)
+   p.screenshot(path=output/'context.png')
+ p.click('#facebookRefresh')
+ p.wait_for_function('!fbCheck.disabled && fbChecks.children.length===0')
+ run_check('missing','Missing')
+ p.once('dialog',lambda dialog:dialog.dismiss())
+ p.click('#fbRequest')
+ p.wait_for_function('!fbCheck.disabled && !fbRequest.hidden')
+ p.evaluate("currentBusiness={id:'B'};businessSelect.value='B';dispatchEvent(new Event('storenest:business-selection-ready'))")
+ p.wait_for_function('fbChecks.children.length===0 && fbRequest.hidden && !fbCheck.disabled')
+ load()
+ print('PASS permissions')
  def snap(name):
   p.evaluate('window.scrollTo(0,0);document.getElementById("fbProducts").scrollIntoView({block:"start"})')
   p.wait_for_timeout(360)
