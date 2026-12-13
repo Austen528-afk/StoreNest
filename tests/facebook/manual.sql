@@ -1,6 +1,9 @@
 -- Use only in a disposable empty PostgreSQL 16 database with psql -v ON_ERROR_STOP=1.
 create schema auth;
 create schema private;
+create schema vault;
+create table vault.secrets(id uuid primary key,secret text,updated_at timestamptz);
+insert into vault.secrets values(gen_random_uuid(),'fixture',now()-interval '1 hour');
 create role service_role;
 create role authenticated;
 create role anon;
@@ -9,12 +12,12 @@ create table public.businesses(id uuid primary key,owner_id uuid,slug text,is_pu
 create table public.business_items(id uuid primary key,business_id uuid,item_type text,name text,price numeric,
   description text,image_url text,media_urls jsonb,is_available boolean);
 create table private.facebook_user_authorizations(business_id uuid primary key,user_id uuid,facebook_user_id text,
-  selected_page_id text, authorized_at timestamptz);
+  selected_page_id text, authorized_at timestamptz, page_selected_at timestamptz, token_secret_id uuid);
 insert into public.businesses values('ffb63b63-ecd0-4c34-8136-50af201c1f68',gen_random_uuid(),'dinos',true);
 insert into public.business_items select '8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',id,'product','King Kota',
   25,'Chips','photo','[]',true from public.businesses;
 insert into private.facebook_user_authorizations select id,owner_id,'test','1420850784453881',
-  '2026-12-13 19:52:11.813162+00' from public.businesses;
+  '2026-12-13 19:52:11.813162+00',now()-interval '1 hour',(select id from vault.secrets) from public.businesses;
 \ir ../../server/facebook/manual.sql
 \ir ../../server/facebook/removal-verification.sql
 
@@ -25,6 +28,8 @@ declare
   op text;
 begin
   select business_id,owner_id,item_id,version into strict b,o,i,v from private.facebook_manual;
+  -- Keep the test independent of the machine clock after the pilot seed check.
+  update private.facebook_user_authorizations set authorized_at=now()-interval '1 hour';
   select authorized_at into stamp from private.facebook_user_authorizations;
   assert not has_function_privilege('authenticated','public.facebook_manual_step(uuid,uuid,text,uuid,text,uuid,text,timestamptz)','execute');
   assert not has_function_privilege('authenticated','public.facebook_manual_confirm_present(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
@@ -57,6 +62,24 @@ begin
       assert public.facebook_manual_confirm_present(b,gen_random_uuid(),page,i,v,page||'_123',stamp) is null;
       assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',now()) is null;
       assert public.facebook_manual_confirm_present(b,o,page,i,old_v,page||'_123',stamp) is null;
+      -- A new stamp passed by a later request must not revive the old connection.
+      update private.facebook_user_authorizations set authorized_at=now();
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',now()) is null;
+      update private.facebook_user_authorizations set authorized_at=stamp,page_selected_at=now();
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update private.facebook_user_authorizations set page_selected_at=stamp,selected_page_id=null;
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update private.facebook_user_authorizations set selected_page_id=page,facebook_user_id='changed';
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update private.facebook_user_authorizations set facebook_user_id='test';
+      update vault.secrets set updated_at=now();
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update vault.secrets set updated_at=stamp,secret=null;
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update vault.secrets set secret='fixture';
+      update public.businesses set owner_id=gen_random_uuid();
+      assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;
+      update public.businesses set owner_id=o;
       result:=public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp);
       assert result->>'phase'='published' and result->>'post'=page||'_123';
       assert public.facebook_manual_confirm_present(b,o,page,i,v,page||'_123',stamp) is null;

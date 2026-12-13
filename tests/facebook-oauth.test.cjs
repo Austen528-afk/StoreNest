@@ -528,7 +528,8 @@ function manualFixture(t,scenario="") {
     if (path==="facebook_page_server_context") return Response.json([{access_token:"private-user",selected_page_id:scenario==="switched"?"99":pageId}]);
     if (path==="accounts") b.data[0].id=pageId;
     if (path==="me") b.id=pageId;
-    if (path==="permissions" && scenario==="missing") b.data[1].status="declined";
+    if (path==="permissions" && (scenario==="missing" || (removed && scenario==="revokedAfterAck"))) b.data[1].status="declined";
+    if (path==="debug_token" && removed && scenario==="pageExpiredAfterAck" && page) b.data.is_valid=false;
     if (path==="debug_token" && scenario==="expired") b.data.expires_at=1;
     if (path==="photos") {
       writes.push([o.method,o.body.get("caption"),o.body.get("url"),o.headers.Authorization]);
@@ -553,7 +554,7 @@ function manualFixture(t,scenario="") {
       }
       if (removed && scenario==="expiredRead") return Response.json({error:{code:190}},{status:400});
       const delayed=scenario==="delayedRemoval" && removed && ++afterReads===1;
-      if (removed && !delayed && (confirmations || !["stillThere","tooSoon","notListed"].includes(scenario)))
+      if (removed && !delayed && (confirmations || !["stillThere","tooSoon","notListed","revokedAfterAck","pageExpiredAfterAck"].includes(scenario)))
         return Response.json({error:{code:100,error_subcode:33,is_transient:scenario==="transient"}},{status:scenario==="upstreamFailure"?500:400});
       if (lag) { lag=false;return Response.json({},{status:503}); }
       return Response.json({id:post,is_published:scenario!=="draft",from:{id:scenario==="wrongPage"?"99":pageId}});
@@ -697,3 +698,19 @@ test("simultaneous verification never resends DELETE or restores a stale version
   assert.equal((await call("publications")).phase,"published");
   assert.equal(writes.length,2);
 });
+
+for (const scenario of ["revokedAfterAck","pageExpiredAfterAck"]) {
+  test("recovery rechecks Meta access before restoring: "+scenario,async t=>{
+    const {call,calls,writes}=manualFixture(t,scenario);
+    await call("publish");
+    const ack=await call("remove");
+    assert.equal(ack.phase,"deleted");
+    assert.equal((await call("verifyPost")).error,"access_required");
+    assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_present"));
+    const saved=await call("publications");
+    assert.equal(saved.phase,"deleted");
+    assert.equal(saved.version,ack.version);
+    assert.equal(saved.url,ack.url);
+    assert.equal(writes.length,2);
+  });
+}

@@ -4,14 +4,26 @@ create function public.facebook_manual_confirm_present(
   p_business uuid,p_owner uuid,p_page text,p_item uuid,p_version uuid,p_post text,p_authorized timestamptz
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
-  current_record jsonb;
   new_version uuid;
 begin
   if auth.role() is distinct from 'service_role' then raise exception 'Server only'; end if;
-  -- Reuse the original owner/account/Page/product checks and acquire the same row lock.
-  current_record := public.facebook_manual_step(p_business,p_owner,p_page,p_item,'status',null,null,null);
-  if current_record is null or current_record->>'phase' is distinct from 'deleted'
-    or (current_record->>'stamp')::timestamptz is distinct from p_authorized then return null; end if;
+  -- Lock the ledger and its live ownership/authorization dependencies together.
+  -- A fresh request stamp alone cannot distinguish a reconnect to the same Page.
+  -- OAuth token rotation locks the authorization row before touching Vault.
+  perform 1
+    from private.facebook_manual m
+    join public.businesses b on b.id=m.business_id and b.owner_id=m.owner_id
+    join public.business_items i on i.business_id=b.id and i.id=m.item_id and i.item_type='product'
+    join private.facebook_user_authorizations a on a.business_id=b.id and a.user_id=b.owner_id
+      and a.facebook_user_id=m.account_id and a.selected_page_id=m.page_id
+    join vault.secrets s on s.id=a.token_secret_id
+    where m.business_id=p_business and m.owner_id=p_owner and m.page_id=p_page and m.item_id=p_item
+      and m.phase='deleted' and m.version=p_version and m.post_id=p_post
+      and a.authorized_at=p_authorized and a.authorized_at<=m.changed_at
+      and a.page_selected_at<=m.changed_at and s.updated_at<=m.changed_at
+      and length(s.secret)>0
+    for update of m for share of b,i,a;
+  if not found then return null; end if;
 
   -- Only a separate, positively verified read can restore the existing post.
   -- Do not mistake the immediate read after DELETE for evidence of a failed removal.
