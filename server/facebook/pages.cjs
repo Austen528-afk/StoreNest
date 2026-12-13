@@ -1,6 +1,6 @@
 "use strict";
 
-// Page access tokens never cross this boundary. Only Page IDs and names reach the browser.
+// Page access tokens never cross this boundary. Return only display fields, never raw Graph responses.
 const SUPABASE = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
 const SERVICE_KEY = () => process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
 const ID = /^[0-9]{1,40}$/;
@@ -33,13 +33,28 @@ async function verifyUser(token, key) {
   const user = await response.json();
   return UUID.test(user?.id || "") ? user.id : null;
 }
+function portrait(entity,token) {
+  const picture = entity?.picture?.data;
+  if (!picture?.url || picture.is_silhouette || typeof picture.url !== "string") return {};
+  try {
+    const url = new URL(picture.url);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        !/\.(fbcdn\.net|fbsbx\.com)$/.test(url.hostname) ||
+        decodeURIComponent(url.href).includes(token) || /access_token|appsecret_proof/i.test(decodeURIComponent(url.href))) return {};
+    return {picture:url.href};
+  } catch { return {}; }
+}
+async function graphError(response,fallback) {
+  const payload = await response.json().catch(()=>null);
+  return new Error(payload?.error?.code === 190 ? "authorization_expired" : fallback);
+}
 async function managedPages(userToken) {
-  const response = await fetch("https://graph.facebook.com/v23.0/me/accounts?fields=id,name&limit=100", {
+  const response = await fetch("https://graph.facebook.com/v23.0/me/accounts?fields=id,name,picture.type(small)&limit=100", {
     headers: {"Authorization": "Bearer " + userToken},
     redirect: "error", signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) {
-    const error = new Error("facebook_pages_unavailable");
+    const error = await graphError(response,"facebook_pages_unavailable");
     error.status = response.status;
     throw error;
   }
@@ -54,7 +69,7 @@ async function managedPages(userToken) {
         page.name.trim().length < 1 || page.name.length > 200 || unique.has(page.id)) return false;
     unique.add(page.id);
     return true;
-  }).map(page => ({id: page.id, name: page.name}));
+  }).map(page => ({id: page.id, name: page.name,...portrait(page,userToken)}));
 }
 module.exports = async function facebookPages(req, res) {
   if (req.method !== "POST") return reply(res,405,{error:"method_not_allowed"});
@@ -67,7 +82,7 @@ module.exports = async function facebookPages(req, res) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -76,22 +91,29 @@ module.exports = async function facebookPages(req, res) {
   try {
     const userId = await verifyUser(bearer[1], key);
     if (!userId) return reply(res,401,{error:"sign_in_required"});
+    if (body.action === "disconnect") {
+      const cleared = await rpc("facebook_server_disconnect",{
+        p_business_id:body.businessId,p_user_id:userId
+      },key);
+      if (cleared !== true) throw Error("disconnect_failed");
+      return reply(res,200,{disconnected:true});
+    }
     const rows = await rpc("facebook_page_server_context", {
       p_business_id:body.businessId, p_user_id:userId
     },key);
     const record = Array.isArray(rows) ? rows[0] : rows;
     if (!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
     if (body.action === "profile") {
-      const profile = await fetch("https://graph.facebook.com/v23.0/me?fields=id,name", {
+      const profile = await fetch("https://graph.facebook.com/v23.0/me?fields=id,name,picture.type(small)", {
         headers: {Authorization:"Bearer " + record.access_token},
         redirect:"error", signal:AbortSignal.timeout(10000)
       });
-      if (!profile.ok) return reply(res,502,{error:"profile_unavailable"});
+      if (!profile.ok) throw await graphError(profile,"profile_unavailable");
       const account = await profile.json();
       if (!ID.test(account?.id || "") || typeof account.name !== "string" ||
           !account.name.trim() || account.name.length > 200)
         return reply(res,502,{error:"profile_unavailable"});
-      return reply(res,200,{name:account.name});
+      return reply(res,200,{name:account.name,...portrait(account,record.access_token)});
     }
     const pages = await managedPages(record.access_token);
     if (body.action === "list") {
@@ -108,6 +130,8 @@ module.exports = async function facebookPages(req, res) {
   } catch (error) {
     // No token or response body is ever logged.
     console.warn("Facebook Page operation failed", {reason:error.message === "facebook_page_list_incomplete"?"pagination":"upstream"});
-    return reply(res,502,{error:"facebook_pages_unavailable"});
+    if (error.message === "authorization_expired") return reply(res,403,{error:"authorization_expired"});
+    const reason = {disconnect:"disconnect_failed",select:"selection_failed",profile:"profile_unavailable"};
+    return reply(res,502,{error:reason[body.action] || "facebook_pages_unavailable"});
   }
 };

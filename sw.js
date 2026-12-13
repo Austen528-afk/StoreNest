@@ -1,5 +1,5 @@
 // Increment this cache version whenever an app shell resource changes.
-const CACHE_NAME="storenest-shell-v110";
+const CACHE_NAME="storenest-shell-v111";
 const SHELL=["/","/theme.css","/theme.js","/categories.js","/shop-status.js","/customer-auth.js","/marketplace-activity.js","/r2-media-display.js","/publisher-referral.js","/chat-launcher.js","/manifest.webmanifest","/icons/icon-192.png","/icons/icon-512.png"];
 
 // These routes serve static app documents. Query parameters configure the page in
@@ -109,10 +109,12 @@ self.addEventListener("fetch",event=>{
   // never cached data. Requests with the same pathname reuse the same shell.
   const cacheKey=new URL(url.pathname,self.location.origin).href;
   if(url.pathname==="/storefront.html")networkFirst(event,request,cacheKey);
+  else if(url.pathname==="/business-owner.html")networkFirst(event,request,cacheKey);
   else cacheFirst(event,request,cacheKey);
   return;
  }
 
  if(url.pathname==="/payment-selection.js"||url.pathname==="/payment-selection.css")networkFirst(event,request,request);
+ else if(["/facebook-pages.js","/facebook-oauth.js","/facebook-api-config.js"].includes(url.pathname))networkFirst(event,request,request);
  else if(STATIC_ASSET.test(url.pathname))cacheFirst(event,request,request);
 });

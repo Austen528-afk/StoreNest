@@ -724,8 +724,34 @@ html[data-theme="dark"] .dashboard-header-reopen{
 html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 
 /* Facebook connection */
-#facebookIdentity{overflow-wrap:anywhere;font-weight:700}
-#facebookIdentity[hidden]{display:none}
+#fbCard{padding:clamp(14px,3vw,24px);font-size:14px;overflow-wrap:anywhere}
+#fbCard [hidden]{display:none!important}
+#fbCard header,#fbCard footer,#fbCard .fb-buttons,#fbCard .fb-person{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#fbCard header{margin-bottom:16px}
+#fbCard h4{font-size:16px;margin:0;color:inherit}
+#fbCard small{display:block;color:#566b63;margin-top:3px;font-size:12px}
+#fbCard .fb-brand{background:#1769e7;color:white;font:bold 33px/40px Arial;text-align:center;width:40px;height:40px;border-radius:13px}
+#fbStatus{margin-left:auto;border-radius:20px;font-size:12px;background:#edf1f3;color:#425358;padding:7px 11px}
+#fbStatus:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
+#fbStatus[data-tone=ok]{background:#def7eb;color:#086348}
+#fbStatus[data-tone=warn],#fbCard #fbAlert{background:#fff1df;color:#883e08}
+#fbCard #fbAlert{padding:12px;border-radius:10px}
+#fbCard p{font-size:13px;color:#496259;line-height:1.55;margin:10px 0 14px}
+#fbCard .button{width:auto;margin:0;min-height:38px;font-size:13px;padding:9px 15px}
+#fbCard .fb-person{border-radius:12px;background:#f3f8f6;padding:14px;flex-wrap:nowrap}
+#fbCard .fb-person>div,#fbCard footer>div,#fbCard header>div:not(.fb-brand),#fbCard .social-page-name{flex:1;min-width:0}
+#fbCard img{object-fit:cover;border-radius:12px;width:42px;height:42px}
+#fbCard section,#fbCard footer{border-top:1px solid #dfe9e4;margin-top:20px;padding-top:18px}
+#fbCard footer input{appearance:none;width:38px;height:22px;background:#b4c4bd;border:none;border-radius:12px;padding:3px;min-height:0}
+#fbCard footer input:before{content:"";display:block;width:16px;height:16px;background:white;border-radius:50%}
+#fbCard #fbDisconnect{font-size:13px;font-weight:600;color:#a22f32;background:none;border:0;padding:10px 0;margin-top:10px;cursor:pointer}
+#fbCard .social-page-option:has(:checked){background:#edf9f4;border-color:#168669}
+#fbCard .social-page-option{cursor:pointer}
+html[data-theme="dark"] #fbCard .fb-person,html[data-theme="dark"] #fbCard .social-page-option:has(:checked){background:#203a31}
+html[data-theme="dark"] #fbCard p,html[data-theme="dark"] #fbCard small{color:#c2d5cb}
+html[data-theme="dark"] #fbCard #fbAlert{color:#703600}
+html[data-theme="dark"] #fbCard #fbDisconnect{color:#ffb8af}
+
 .social-config-card,.social-flow-card{margin-bottom:12px;background:#fff;border:1px solid #dce7e0;color:#1b2924}
 .social-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
 .social-card-heading h4{margin:0 0 5px;font-size:15px;line-height:1.25;color:inherit}
@@ -987,6 +1013,30 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
       <section class="dashboard-section" data-section-view="social-media-platforms" id="socialMediaPlatformsDashboard" hidden>
         <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Manage Facebook access for this business. Automatic posting is disabled.</p></div></div>
 
+        <article class="panel settings-panel social-flow-card" id="fbCard" aria-labelledby="facebookAuthorizationHeading">
+          <header><div class="fb-brand" aria-hidden="true">f</div>
+            <div><h4 id="facebookAuthorizationHeading">Facebook</h4><small id="fbBusiness"></small></div>
+            <strong id="fbStatus" role="status">Checking</strong>
+          </header>
+          <p id="fbAlert" role="alert" hidden></p>
+          <div id="fbAccount" class="fb-person" hidden></div>
+          <p id="facebookOAuthMessage" role="status">Checking saved authorization…</p>
+          <div class="fb-buttons">
+            <button id="facebookConnectButton" type="button" class="button button-primary" disabled>Connect Facebook</button>
+            <button id="facebookRefresh" type="button" class="button button-secondary">Refresh status</button>
+          </div>
+          <section id="fbPages" aria-labelledby="facebookPageSelectionHeading" hidden>
+            <header><h4 id="facebookPageSelectionHeading">Facebook Page</h4>
+              <button type="button" class="button button-secondary" id="fbChange" hidden>Change Page</button></header>
+            <div class="fb-person" id="fbSelected" hidden></div>
+            <p id="facebookPageMessage" role="status"></p>
+            <fieldset class="social-page-options" id="facebookPageOptions" hidden></fieldset>
+            <button id="facebookPageContinue" type="button" class="button button-primary" disabled hidden>Save Page</button>
+          </section>
+          <footer><div><strong>Automatic product posting</strong><small>Disabled · No products will be published.</small></div>
+            <input type="checkbox" role="switch" aria-label="Automatic product posting" disabled></footer>
+          <button type="button" id="fbDisconnect" hidden>Disconnect Facebook</button>
+        </article>
         <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
           <div class="social-card-heading">
             <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Platform credentials are managed by authorized StoreNest administrators.</p></div>
@@ -1006,28 +1056,6 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
           </div>
         </article>
 
-        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookAuthorizationHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookAuthorizationHeading">Facebook Login &amp; Authorization</h4><p>Sign in directly with Facebook to connect your account.</p></div>
-            <span class="social-preview-label">CHECKING</span>
-          </div>
-          <p class="social-flow-copy">Review the Facebook permissions, then approve StoreNest to access the Page you choose. You will sign in directly on Facebook. StoreNest will never ask for or collect your Facebook password.</p>
-          <div class="social-config-status" role="status" id="facebookIdentity" hidden></div>
-          <button id="facebookRefresh" type="button" class="button button-secondary social-action-button">Refresh status</button>
-          <button id="facebookConnectButton" type="button" class="button button-primary social-action-button" disabled>Connect Facebook</button>
-          <p id="facebookOAuthMessage" class="social-disabled-note" role="status">Checking Facebook connection availability…</p>
-        </article>
-
-        <article class="panel settings-panel social-flow-card" aria-labelledby="facebookPageSelectionHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookPageSelectionHeading">Select a Facebook Page</h4><p>Choose the Page StoreNest should connect to this business.</p></div>
-            <span class="social-preview-label">CHECKING</span>
-          </div>
-          <div class="social-demo-notice" role="status">Checking saved Page…</div>
-          <fieldset class="social-page-options" id="facebookPageOptions"></fieldset>
-          <button id="facebookPageContinue" type="button" class="button button-primary social-action-button" disabled>Save Page</button>
-          <p id="facebookPageMessage" class="social-disabled-note" role="status"></p>
-        </article>
       </section>
       <section class="dashboard-section" data-section-view="orders" hidden>
   <div class="section-heading owner-orders-heading"><div><h3 id="ownerOrdersHeading">Orders</h3><p id="ownerOrdersDescription">Review customer orders, item choices and payment method.</p></div><div class="owner-orders-controls"><button type="button" id="ownerOrdersHistory" class="outline-button owner-orders-history" aria-pressed="false">▤ History</button><button type="button" id="ownerOrdersRefresh" class="outline-button owner-orders-refresh">↻ Refresh</button></div></div>
@@ -1523,6 +1551,13 @@ async function ensureBusiness(client,user){
  if(!ownerBusinesses.length)return null;
  let savedId="";
  try{savedId=localStorage.getItem(ownerBusinessKey(user))||""}catch{}
+ if(location.hash==="#facebook"){
+  try{
+   const pending=JSON.parse(sessionStorage.getItem("snFacebookReturn"));
+   if(pending?.owner===user.id && Date.now()-pending.time<900000 && ownerBusinesses.some(b=>b.id===pending.business))
+     savedId=pending.business;
+  }catch{}
+ }
  return ownerBusinesses.find(b=>b.id===savedId)||ownerBusinesses[0];
 }
 async function createBusinessRecord(client){
@@ -1567,7 +1602,7 @@ async function chooseBusiness(id){
   businessItems=[];businessCategories=[];storefrontDraft=null;renderItems();renderCategories();updateStats();
   await loadBusinessData();await refreshOwnerOrdersBadgeCount(await loadAuth(),found.id);await loadStorefrontDraft();
   try{localStorage.setItem(ownerBusinessKey(currentUser),found.id)}catch{}
-  setDashboardSection("overview");
+  if($("socialMediaPlatformsDashboard").hidden)setDashboardSection("overview");
  }catch(error){showToast(friendlyError(error),true)}
  finally{switchingBusiness=false;$("businessSelect").disabled=false;$("createBusinessButton").disabled=false;$("deleteBusinessButton").disabled=!currentBusiness;renderBusinessSelector()}
 }
@@ -2256,8 +2291,8 @@ function nextItemDisplayOrder(excludeId=null){const remaining=businessItems.filt
  }catch(error){console.error("StoreNest item edit error",error);showToast("Could not open the item editor: "+friendlyError(error),true)}
 }
 function setDashboardSection(name,options){
- if(name==="social-media-platforms")window.dispatchEvent(new Event("storenest:facebook-refresh"));
  document.querySelectorAll("[data-section-view]").forEach(section=>section.hidden=section.dataset.sectionView!==name);
+ if(name==="social-media-platforms")window.dispatchEvent(new Event("storenest:facebook-refresh"));
  document.querySelectorAll(".side-link[data-section]").forEach(button=>button.classList.toggle("active",button.dataset.section===name));
  $("mobileNavLabel").textContent=({overview:"Overview",storefront:"My Storefront",items:"Products & Services",orders:"Orders",bookings:"Bookings",messages:"Messages",customers:"Customers",payments:"Payments & Earnings",analytics:"Analytics",settings:"Business Settings","social-media-platforms":"Social Media Platforms"})[name]||"Overview";
  $("mobileNavList").hidden=true;$("mobileNavToggle").setAttribute("aria-expanded","false");$("workspace").scrollTop=0;
@@ -3424,7 +3459,7 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/overview-dashboard.js?v=2"></script>
 <script src="/chat-launcher.js" defer></script>
 <script src="/facebook-api-config.js"></script>
-<script src="/facebook-oauth.js"></script>
-<script src="/facebook-pages.js"></script>
+<script src="/facebook-pages.js?v=5b"></script>
+<script src="/facebook-oauth.js?v=5b"></script>
 </body>
 </html>
