@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "fix/facebook-account-panel": false,
       "feat/payshap-ui-acceptance": false,
       "feat/social-media-platforms": false,
       "feat/paystack-main-integration": false

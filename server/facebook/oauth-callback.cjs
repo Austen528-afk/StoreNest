@@ -5,12 +5,12 @@ const SUPABASE_URL = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezd
 const PUBLISHABLE_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
 const REDIRECT = "https://storenest-eight.vercel.app/api/facebook/oauth/callback";
 
-function respond(res, code, message) {
+function respond(res, code, message, failure="authorization") {
   res.setHeader("Referrer-Policy","no-referrer");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
-  return res.status(code).send('<!doctype html><title>StoreNest Facebook</title><p>' + message + '</p><p><a href="/business-owner.html#facebook">Return to StoreNest</a></p>');
+  return res.status(code).send('<!doctype html><title>StoreNest Facebook</title><p>' + message + '</p><p><a href="/business-owner.html?fb_error=' + failure + '#facebook">Return to StoreNest</a></p>');
 }
 function digest(state) { return crypto.createHash("sha256").update(state).digest("hex"); }
 async function rpc(name, values, key) {
@@ -79,6 +79,6 @@ module.exports = async function facebookCallback(req,res) {
     return res.status(303).send("");
   } catch(error) {
     console.warn("Facebook OAuth callback rejected", {stage,reason:error.message?.startsWith("Database request failed")?"database":"provider"});
-    return respond(res,400,"Facebook connection could not be confirmed during " + stage + ". Return to StoreNest and refresh the status.");
+    return respond(res,400,"Facebook connection could not be confirmed during " + stage + ". Return to StoreNest and refresh the status.",stage==="saving the connection"?"persistence":"authorization");
   }
 };

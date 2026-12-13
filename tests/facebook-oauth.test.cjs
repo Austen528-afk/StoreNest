@@ -229,7 +229,7 @@ test("Facebook Page selections are authorized, validated against Meta and isolat
     if(u.startsWith("https://graph.facebook.com/")) {
       assert.match(opts.headers.Authorization,/^Bearer secret-[AB]$/);
       const isA=opts.headers.Authorization.endsWith("A");
-      if(u.endsWith("me?fields=id,name")) return {ok:true,json:async()=>({id:"123",name:isA?"Owner A":"Owner B",access_token:"must-not-return"})};
+      if(u.endsWith("me?fields=id,name,picture.type(small)")) return {ok:true,json:async()=>({id:"123",name:isA?"Owner A":"Owner B",access_token:"must-not-return"})};
       return {ok:true,json:async()=>({data:[{id:isA?"111":"222",name:isA?"Page A":"Page B"}]})};
     }
     if(u.endsWith("/facebook_page_server_select")) {
@@ -326,4 +326,45 @@ test("Callback requires confirmed Vault write before redirecting to dashboard", 
     if(!saved) assert.match(res.body,/saving the connection/);
     assert.doesNotMatch(JSON.stringify(res),/private-test-token/);
   }
+});
+
+test("Facebook display fields, expired authorization and scoped disconnect",async t=>{
+  const api=require("../server/facebook/pages.cjs");
+  const key="STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY";
+  const previous=process.env[key];
+  process.env[key]="test-only";
+  t.after(()=>{if(previous===undefined) delete process.env[key];else process.env[key]=previous;});
+  const businessId="00000000-0000-4000-8000-000000000101";
+  const owner="00000000-0000-4000-8000-000000000102";
+  let expired=false,allowed=true,parameters;
+  t.mock.method(global,"fetch",async(url,opts)=>{
+    const ok=value=>({ok:true,json:async()=>value});
+    if(url.endsWith("/auth/v1/user")) return ok({id:owner});
+    if(url.endsWith("facebook_server_disconnect")){
+      parameters=JSON.parse(opts.body);
+      return ok(allowed);
+    }
+    if(url.endsWith("facebook_page_server_context")) return ok([{access_token:"synthetic-token"}]);
+    if(expired) return {ok:false,json:async()=>({error:{code:190,message:"synthetic-token"}})};
+    const account={name:"Test",id:"123",access_token:"synthetic-token",picture:{data:{url:"https://safe.fbcdn.net/test.jpg"}}};
+    return url.includes("me/accounts") ? ok({data:[account,
+      {...account,id:"124",picture:{data:{url:"https://safe.fbcdn.net/p?access_token=synthetic-token"}}},
+      {...account,id:"125",picture:{data:{url:"https://untrusted.invalid/p"}}}]}) : ok(account);
+  });
+  async function call(action){
+    const res=response();
+    await api({method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+"x".repeat(30)},
+      body:{action,businessId,userId:businessId}},res);
+    assert.doesNotMatch(JSON.stringify(res),/synthetic-token/);
+    return res.body;
+  }
+  assert.deepEqual(await call("profile"),{name:"Test",picture:"https://safe.fbcdn.net/test.jpg"});
+  const list=await call("list");
+  assert.deepEqual(list.pages.map(p=>p.picture),["https://safe.fbcdn.net/test.jpg",undefined,undefined]);
+  expired=true;
+  for(const action of ["profile","list"]) assert.equal((await call(action)).error,"authorization_expired");
+  assert.deepEqual(await call("disconnect"),{disconnected:true});
+  assert.deepEqual(parameters,{p_business_id:businessId,p_user_id:owner});
+  allowed=false;
+  assert.equal((await call("disconnect")).error,"disconnect_failed");
 });
