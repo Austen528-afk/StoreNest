@@ -74,3 +74,12 @@ html[data-theme="dark"] :is(#fbProducts,#fbPermissions) {
 #fbChecks dd[data-kind=ok]{color:var(--fp-green)}
 #fbChecks dd[data-kind=warn]{color:#a03a10}
 html[data-theme="dark"] #fbChecks dd[data-kind=warn]{color:#ffbc93}
+
+#fbProducts #fpNotice:not(:empty){background:var(--fp-tint);color:var(--fp-ink);padding:12px;border-radius:10px}
+#fbProducts #fpConfirm{box-sizing:border-box;margin:auto;width:min(410px,92vw);background:var(--fp-bg);color:var(--fp-ink);padding:22px;border:1px solid var(--fp-line);border-radius:16px}
+#fpConfirm::backdrop{background:#051f1aa6}
+#fpConfirm .fp-controls{justify-content:flex-end;margin-top:18px}
+#fbProducts [data-kind=publish]:enabled,#fbProducts [data-kind=verifyPost]:enabled{background:var(--fp-green);color:var(--fp-bg)}
+#fbProducts [data-kind=remove]:enabled{color:#a22f32;border-color:currentColor}
+html[data-theme=dark] #fbProducts [data-kind=remove]:enabled{color:#ffb8af}
+#fpList .fp-buttons a{display:grid;place-items:center}

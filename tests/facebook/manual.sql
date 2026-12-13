@@ -1,0 +1,54 @@
+-- Use only in a disposable empty PostgreSQL 16 database with psql -v ON_ERROR_STOP=1.
+create schema auth;
+create schema private;
+create role service_role;
+create role authenticated;
+create role anon;
+create function auth.role() returns text language sql as $$select 'service_role'::text$$;
+create table public.businesses(id uuid primary key,owner_id uuid,slug text,is_published boolean);
+create table public.business_items(id uuid primary key,business_id uuid,item_type text,name text,price numeric,
+  description text,image_url text,media_urls jsonb,is_available boolean);
+create table private.facebook_user_authorizations(business_id uuid primary key,user_id uuid,facebook_user_id text,
+  selected_page_id text, authorized_at timestamptz);
+insert into public.businesses values('ffb63b63-ecd0-4c34-8136-50af201c1f68',gen_random_uuid(),'dinos',true);
+insert into public.business_items select '8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',id,'product','King Kota',
+  25,'Chips','photo','[]',true from public.businesses;
+insert into private.facebook_user_authorizations select id,owner_id,'test','1420850784453881',
+  '2026-12-13 19:52:11.813162+00' from public.businesses;
+\ir ../../server/facebook/manual.sql
+
+do $$
+declare
+  b uuid; o uuid; i uuid; v uuid; old_v uuid; stamp timestamptz; result jsonb;
+  page text:='1420850784453881';
+  op text;
+begin
+  select business_id,owner_id,item_id,version into strict b,o,i,v from private.facebook_manual;
+  select authorized_at into stamp from private.facebook_user_authorizations;
+  assert not has_function_privilege('authenticated','public.facebook_manual_step(uuid,uuid,text,uuid,text,uuid,text,timestamptz)','execute');
+  assert not has_table_privilege('anon','private.facebook_manual','select');
+  assert public.facebook_manual_step(b,gen_random_uuid(),page,i,'publish',v,null,stamp) is null;
+  assert public.facebook_manual_step(b,o,'33',i,'publish',v,null,stamp) is null;
+  assert public.facebook_manual_step(b,o,page,gen_random_uuid(),'publish',v,null,stamp) is null;
+  assert public.facebook_manual_step(b,o,page,i,'publish',v,null,now()) is null;
+  assert public.facebook_manual_step(b,o,page,i,'verified',v,null,stamp) is null;
+  foreach op in array array['publish','cancel','publish','record','verified','remove','ack','absent','publish'] loop
+    old_v:=v;
+    result:=public.facebook_manual_step(b,o,page,i,op,v,page||'_123',stamp);
+    assert result is not null;
+    v:=(result->>'version')::uuid;
+    assert v<>old_v;
+    assert public.facebook_manual_step(b,o,page,i,op,old_v,null,stamp) is null;
+    assert result->>'phase'=public.facebook_manual_step(b,o,page,i,'status',null,null,null)->>'phase';
+    if op='publish' then
+      assert result->'product'->>'name'='King Kota';
+      assert public.facebook_manual_step(b,o,page,i,'publish',v,null,stamp) is null;
+    elsif op='verified' then
+      assert result->>'post'=page||'_123';
+    elsif op='absent' then
+      assert result->>'post' is null and result->>'phase'='unpublished';
+    end if;
+  end loop;
+  assert (select count(*)=1 from public.business_items);
+  raise log 'PASS manual ledger';
+end $$;

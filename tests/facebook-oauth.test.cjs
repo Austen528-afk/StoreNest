@@ -369,14 +369,16 @@ test("Facebook display fields, expired authorization and scoped disconnect",asyn
   assert.equal((await call("disconnect")).error,"disconnect_failed");
 });
 
-test("Facebook product management stays read-only and separate from publishing",()=>{
+test("Facebook controls use the authenticated server route and keep catalogue reads separate",()=>{
   const fs=require("node:fs");
   const file=name=>fs.readFileSync(require("node:path").join(__dirname,"..",name),"utf8");
   const script=file("facebook-products.js");
-  assert.doesNotMatch(script,/\bfetch\s*\(|\.(?:rpc|insert|upsert|update|delete)\s*\(|graph\.facebook\.com/);
+  assert.doesNotMatch(script,/\.(?:rpc|insert|upsert|update|delete)\s*\(|graph\.facebook\.com/);
   assert.match(script,/\.eq\("owner_id",owner\)/);
   assert.match(script,/\.eq\("business_id",id\)\.eq\("item_type","product"\)/);
-  assert.match(script,/action\.disabled = true/);
+  assert.match(script,/action\.disabled = busy \|\| !record/);
+  assert.match(script,/confirmBox\.showModal\(\)/);
+  assert.match(script,/fetch\("\/api\/facebook\/pages"/);
   assert.match(file("business-owner.html"),/src="\/facebook-products\.js/);
   assert.match(file("storefront.html"),/openProductGallery\(requested.id,null\)/);
 });
@@ -414,7 +416,7 @@ function facebookFixture(t, modify=()=>{}) {
       accounts:{data:[{id:"77",name:"Test Page",tasks:["CREATE_CONTENT"],access_token:"private-page"}]},
       me:{id:page?"77":"444"},posts:{data:[{id:"private-post"}]}
     }[path];
-    return modify(path,body,page) || Response.json(body);
+    return modify(path,body,page,params,options) || Response.json(body);
   });
   return calls;
 }
@@ -490,4 +492,120 @@ for (const scenario of ["restore","tamper","lost","restore failure"]) test("perm
     assert.equal(back.statusCode,scenario==="restore"?303:409);
     if (scenario==="restore failure") assert.match(back.body,/fb_error=page/);
   }
+});
+
+function manualFixture(t,scenario="") {
+  const business="ffb63b63-ecd0-4c34-8136-50af201c1f68", pageId="1420850784453881";
+  const itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9", post=pageId+"_823";
+  const image="https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/photo.jpg";
+  const caption="King Kota · R25.00\n\nChips\n\nhttps://storenest-eight.vercel.app/storefront.html?slug=dinos&item="+itemId;
+  const digest=require("node:crypto").createHash("sha256").update(JSON.stringify([caption,image])).digest("hex");
+  const row={phase:"unpublished",version:"0",stamp:"now"};
+  const writes=[];
+  let removed=false, lag=scenario==="lag";
+  const calls=facebookFixture(t,(path,b,page,p,o)=>{
+    if (path==="facebook_manual_step") {
+      if (p.p_owner!==ownerId || p.p_business!==business || p.p_page!==pageId || p.p_item!==itemId || scenario==="wrongOwner")
+        return Response.json(null);
+      if (p.p_action==="status") return Response.json(row);
+      if (p.p_version!==row.version) return Response.json(null);
+      const transitions={publish:"publishing",record:"checking",verified:"published",remove:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
+      row.version=String(+row.version+1);
+      row.phase=transitions[p.p_action];
+      if (p.p_post) row.post=p.p_post;
+      if (row.phase==="unpublished") delete row.post;
+      return Response.json({...row,product:{name:"King Kota",price:25,description:"Chips",slug:"dinos",image}});
+    }
+    if (path==="facebook_page_server_context") return Response.json([{access_token:"private-user",selected_page_id:scenario==="switched"?"99":pageId}]);
+    if (path==="accounts") b.data[0].id=pageId;
+    if (path==="me") b.id=pageId;
+    if (path==="permissions" && scenario==="missing") b.data[1].status="declined";
+    if (path==="debug_token" && scenario==="expired") b.data.expires_at=1;
+    if (path==="photos") {
+      writes.push([o.method,o.body.get("caption"),o.body.get("url"),o.headers.Authorization]);
+      removed=false;
+      if (scenario==="timeout") throw Error("private-user");
+      if (scenario==="reject") return Response.json({error:{code:10}},{status:403});
+      if (scenario==="500") return Response.json({error:{code:100}},{status:500});
+      if (scenario==="photoOnly") return Response.json({id:"823"});
+      return Response.json({id:"123",post_id:scenario==="foreign"?"999_823":post});
+    }
+    if (path===post) {
+      if (o.method==="DELETE") {
+        writes.push([o.method,path]);
+        removed=true;
+        if (scenario==="lostAck") throw Error();
+        return Response.json({success:true});
+      }
+      if (removed && scenario!=="stillThere") return Response.json({error:{code:100,error_subcode:33}},{status:scenario==="upstreamFailure"?500:400});
+      if (lag) { lag=false;return Response.json({},{status:503}); }
+      return Response.json({id:post,is_published:scenario!=="draft",from:{id:scenario==="wrongPage"?"99":pageId}});
+    }
+  });
+  async function call(action,extra={}) {
+    const res=response();
+    await permissionApi({method:"POST",headers,body:{businessId:business,itemId,pageId,version:row.version,
+      action,digest,postId:"forged",userId:"forged",...extra}},res);
+    assert.doesNotMatch(JSON.stringify(res.body),/private-|access_token|test-secret|test-key|forged/);
+    return res.body;
+  }
+  return {call,calls,writes,caption,image,post};
+}
+
+test("manual publish, verified link, persistence, exact stored deletion, stale replay and republish",async t=>{
+  const {call,writes,caption,image,post}=manualFixture(t);
+  assert.equal((await call("publications")).published,false);
+  const results=await Promise.all([call("publish"),call("publish")]);
+  assert.equal(results.filter(r=>r.published).length,1);
+  assert.deepEqual(writes,[["POST",caption,image,"Bearer private-page"]]);
+  const saved=await call("publications");
+  assert.ok(saved.url.endsWith("/posts/823"));
+  assert.equal((await call("publish")).error,"refresh_required");
+  const removals=await Promise.all([call("remove"),call("remove")]);
+  assert.equal(removals.filter(r=>r.phase==="unpublished").length,1);
+  assert.deepEqual(writes.slice(1),[["DELETE",post]]);
+  assert.equal((await call("publish",{version:"0"})).error,"refresh_required");
+  assert.equal((await call("publish")).published,true);
+  assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
+  assert.equal(writes.length,3);
+});
+test("manual requests reject substituted business, item, Page or changed preview",async t=>{
+  const {call,writes}=manualFixture(t);
+  for (const extra of [{businessId},{pageId:"99"},{itemId:ownerId}])
+    assert.equal((await call("publish",extra)).error,"outside_pilot");
+  assert.equal((await call("publish",{digest:"stale"})).error,"product_changed");
+  assert.equal(writes.length,0);
+});
+for (const scenario of ["missing","expired","wrongOwner","switched"]) test("manual blocked: "+scenario,async t=>{
+  const {call,writes}=manualFixture(t,scenario);
+  assert.ok((await call("publish")).error);
+  assert.equal(writes.length,0);
+});
+for (const scenario of ["timeout","500","photoOnly","foreign","draft","wrongPage"]) test("no blind retry: "+scenario,async t=>{
+  const {call,writes}=manualFixture(t,scenario);
+  await call("publish");
+  assert.equal((await call("publications")).published,false);
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("remove")).error,"refresh_required");
+  assert.equal(writes.length,1);
+});
+test("definitive refusal releases claim",async t=>{
+  const {call}=manualFixture(t,"reject");
+  assert.equal((await call("publish")).error,"meta_rejected");
+  assert.equal((await call("publications")).phase,"unpublished");
+});
+test("post verification can recover without a second write",async t=>{
+  const {call,writes}=manualFixture(t,"lag");
+  assert.equal((await call("publish")).phase,"checking");
+  assert.equal((await call("verifyPost")).published,true);
+  assert.equal(writes.length,1);
+});
+for (const scenario of ["stillThere","lostAck","upstreamFailure"]) test("uncertain deletion preserves last verified status: "+scenario,async t=>{
+  const {call,writes}=manualFixture(t,scenario);
+  await call("publish");
+  await call("remove");
+  assert.equal((await call("publications")).published,true);
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("remove")).error,"refresh_required");
+  assert.equal(writes.length,2);
 });

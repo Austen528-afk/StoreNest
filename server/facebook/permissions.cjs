@@ -54,7 +54,7 @@ function scope(data, name, pageId) {
   return "granted";
 }
 
-module.exports = async function check(record, config) {
+module.exports = async function check(record, config, onReady) {
   const token = record.access_token, pageId = record.selected_page_id;
   const result = {
     permissions:Object.fromEntries(required.map(k=>[k,"unverified"])),
@@ -119,5 +119,6 @@ module.exports = async function check(record, config) {
   }
   result.ready = result.task==="granted" && result.read==="verified" &&
     required.every(k=>result.permissions[k]==="granted");
+  if (result.ready && onReady) onReady(page.access_token);
   return result;
 };
