@@ -76,7 +76,10 @@
           extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
         }
         const result=await manual(action,extra,valid);
-        message=result.phase==="published" ? data.name+" published and verified on "+page+"." :
+        message=result.removal==="still_published" ? "Facebook still lists this post. No new removal was sent. Review the post before confirming another removal." :
+          result.removal==="settling" ? "Removal acknowledged. Wait at least one minute, then choose Verify status. Do not repeat removal." :
+          result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
+          result.phase==="published" ? data.name+" published and verified on "+page+"." :
           result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
           "Waiting for Facebook verification. Use Verify status to check again.";
       } catch (error) {
@@ -199,7 +202,7 @@
       photo(summary,data);
       summary.append(details);
       details.append(make("h5",data.name),make("strong",data.price),make("br"),
-        make("span",unavailable ? "Unverified" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
+        make("span",unavailable ? "Unverified" : record?.phase==="deleted" ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
         make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
       const show = make("button","Preview");

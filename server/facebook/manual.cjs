@@ -41,7 +41,7 @@ async function graph(token,path,method="GET",form) {
     });
     const data = await res.json();
     if (res.ok && data && !data.error) return {data};
-    return {code:data?.error?.code,sub:data?.error?.error_subcode,status:res.status,
+    return {transient:data?.error?.is_transient===true,code:data?.error?.code,sub:data?.error?.error_subcode,status:res.status,
       rejected:res.status>=400 && res.status<500 && !data?.error?.is_transient &&
         [10,100,190,200].includes(data?.error?.code)};
   } catch { return {}; }
@@ -111,11 +111,35 @@ module.exports = async function manual(body,owner,rpc) {
     const result=await inspect(token,row.post);
     if (row.phase==="checking" && matches(result.data,row.post)) {
       if (!await step("verified")) return conflict;
-    } else if (row.phase==="deleted" && result.status===400 && result.code===100 && result.sub===33) {
-      // Missing object alone can also mean revoked access. Require a durable
-      // DELETE acknowledgement and a fresh successful Page read as well.
-      const alive=await graph(token,PAGE+"/posts?fields=id&limit=1");
-      if (Array.isArray(alive.data?.data) && !await step("absent")) return conflict;
+    } else if (row.phase==="deleted") {
+      // "deleted" means Meta acknowledged DELETE, not that absence was verified.
+      // A failed GET, lost authorization or a partial feed cannot prove removal.
+      const present=matches(result.data,row.post);
+      const missing=result.status===400 && result.code===100 && result.sub===33 && !result.transient;
+      const report=(reason)=>{
+        // No raw provider payload, identifiers, query strings or credentials.
+        console.info("Facebook removal verification", {reason,status:result.status ?? (result.data?200:0),
+          code:Number.isInteger(result.code)?result.code:null,sub:Number.isInteger(result.sub)?result.sub:null});
+        return {...display(row),removal:reason};
+      };
+      if (!missing && !present) return report("unconfirmed");
+      if (present && action!=="verifyPost") return report("settling");
+      const feed=await graph(token,PAGE+"/posts?fields=id&limit=100");
+      const entries=feed.data?.data;
+      if (!Array.isArray(entries) || !entries.every(entry=>postId(entry?.id))) return report("unconfirmed");
+      const listed=entries.some(entry=>entry.id===row.post);
+      if (present && listed) {
+        // Never issue another DELETE on verification. Restore only the original
+        // verified post, so removal requires a new owner confirmation.
+        const confirmed=await rpc("facebook_manual_confirm_present",{...params,
+          p_version:row.version,p_post:row.post,p_authorized:row.stamp});
+        if (!confirmed) return report("settling");
+        if (confirmed.phase!=="published" || confirmed.post!==row.post || !confirmed.version) return conflict;
+        row=confirmed;
+        return report("still_published");
+      }
+      if (!missing || listed || feed.data.paging?.next) return report("unconfirmed");
+      if (!await step("absent")) return conflict;
     }
     return display(row);
   } catch { return pending; }
