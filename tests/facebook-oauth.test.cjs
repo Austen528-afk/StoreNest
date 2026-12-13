@@ -496,7 +496,8 @@ for (const scenario of ["restore","tamper","lost","restore failure"]) test("perm
 
 function manualFixture(t,scenario="") {
   const business="ffb63b63-ecd0-4c34-8136-50af201c1f68", pageId="1420850784453881";
-  const itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9", post=pageId+"_823";
+  const itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9";
+  let post=pageId+"_823", sequence=822;
   const image="https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/photo.jpg";
   const caption="King Kota · R25.00\n\nChips\n\nhttps://storenest-eight.vercel.app/storefront.html?slug=dinos&item="+itemId;
   const digest=require("node:crypto").createHash("sha256").update(JSON.stringify([caption,image])).digest("hex");
@@ -504,6 +505,14 @@ function manualFixture(t,scenario="") {
   const writes=[];
   let afterReads=0, confirmations=0, removed=false, lag=scenario==="lag";
   const calls=facebookFixture(t,(path,b,page,p,o)=>{
+    if (path==="facebook_manual_confirm_absent") {
+      if (p.p_version!==row.version || p.p_post!==row.post || p.p_authorized!==row.stamp ||
+          p.p_owner!==ownerId || !["published","removing","deleted"].includes(row.phase)) return Response.json(null);
+      row.phase="unpublished";
+      row.version=String(+row.version+1);
+      row.post=null;
+      return Response.json(row);
+    }
     if (path==="facebook_manual_confirm_present") {
       if (scenario==="tooSoon" || p.p_version!==row.version || p.p_post!==row.post ||
           p.p_authorized!==row.stamp || p.p_owner!==ownerId || row.phase!=="deleted") return Response.json(null);
@@ -538,9 +547,14 @@ function manualFixture(t,scenario="") {
       if (scenario==="reject") return Response.json({error:{code:10}},{status:403});
       if (scenario==="500") return Response.json({error:{code:100}},{status:500});
       if (scenario==="photoOnly") return Response.json({id:"823"});
+      post=pageId+"_"+(++sequence);
       return Response.json({id:"123",post_id:scenario==="foreign"?"999_823":post});
     }
+    if (path==="published_posts" && removed)
+      return Response.json({data:scenario==="externalVisible"?[{id:post}]:[]});
     if (path==="posts" && removed) {
+      if (scenario==="paged" && !calls.at(-1).url.includes("after="))
+        return Response.json({data:[{id:pageId+"_411"}],paging:{next:"untrusted",cursors:{after:"opaque+cursor"}}});
       const listed=["stillThere","tooSoon","contradiction"].includes(scenario) && !confirmations;
       return Response.json({data:listed?[{id:post}]:[],paging:scenario==="incomplete"?{next:"private-next"}:{}});
     }
@@ -550,7 +564,7 @@ function manualFixture(t,scenario="") {
         if (scenario==="refused") return Response.json({error:{code:200}},{status:403});
         removed=true;
         if (scenario==="lostAck") throw Error();
-        return Response.json({success:true});
+        return Response.json(scenario==="boolean" ? true : {success:true});
       }
       if (removed && scenario==="expiredRead") return Response.json({error:{code:190}},{status:400});
       const delayed=scenario==="delayedRemoval" && removed && ++afterReads===1;
@@ -567,7 +581,7 @@ function manualFixture(t,scenario="") {
     assert.doesNotMatch(JSON.stringify(res.body),/private-|access_token|test-secret|test-key|forged/);
     return res.body;
   }
-  return {call,calls,writes,caption,image,post};
+  return {call,calls,writes,caption,image,post,externalDelete:()=>{removed=true;}};
 }
 
 test("manual publish, verified link, persistence, exact stored deletion, stale replay and republish",async t=>{
@@ -583,9 +597,14 @@ test("manual publish, verified link, persistence, exact stored deletion, stale r
   assert.equal(removals.filter(r=>r.phase==="unpublished").length,1);
   assert.deepEqual(writes.slice(1),[["DELETE",post]]);
   assert.equal((await call("publish",{version:"0"})).error,"refresh_required");
-  assert.equal((await call("publish")).published,true);
+  const second=await call("publish");
+  assert.equal(second.published,true);
+  assert.ok(second.url.endsWith("/posts/824"));
   assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
-  assert.equal(writes.length,3);
+  assert.equal((await call("remove")).phase,"unpublished");
+  assert.equal((await call("publications")).url,null);
+  assert.equal(writes.length,4);
+  assert.deepEqual(writes[3],["DELETE",saved.pageId+"_824"]);
 });
 test("manual requests reject substituted business, item, Page or changed preview",async t=>{
   const {call,writes}=manualFixture(t);
@@ -714,3 +733,36 @@ for (const scenario of ["revokedAfterAck","pageExpiredAfterAck"]) {
     assert.equal(writes.length,2);
   });
 }
+
+for (const scenario of ["boolean","paged"]) test("verified removal handles "+scenario,async t=>{
+  const {call,calls}=manualFixture(t,scenario);
+  await call("publish");
+  const result=await call("remove");
+  assert.equal(result.phase,"unpublished");
+  assert.equal(result.url,null);
+  if (scenario==="paged") assert.ok(calls.some(c=>c.url.includes("after=opaque%2Bcursor")));
+});
+
+for (const scenario of ["external","externalVisible","expiredRead","transient","incomplete","contradiction"]) {
+  test("reconcile directly removed post only with complete evidence: "+scenario,async t=>{
+    const {call,writes,externalDelete}=manualFixture(t,scenario);
+    const before=await call("publish");
+    externalDelete();
+    const result=await call("publications",{reconcile:true});
+    assert.equal(writes.length,1);
+    assert.equal(result.published,scenario!=="external");
+    assert.equal(result.url,result.published ? before.url : null);
+    assert.equal((await call("publications")).version,result.version);
+    if (result.published) assert.equal((await call("publish")).error,"refresh_required");
+    else assert.notEqual((await call("publish")).url,before.url);
+  });
+}
+test("refresh reconciles delayed deletion without a second DELETE",async t=>{
+  const {call,writes}=manualFixture(t,"delayedRemoval");
+  await call("publish");
+  assert.equal((await call("remove")).phase,"deleted");
+  const refreshed=await call("publications",{reconcile:true});
+  assert.equal(refreshed.phase,"unpublished");
+  assert.equal(refreshed.url,null);
+  assert.equal(writes.length,2);
+});

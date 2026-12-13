@@ -20,6 +20,7 @@ insert into private.facebook_user_authorizations select id,owner_id,'test','1420
   '2026-12-13 19:52:11.813162+00',now()-interval '1 hour',(select id from vault.secrets) from public.businesses;
 \ir ../../server/facebook/manual.sql
 \ir ../../server/facebook/removal-verification.sql
+\ir ../../server/facebook/publication-history.sql
 
 do $$
 declare
@@ -92,6 +93,45 @@ begin
       assert result->>'post' is null and result->>'phase'='unpublished';
     end if;
   end loop;
-  assert (select count(*)=1 from public.business_items);
+  assert not has_table_privilege('authenticated','private.facebook_publication_history','select');
+  assert not has_function_privilege('anon','public.facebook_manual_confirm_absent(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
+  assert has_function_privilege('service_role','public.facebook_manual_confirm_absent(uuid,uuid,text,uuid,uuid,text,timestamptz)','execute');
+  assert (select count(*)=1 from private.facebook_publication_history where post_id=page||'_123');
+  begin
+    perform public.facebook_manual_step(b,o,page,i,'record',v,page||'_123',stamp);
+    assert false, 'Archived ID was reused';
+  exception when raise_exception then
+    assert sqlerrm='Previously removed Facebook post';
+  end;
+  foreach op in array array['record','verified'] loop
+    result:=public.facebook_manual_step(b,o,page,i,op,v,page||'_456',stamp);
+    v:=(result->>'version')::uuid;
+  end loop;
+  assert result->>'phase'='published' and result->>'post'=page||'_456';
+  assert public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_123',stamp) is null;
+  assert public.facebook_manual_confirm_absent(b,o,page,i,old_v,page||'_456',stamp) is null;
+  assert public.facebook_manual_confirm_absent(b,gen_random_uuid(),page,i,v,page||'_456',stamp) is null;
+  update private.facebook_user_authorizations set selected_page_id=null;
+  assert public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_456',stamp) is null;
+  update private.facebook_user_authorizations set selected_page_id=page;
+  update private.facebook_manual set changed_at=now()-interval '2 minutes';
+  update private.facebook_user_authorizations set authorized_at=now();
+  assert public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_456',now()) is null;
+  update private.facebook_user_authorizations set authorized_at=stamp;
+  result:=public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_456',stamp);
+  assert result->>'phase'='unpublished' and result->>'post' is null;
+  assert public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_456',stamp) is null;
+  v:=(result->>'version')::uuid;
+  foreach op in array array['publish','record','verified','remove','ack'] loop
+    result:=public.facebook_manual_step(b,o,page,i,op,v,page||'_789',stamp);
+    v:=(result->>'version')::uuid;
+    if op='remove' then
+      assert public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_789',stamp) is null;
+    end if;
+  end loop;
+  result:=public.facebook_manual_confirm_absent(b,o,page,i,v,page||'_789',stamp);
+  assert result->>'phase'='unpublished' and result->>'post' is null;
+  assert (select count(*)=3 from private.facebook_publication_history);
+  assert (select count(*)=1 from public.business_items where id=i and name='King Kota' and price=25);
   raise log 'PASS manual ledger';
 end $$;
