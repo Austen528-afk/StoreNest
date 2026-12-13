@@ -20,8 +20,10 @@ a.sort(key=lambda x:x['display_order'])
 url='https://storenest-eight.vercel.app/'
 errors=[];calls=[]
 check_state='unverified'
+post_number=87
 pilot=dict(phase='unpublished',version='0',pageId='123456',itemId=a[0]['id'])
 def route(r):
+ global post_number
  u=r.request.url; path=urlsplit(u).path.lstrip('/')
  if u in images:return r.fulfill(path=source.parent/images[u],content_type='image/jpeg')
  if u.startswith(url) and '..' not in path and Path(path).is_file():return r.fulfill(path=path)
@@ -35,9 +37,15 @@ def route(r):
    if body['businessId']!=d['id']:
     assert action=='publications'
     return r.fulfill(json={'eligible':False})
+   if action=='publications' and body.get('reconcile') and pilot.pop('confirmed_missing',False):
+    pilot.update(phase='unpublished',version=str(int(pilot['version'])+1))
+    return r.fulfill(json=dict(**pilot,published=False,url=None,removal='confirmed'))
    if action!='publications':
     assert body['version']==pilot['version'] and body['itemId']==a[0]['id'] and body['pageId']=='123456'
+    if action=='remove' and pilot.pop('refused',False):
+     return r.fulfill(status=409,json=dict(error='meta_rejected'))
     if action=='publish':
+     post_number+=1
      import hashlib
      caption=a[0]['name']+' · R%.2f'%a[0]['price']+'\n\n'+a[0]['description'].strip()+'\n\n'+url+'storefront.html?slug='+d['slug']+'&item='+a[0]['id']
      assert body['digest']==hashlib.sha256(json.dumps([caption,a[0]['image_url']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
@@ -45,7 +53,7 @@ def route(r):
     if action=='verifyPost' and pilot.pop('still_present',False):
      return r.fulfill(json=dict(**pilot,published=True,removal='still_published'))
    published=pilot['phase'] in ('published','deleted')
-   return r.fulfill(json=dict(**pilot,published=published,url='https://www.facebook.com/123456/posts/88' if published else None))
+   return r.fulfill(json=dict(**pilot,published=published,url=f'https://www.facebook.com/123456/posts/{post_number}' if published else None))
   if action=='permissions':
    assert r.request.post_data_json=={'businessId':d['id'],'action':'permissions'}
    if check_state=='unverified':return r.fulfill(status=502,json={'error':'unavailable'})
@@ -239,6 +247,32 @@ with sync_playwright() as w:
  card().get_by_text('Remove from Facebook').click()
  p.click('#fpApprove')
  counts(0)
+ assert p.locator('#fpList article').count()==0
+ p.click('#fbProducts [data-filter=unpublished]')
+ assert p.locator('#fpList article').count()==len(a)
+ assert not card().get_by_text('View Facebook post').count()
+ assert not card().get_by_text('Remove from Facebook').count()
+ load()
+ counts(0)
+ card().get_by_text('Publish to Facebook').click()
+ p.click('#fpApprove')
+ counts(1)
+ assert card().locator('a').last.get_attribute('href').endswith('/posts/89')
+ pilot['refused']=True
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpApprove')
+ p.wait_for_selector('text=Facebook rejected the request')
+ counts(1)
+ assert card().locator('a').last.get_attribute('href').endswith('/posts/89')
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpApprove')
+ counts(0)
+ p.evaluate("handlers.forEach(f=>f('SIGNED_OUT'))")
+ p.evaluate("handlers.forEach(f=>f('SIGNED_IN',{user:{id:'owner'},access_token:'test'}))")
+ p.wait_for_function("fbSelected.textContent.includes('StoreNest')")
+ counts(0)
+ assert card().get_by_text('Publish to Facebook').is_enabled()
+ print('PASS removal, filtered counts, new post ID, refusal, second removal, sign-in')
  p.click('#fbProducts [data-filter=all]')
  assert p.locator('#fpList article').count()==len(a)
  assert card().get_by_text('Publish to Facebook').is_enabled()
@@ -272,6 +306,12 @@ with sync_playwright() as w:
  assert calls.count('remove')==n+1
  assert p.locator('#fpList article').count()==len(a)
  print('PASS acknowledged deletion, read-only recovery, persistence and fresh confirmation')
+ pilot.update(phase='published',confirmed_missing=True)
+ n=calls.count('remove')
+ p.click('#fpRefresh')
+ p.wait_for_selector('text=Facebook removal verified')
+ counts(0)
+ assert calls.count('remove')==n and card().get_by_text('Publish to Facebook').is_enabled()
  pilot['phase']='publishing'
  p.click('#fpRefresh')
  p.wait_for_selector('text=Outcome unconfirmed')

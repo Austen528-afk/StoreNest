@@ -67,7 +67,7 @@
       notice.textContent=action==="verifyPost" ? "Checking Facebook…" :
         remove ? "Removing and verifying the Facebook post…" : "Publishing and verifying the Facebook post…";
       render();
-      let message;
+      let message, result;
       try {
         const extra={itemId:data.id,pageId:record.pageId,version:record.version};
         if (action==="publish") {
@@ -75,7 +75,9 @@
           const hash=await crypto.subtle.digest("SHA-256",bytes);
           extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
         }
-        const result=await manual(action,extra,valid);
+        result=await manual(action,extra,valid);
+        if (result.itemId!==data.id || result.pageId!==record.pageId || !result.version ||
+            typeof result.published!=="boolean") throw Error("refresh_required");
         message=result.removal==="still_published" ? "Facebook still lists this post. No new removal was sent. Review the post before confirming another removal." :
           result.removal==="settling" ? "Removal acknowledged. Wait at least one minute, then choose Verify status. Do not repeat removal." :
           result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
@@ -83,9 +85,22 @@
           result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
           "Waiting for Facebook verification. Use Verify status to check again.";
       } catch (error) {
+        result=null;
         message=errors[error.message] || "Outcome unconfirmed. Check Facebook and refresh products. Do not repeat the action.";
       } finally {
-        if (valid()) {
+        if (valid() && result) {
+          row.record=result;
+          row.publication=result.published ? result : null;
+          busy=false;
+          notice.textContent=message;
+          render();
+          // One read-only follow-up for a Page that still showed the post immediately after DELETE.
+          if (remove && result.phase==="deleted" && result.removal==="settling") {
+            setTimeout(()=>{
+              if (valid() && !busy && row.record===result && !dialog.open && !confirmBox.open) load();
+            },2000);
+          }
+        } else if (valid()) {
           await load(message);
         }
       }
@@ -192,7 +207,7 @@
     for (const row of visible) {
       const {data,publication,record}=row;
       const pending=record && !["unpublished","published"].includes(record.phase);
-      const verify=["checking","deleted"].includes(record?.phase);
+      const verify=["checking","deleted","removing"].includes(record?.phase);
       const card = make("article");
       const summary = make("div",null,"fp-summary");
       const details = make("div");
@@ -202,7 +217,7 @@
       photo(summary,data);
       summary.append(details);
       details.append(make("h5",data.name),make("strong",data.price),make("br"),
-        make("span",unavailable ? "Unverified" : record?.phase==="deleted" ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
+        make("span",unavailable ? "Unverified" : ["deleted","removing"].includes(record?.phase) ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
         make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
       const show = make("button","Preview");
@@ -262,7 +277,7 @@
       store=result.data;
       let status;
       try {
-        status=await manual("publications",{},valid);
+        status=await manual("publications",{reconcile:typeof message!=="string" || !message},valid);
         if (status.eligible!==false && !status.version) throw Error();
       } catch {
         if (!valid()) return;
@@ -274,7 +289,10 @@
         const record=status?.itemId===item.id ? status : null;
         return {data:content(item),record,publication:record?.published ? record : null};
       });
-      if (typeof message==="string") notice.textContent=message;
+      if (typeof message==="string" && message) notice.textContent=message;
+      else if (status?.removal==="confirmed") notice.textContent="Facebook removal verified. The product can be published again.";
+      else if (status?.removal==="settling") notice.textContent="Facebook still shows the post. Verify status again after one minute.";
+      else if (status?.removal==="unconfirmed") notice.textContent="Could not confirm the Facebook post status. The last saved status is shown.";
       render();
     } catch {
       if (valid()) {
