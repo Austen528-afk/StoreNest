@@ -229,6 +229,7 @@ test("Facebook Page selections are authorized, validated against Meta and isolat
     if(u.startsWith("https://graph.facebook.com/")) {
       assert.match(opts.headers.Authorization,/^Bearer secret-[AB]$/);
       const isA=opts.headers.Authorization.endsWith("A");
+      if(u.endsWith("me?fields=id,name")) return {ok:true,json:async()=>({id:"123",name:isA?"Owner A":"Owner B",access_token:"must-not-return"})};
       return {ok:true,json:async()=>({data:[{id:isA?"111":"222",name:isA?"Page A":"Page B"}]})};
     }
     if(u.endsWith("/facebook_page_server_select")) {
@@ -244,6 +245,8 @@ test("Facebook Page selections are authorized, validated against Meta and isolat
     return res;
   };
   try {
+    assert.deepEqual((await invoke(businessA,"profile")).body,{name:"Owner A"});
+    assert.deepEqual((await invoke(businessB,"profile")).body,{name:"Owner B"});
     const a=await invoke(businessA,"list");
     const b=await invoke(businessB,"list");
     assert.deepEqual(a.body.pages,[{id:"111",name:"Page A"}]);
@@ -286,5 +289,41 @@ test("Facebook Page API rejects incomplete Meta pagination rather than losing Pa
     global.fetch=oldFetch;
     if(oldKey===undefined)delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
     else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=oldKey;
+  }
+});
+
+test("Callback requires confirmed Vault write before redirecting to dashboard", async t=>{
+  const original=process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY="test";
+  t.after(()=>{
+    if (original===undefined) delete process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=original;
+  });
+  const state="b".repeat(64);
+  let saved=false;
+  t.mock.method(global,"fetch",async(url,opts)=>{
+    let value;
+    if(url.endsWith("facebook_oauth_validate")) value=true;
+    else if(url.endsWith("facebook_oauth_credentials")) value=[{meta_app_id:"12345",meta_app_secret:"dummy",
+      oauth_redirect_url:"https://storenest-eight.vercel.app/api/facebook/oauth/callback"}];
+    else if(url.endsWith("oauth/access_token")) value={access_token:"private-test-token"};
+    else if(url.endsWith("me?fields=id")) value={id:"123"};
+    else {
+      assert.ok(url.endsWith("facebook_oauth_finish"));
+      const args=JSON.parse(opts.body);
+      assert.equal(args.p_access_token,"private-test-token");
+      assert.equal(args.p_fb_user_id,"123");
+      assert.equal(args.p_state_hash,require("node:crypto").createHash("sha256").update(state).digest("hex"));
+      value=saved;
+    }
+    return {ok:true,json:async()=>value};
+  });
+  for(saved of [false,true]){
+    const res=response();
+    await callback({method:"GET",query:{state,code:"dummy"},headers:{cookie:"storenest_fb_oauth="+state}},res);
+    assert.equal(res.statusCode,saved?303:400);
+    assert.equal(res.headers.Location,saved?"/business-owner.html#facebook":undefined);
+    if(!saved) assert.match(res.body,/saving the connection/);
+    assert.doesNotMatch(JSON.stringify(res),/private-test-token/);
   }
 });

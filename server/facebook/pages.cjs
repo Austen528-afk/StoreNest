@@ -67,7 +67,7 @@ module.exports = async function facebookPages(req, res) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -81,6 +81,18 @@ module.exports = async function facebookPages(req, res) {
     },key);
     const record = Array.isArray(rows) ? rows[0] : rows;
     if (!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
+    if (body.action === "profile") {
+      const profile = await fetch("https://graph.facebook.com/v23.0/me?fields=id,name", {
+        headers: {Authorization:"Bearer " + record.access_token},
+        redirect:"error", signal:AbortSignal.timeout(10000)
+      });
+      if (!profile.ok) return reply(res,502,{error:"profile_unavailable"});
+      const account = await profile.json();
+      if (!ID.test(account?.id || "") || typeof account.name !== "string" ||
+          !account.name.trim() || account.name.length > 200)
+        return reply(res,502,{error:"profile_unavailable"});
+      return reply(res,200,{name:account.name});
+    }
     const pages = await managedPages(record.access_token);
     if (body.action === "list") {
       return reply(res,200,{pages,selectedPageId:record.selected_page_id || null});
