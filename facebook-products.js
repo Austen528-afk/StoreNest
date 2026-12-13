@@ -20,7 +20,88 @@
     return node;
   }
 
+  const confirmBox=byId("fpConfirm"), notice=byId("fpNotice");
+  let busy=false, unavailable=false;
+  const errors={
+    access_required:"Check permissions and Page access before continuing.",
+    refresh_required:"This product changed in another session. Refresh products.",
+    product_changed:"Product details changed or the photo is unavailable. Refresh and preview again.",
+    meta_rejected:"Facebook rejected the request. Check permissions and review the product.",
+    post_unverified:"Could not verify the saved Facebook post. Nothing was removed.",
+    outside_pilot:"This business, Page or product is outside the owner test."
+  };
+  async function manual(action,extra={},valid) {
+    const businessId=picker.value;
+    const {data:{session}}=await client.auth.getSession();
+    if (!session?.access_token || !valid()) throw Error();
+    const response=await fetch("/api/facebook/pages",{
+      method:"POST",cache:"no-store",redirect:"error",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
+      body:JSON.stringify({action,businessId,...extra})
+    });
+    const result=await response.json();
+    if (!response.ok || result.error) throw Error(result.error);
+    return result;
+  }
+  function verifiedPage(row) {
+    const selected=byId("fbSelected");
+    return !selected.hidden && selected.textContent.endsWith("· "+row.pageId) &&
+      selected.querySelector("strong")?.textContent;
+  }
+  function prepare(row,action) {
+    const {data,record}=row;
+    const page=verifiedPage(record);
+    if (!page || busy) {
+      notice.textContent="Verify the saved Facebook Page above, then try again.";
+      return;
+    }
+    const version=revision, business=picker.value, owner=currentUser.id;
+    const valid=()=>revision===version && business===picker.value && !signedOut &&
+      currentUser?.id===owner && currentBusiness?.id===business;
+    const remove=action==="remove";
+    const confirm=byId("fpApprove");
+    const run=async()=>{
+      if (!valid() || busy || !verifiedPage(record)) return;
+      busy=true;
+      confirmBox.close();
+      notice.textContent=action==="verifyPost" ? "Checking Facebook…" :
+        remove ? "Removing and verifying the Facebook post…" : "Publishing and verifying the Facebook post…";
+      render();
+      let message;
+      try {
+        const extra={itemId:data.id,pageId:record.pageId,version:record.version};
+        if (action==="publish") {
+          const bytes=new TextEncoder().encode(JSON.stringify([data.caption,data.media.url]));
+          const hash=await crypto.subtle.digest("SHA-256",bytes);
+          extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+        }
+        const result=await manual(action,extra,valid);
+        message=result.phase==="published" ? data.name+" published and verified on "+page+"." :
+          result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
+          "Waiting for Facebook verification. Use Verify status to check again.";
+      } catch (error) {
+        message=errors[error.message] || "Outcome unconfirmed. Check Facebook and refresh products. Do not repeat the action.";
+      } finally {
+        if (valid()) {
+          await load(message);
+        }
+      }
+    };
+    if (action==="verifyPost") return run();
+    byId("fpQuestion").textContent=remove ? "Remove Facebook post?" : "Publish to Facebook?";
+    byId("fpDecision").textContent=remove ?
+      "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
+      "Share "+data.name+" · "+data.price+" publicly on "+page+" with its photo, description and purchase link?";
+    confirm.textContent=remove?"Remove post":"Publish now";
+    confirm.dataset.kind=action;
+    confirm.onclick=run;
+    confirmBox.showModal();
+  }
+
   function clear() {
+    busy=unavailable=false;
+    notice.textContent="";
+    if (confirmBox.open) confirmBox.close();
     revision++;
     if (dialog.open) dialog.close();
     post.replaceChildren();
@@ -42,7 +123,7 @@
     const link = store.is_published && store.slug && item.is_available ? url.href : null;
     const description = item.description?.trim() || "";
     const caption = [item.name+" · "+price, description, link].filter(Boolean).join("\n\n");
-    return {name:item.name, price, media, description, link, caption};
+    return {id:item.id,name:item.name, price, media, description, link, caption};
   }
 
   function photo(parent, data) {
@@ -100,7 +181,15 @@
     const visible = products.filter(row=>filter==="all" || Boolean(row.publication)===(filter==="published"));
     state.textContent = !products.length ? "This business has no products yet." :
       !visible.length ? "No "+filter+" products." : "";
-    for (const {data,publication} of visible) {
+    if (unavailable) {
+      byId("fpPublished").textContent=byId("fpUnpublished").textContent="—";
+      for (const button of filters) button.disabled=true;
+      state.textContent="Facebook status unavailable. Refresh products before posting.";
+    }
+    for (const row of visible) {
+      const {data,publication,record}=row;
+      const pending=record && !["unpublished","published"].includes(record.phase);
+      const verify=["checking","deleted"].includes(record?.phase);
       const card = make("article");
       const summary = make("div",null,"fp-summary");
       const details = make("div");
@@ -110,14 +199,21 @@
       photo(summary,data);
       summary.append(details);
       details.append(make("h5",data.name),make("strong",data.price),make("br"),
-        make("span",publication ? "Published" : "Not published","fp-label"),
+        make("span",unavailable ? "Unverified" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
+          publication ? "Published" : "Not published","fp-label"),
         make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
       const show = make("button","Preview");
       show.type = "button";
       show.onclick = ()=>preview(data);
       const action = make("button",publication ? "Remove from Facebook" : "Publish to Facebook");
       action.type = "button";
-      action.disabled = true;
+      const operation=verify ? "verifyPost" : publication ? "remove" : "publish";
+      action.dataset.kind=operation;
+      if (verify) action.textContent="Verify status";
+      else if (pending) action.textContent="Action locked";
+      action.disabled = busy || !record || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
+      action.onclick=()=>prepare(row,operation);
+      if (pending && !verify) details.append(make("small","Refresh products and check the Page. Do not repeat this action."));
       action.setAttribute("aria-describedby","fpNote");
       action.title = byId("fpNote").textContent;
       buttons.append(show,action);
@@ -126,7 +222,7 @@
     }
   }
 
-  async function load() {
+  async function load(message="") {
     clear();
     if (panel.hidden || signedOut) return;
     const id = picker.value;
@@ -161,9 +257,21 @@
         offset+=data.length;
       }
       store=result.data;
-      // Step 6.2 has no verified publication ledger. Never infer publication from
-      // catalogue availability, Page selection, UI events or local storage.
-      products=Array.from(rows.values(),item=>({data:content(item),publication:null}));
+      let status;
+      try {
+        status=await manual("publications",{},valid);
+        if (status.eligible!==false && !status.version) throw Error();
+      } catch {
+        if (!valid()) return;
+        unavailable=true;
+        filter="all";
+      }
+      if (!valid()) return;
+      products=Array.from(rows.values(),item=>{
+        const record=status?.itemId===item.id ? status : null;
+        return {data:content(item),record,publication:record?.published ? record : null};
+      });
+      if (typeof message==="string") notice.textContent=message;
       render();
     } catch {
       if (valid()) {
@@ -189,6 +297,7 @@
     load();
   }
   for (const button of filters) button.onclick=()=>{filter=button.dataset.filter;render();};
+  byId("fpCancel").onclick=()=>confirmBox.close();
   byId("fpClose").onclick=()=>dialog.close();
   byId("fpRefresh").onclick=load;
   picker.addEventListener("change",load);
@@ -196,6 +305,6 @@
   for (const event of ["storenest:business-selection-ready","storenest:catalogue-updated","storenest:facebook-refresh"])
     window.addEventListener(event,load);
   window.addEventListener("pageshow",e=>{if(e.persisted)load();});
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden && !dialog.open && !panel.hidden)load();});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden && !dialog.open && !confirmBox.open && !busy && !panel.hidden)load();});
   bind(window.StoreNestBusinessClient);
 })();

@@ -20,6 +20,7 @@ a.sort(key=lambda x:x['display_order'])
 url='https://storenest-eight.vercel.app/'
 errors=[];calls=[]
 check_state='unverified'
+pilot=dict(phase='unpublished',version='0',pageId='123456',itemId=a[0]['id'])
 def route(r):
  u=r.request.url; path=urlsplit(u).path.lstrip('/')
  if u in images:return r.fulfill(path=source.parent/images[u],content_type='image/jpeg')
@@ -29,6 +30,20 @@ def route(r):
   return r.fulfill(json={'available':True})
  if path=='api/facebook/pages':
   action=r.request.post_data_json['action'];calls.append(action)
+  if action in ('publications','publish','remove','verifyPost'):
+   body=r.request.post_data_json
+   if body['businessId']!=d['id']:
+    assert action=='publications'
+    return r.fulfill(json={'eligible':False})
+   if action!='publications':
+    assert body['version']==pilot['version'] and body['itemId']==a[0]['id'] and body['pageId']=='123456'
+    if action=='publish':
+     import hashlib
+     caption=a[0]['name']+' · R%.2f'%a[0]['price']+'\n\n'+a[0]['description'].strip()+'\n\n'+url+'storefront.html?slug='+d['slug']+'&item='+a[0]['id']
+     assert body['digest']==hashlib.sha256(json.dumps([caption,a[0]['image_url']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    pilot.update(phase='unpublished' if action=='remove' else 'published',version=str(int(pilot['version'])+1))
+   published=pilot['phase']=='published'
+   return r.fulfill(json=dict(**pilot,published=published,url='https://www.facebook.com/123456/posts/88' if published else None))
   if action=='permissions':
    assert r.request.post_data_json=={'businessId':d['id'],'action':'permissions'}
    if check_state=='unverified':return r.fulfill(status=502,json={'error':'unavailable'})
@@ -68,7 +83,7 @@ with sync_playwright() as w:
    window.dispatchEvent(new CustomEvent('storenest:business-client-ready',{detail:{client:testClient}}));setDashboardSection('social-media-platforms')
   }""")
   print(p.locator('#fpState').text_content(),p.locator('#fbStatus').text_content())
-  p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && fpPublished.textContent==='0' && fpUnpublished.textContent===fpTotal.textContent && fbSelected.textContent.includes('StoreNest')")
+  p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && Number(fpPublished.textContent)+Number(fpUnpublished.textContent)===fixture[1].length && fbSelected.textContent.includes('StoreNest')")
  load()
  # Exercise the real panel with isolated API fixtures, never live grants.
  def run_check(state,expected):
@@ -151,7 +166,7 @@ with sync_playwright() as w:
   assert c.locator('h5').inner_text()==item['name']
   assert c.locator('img').get_attribute('src')==item['image_url']
   assert c.locator('strong').inner_text()=='R%.2f'%item['price']
-  assert c.locator('button').last.is_disabled()
+  assert c.locator('button').last.is_disabled()==(i!=0)
   c.locator('button').first.click()
   p.wait_for_selector('#fpDialog[open]')
   assert item['name'] in p.inner_text('#fpPost') and 'StoreNest' in p.inner_text('#fpPost')
@@ -161,8 +176,8 @@ with sync_playwright() as w:
   if i==0:
    p.wait_for_timeout(200);p.screenshot(path=output/'Preview.png')
   p.click('#fpClose')
- p.click('[data-filter=published]');assert p.locator('#fpList article').count()==0
- p.click('[data-filter=unpublished]');assert p.locator('#fpList article').count()==len(a)
+ p.click('#fbProducts [data-filter=published]');assert p.locator('#fpList article').count()==0
+ p.click('#fbProducts [data-filter=unpublished]');assert p.locator('#fpList article').count()==len(a)
  p.set_viewport_size({'width':390,'height':844})
  snap('Mobile-light')
  p.evaluate("document.documentElement.dataset.theme='dark'")
@@ -181,10 +196,65 @@ with sync_playwright() as w:
  p.evaluate("mode='ok';window.fixtureCopy=rows.pop();rows[0].name='Edited'; dispatchEvent(new Event('storenest:catalogue-updated'))")
  p.wait_for_function("Number(fpTotal.textContent)===rows.length && fpList.textContent.includes('Edited')")
  p.evaluate("rows.push(fixtureCopy);dispatchEvent(new Event('storenest:catalogue-updated'))")
- p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && fpPublished.textContent==='0' && fpUnpublished.textContent===fpTotal.textContent")
+ p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && Number(fpPublished.textContent)+Number(fpUnpublished.textContent)===fixture[1].length")
  p.evaluate("handlers.forEach(f=>f('SIGNED_OUT'))")
  assert not p.locator('#fpList article').count()
  load()
+ # The route fixture owns the record across browser reloads. No Meta traffic.
+ p.set_viewport_size({'width':1440,'height':1080})
+ def card():
+  return p.locator('#fpList article').filter(has_text=a[0]['name']).first
+ def counts(n):
+  p.wait_for_function(f"fpPublished.textContent==='{n}' && Number(fpUnpublished.textContent)===fixture[1].length-{n}")
+ def capture(name,width=1440,theme='light'):
+  p.set_viewport_size({'width':width,'height':1150})
+  p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+  snap('Manual-'+name)
+ capture('before')
+ card().get_by_text("Publish to Facebook").click()
+ p.wait_for_selector('#fpConfirm[open]')
+ p.screenshot(path=output/'Manual-confirm.png')
+ p.click('#fpCancel')
+ assert 'publish' not in calls
+ card().get_by_text("Publish to Facebook").click()
+ p.click('#fpApprove')
+ counts(1)
+ assert 'verified' in p.inner_text('#fpNotice')
+ assert card().locator('a').last.get_attribute('href')=='https://www.facebook.com/123456/posts/88'
+ capture('after')
+ capture('mobile',390,'dark')
+ load()
+ counts(1)
+ p.click('#fbProducts [data-filter=unpublished]')
+ assert p.locator('#fpList article').count()==len(a)-1
+ p.click('#fbProducts [data-filter=published]')
+ assert p.locator('#fpList article').count()==1
+ card().get_by_text('Remove from Facebook').click()
+ p.wait_for_selector('#fpConfirm[open]')
+ p.screenshot(path=output/'Manual-remove.png')
+ p.click('#fpCancel')
+ assert 'remove' not in calls
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpApprove')
+ counts(0)
+ p.click('#fbProducts [data-filter=all]')
+ assert p.locator('#fpList article').count()==len(a)
+ assert card().get_by_text('Publish to Facebook').is_enabled()
+ capture('removed',1280)
+ pilot['phase']='checking'
+ p.click('#fpRefresh')
+ card().get_by_text('Verify status').click()
+ counts(1)
+ card().get_by_text('Remove from Facebook').click()
+ p.click('#fpApprove')
+ counts(0)
+ pilot['phase']='publishing'
+ p.click('#fpRefresh')
+ p.wait_for_selector('text=Outcome unconfirmed')
+ assert card().get_by_text('Action locked').is_disabled()
+ pilot['phase']='unpublished'
+ load()
+ print('PASS manual lifecycle, persistence, verification, cancellation and ambiguous lock')
  print('PASS owner',calls)
  p.add_init_script("""Object.defineProperty(window,'StoreNestCustomerAuth',{configurable:true,set(v){},get(){return {getClient:async()=>({from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:{...fixture[0],items:fixture[1],sections:[],storefront_config:{}}})}},channel(){return {on(){return this},subscribe(){}}}})}}})""")
  p.on('console',lambda m:print(m.text[:150]) if 'Storefront load error' in m.text else None)

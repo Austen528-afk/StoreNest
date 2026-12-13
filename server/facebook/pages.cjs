@@ -82,7 +82,7 @@ module.exports = async function facebookPages(req, res) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions","publications","publish","remove","verifyPost"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -91,6 +91,10 @@ module.exports = async function facebookPages(req, res) {
   try {
     const userId = await verifyUser(bearer[1], key);
     if (!userId) return reply(res,401,{error:"sign_in_required"});
+    if (["publications","publish","remove","verifyPost"].includes(body.action)) {
+      const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key));
+      return reply(res,result.error ? 409 : 200,result);
+    }
     if (body.action === "disconnect") {
       const cleared = await rpc("facebook_server_disconnect",{
         p_business_id:body.businessId,p_user_id:userId
