@@ -9,7 +9,6 @@
   const message = document.getElementById("facebookPageMessage");
   if (!business || !panel || !fieldset || !continueButton || !notice || !badge || !message) return;
 
-  const preview = Array.from(fieldset.childNodes, node => node.cloneNode(true));
   let client = window.StoreNestBusinessClient || null;
   let generation = 0;
   let pages = [];
@@ -17,13 +16,14 @@
   let loading = false;
   const say = text => { message.textContent = text; };
   function reset() {
+    fieldset.disabled = false;
     pages = [];
     selected = null;
     loading = false;
     continueButton.disabled = true;
-    badge.textContent = "DEMO DATA";
-    notice.textContent = "Example Pages only. Choose one to preview the selection; no Facebook Pages were loaded.";
-    fieldset.replaceChildren(...preview.map(node => node.cloneNode(true)));
+    badge.textContent = "NO PAGE";
+    notice.textContent = "No verified Page selection.";
+    fieldset.replaceChildren();
     say("Authorize Facebook to load your Pages.");
   }
   function renderLive() {
@@ -42,6 +42,7 @@
       input.checked = page.id === selected;
       input.addEventListener("change", () => {
         selected = page.id;
+        say("Unsaved choice. Click Save Page to confirm.");
         continueButton.disabled = loading;
       });
       const avatar = document.createElement("span");
@@ -63,7 +64,7 @@
       ? "These are the actual Pages available to your authorized Facebook account."
       : "No Facebook Pages are available to select. Check the permissions on Facebook.";
     say(selected ? "Selected Page: " + (pages.find(p=>p.id===selected)?.name || "") :
-      pages.length ? "Choose your business Page, then click Continue." :
+      pages.length ? "Choose your business Page, then click Save Page." :
       "No Pages returned. You may need to authorize Page access on Facebook.");
     continueButton.disabled = !selected || loading;
   }
@@ -79,6 +80,7 @@
     if (!response.ok) {
       if (result.error === "facebook_authorization_required")
         throw Error("Connect your Facebook account first.");
+      if (action === "select") throw Error("Page save could not be confirmed. Refresh status and check Page access.");
       if (result.error === "facebook_pages_unavailable")
         throw Error("Facebook Pages could not be loaded. Review your Page permissions.");
       throw Error("Facebook Page selection is unavailable.");
@@ -93,9 +95,13 @@
     try {
       const {data,error} = await client.rpc("facebook_page_selection_status", {p_business_id:businessId});
       if (epoch !== generation || businessId !== business.value) return;
-      if (error) {say("Page status could not be verified.");return;}
+      if (error || !data) {say("Page status could not be verified.");return;}
       const status = Array.isArray(data) ? data[0] : data;
       if (status?.is_authorized !== true) return;
+      if (status.selected_page_name) {
+        notice.textContent = "Saved Page: " + status.selected_page_name + " · Access unverified";
+        badge.textContent = "SAVED";
+      }
       loading = true;
       say("Loading your authorized Facebook Pages…");
       const result = await request("list",null,businessId);
@@ -105,10 +111,13 @@
       selected = pages.some(p=>p.id===result.selectedPageId) ? result.selectedPageId : null;
       loading = false;
       renderLive();
+      if (!selected && status.selected_page_id)
+        say("The saved Page is no longer available. Check Page permissions.");
     } catch (error) {
       if (epoch === generation) say(error?.message || "Facebook Pages could not be loaded.");
     } finally {
       if (epoch === generation) {
+        fieldset.disabled = false;
         loading = false;
         continueButton.disabled = !selected;
       }
@@ -121,17 +130,22 @@
     const pageId = selected;
     loading = true;
     continueButton.disabled = true;
+    fieldset.disabled = true;
     say("Saving your Facebook Page…");
     try {
       const result = await request("select",pageId,businessId);
       if (epoch !== generation || businessId !== business.value) return;
       selected = result.selectedPage?.id === pageId ? pageId : null;
       renderLive();
-      if (selected) say("Facebook Page saved for this business. Automatic posting is not enabled yet.");
+      if (selected) {
+        notice.textContent = "Saved Page: " + result.selectedPage.name;
+        say("Page saved for this business. Automatic posting is disabled.");
+      } else say("Page save could not be confirmed. Refresh status.");
     } catch (error) {
       if (epoch === generation) say(error?.message || "Unable to save Facebook Page.");
     } finally {
       if (epoch === generation) {
+        fieldset.disabled = false;
         loading = false;
         continueButton.disabled = !selected;
       }
@@ -141,6 +155,8 @@
     client = event.detail?.client || window.StoreNestBusinessClient || null;
     refresh();
   });
+  window.addEventListener("storenest:facebook-clear",()=>{ ++generation; reset(); });
+  window.addEventListener("storenest:facebook-refresh",refresh);
   business.addEventListener("change",refresh);
   window.addEventListener("storenest:business-selection-ready",refresh);
   refresh();

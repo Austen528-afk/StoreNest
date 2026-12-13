@@ -6,78 +6,102 @@
   const previewLabel = document.querySelector('[aria-labelledby="facebookAuthorizationHeading"] .social-preview-label');
   if (!button || !message || !businessSelector) return;
   let client = window.StoreNestBusinessClient || null;
-  let ready = false;
+  const identity = document.getElementById("facebookIdentity");
+  let epoch = 0;
   let pending = false;
-  let connected = false;
-  let statusVerified = false;
-  let statusEpoch = 0;
-  const say = (text) => { message.textContent = text; };
-  function updateButton() {
-    button.disabled = !ready || !statusVerified || pending || !client || !businessSelector.value || connected;
-    button.textContent = connected ? "Facebook Authorized" : "Connect Facebook";
+  const say = text => { message.textContent = text; };
+  function reset() {
+    ++epoch;
+    identity.hidden = true;
+    identity.textContent = "";
+    button.disabled = true;
+    button.textContent = "Connect Facebook";
+    previewLabel.textContent = "CHECKING";
+    say("Checking saved authorization…");
   }
-  async function checkAvailability() {
-    ready = false;
-    updateButton();
+  async function refresh() {
+    reset();
+    const current = epoch;
+    const businessId = businessSelector.value;
+    if (!client || !businessId) return say("Sign in and select your business.");
     try {
-      const result = await fetch("/api/facebook/oauth/start", {cache:"no-store"});
-      const status = await result.json();
-      ready = result.ok && status.available === true;
-      if (previewLabel) previewLabel.textContent = ready ? "READY" : "PREVIEW ONLY";
-      say(ready ? "Ready to authorize Facebook. Page selection will follow." :
-        "Facebook authorization is not enabled yet. Meta Login configuration and secure server access are required.");
-    } catch {
-      say("Facebook authorization is temporarily unavailable.");
-    }
-    updateButton();
-  }
-  async function loadBusinessStatus() {
-    const epoch = ++statusEpoch;
-    connected = false;
-    statusVerified = false;
-    updateButton();
-    if (!client || !businessSelector.value) return;
-    try {
-      const {data,error} = await client.rpc("facebook_oauth_connection_status", {
-        p_business_id:businessSelector.value
-      });
-      if (epoch !== statusEpoch) return;
-      if (error) {
-        say(ready ? "Facebook connection status is unavailable. Please refresh before connecting." :
-          "Facebook authorization is not enabled yet.");
-        return;
-      }
+      const {data,error} = await client.rpc("facebook_oauth_connection_status",{p_business_id:businessId});
+      if (current !== epoch) return;
       const row = Array.isArray(data) ? data[0] : data;
-      if (typeof row?.is_authorized !== "boolean") {
-        say("Facebook connection status is unavailable. Please refresh before connecting.");
+      if (error || typeof row?.is_authorized !== "boolean") throw Error();
+      if (!row.is_authorized) {
+        previewLabel.textContent = "NOT CONNECTED";
+        say("No Facebook authorization saved for this business.");
+      } else {
+        previewLabel.textContent = "SAVED";
+        say("Authorization saved. Checking Facebook access…");
+        try {
+          const {data:{session}} = await client.auth.getSession();
+          if (!session?.access_token || current !== epoch) throw Error();
+          const response = await fetch("/api/facebook/pages",{
+            method:"POST", cache:"no-store",
+            headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
+            body:JSON.stringify({businessId,action:"profile"})
+          });
+          const account = await response.json();
+          if (current !== epoch) return;
+          if (!response.ok || typeof account.name !== "string" || !account.name.trim()) throw Error();
+          identity.textContent = account.name;
+          identity.hidden = false;
+          previewLabel.textContent = "CONNECTED";
+          button.textContent = "Facebook connected";
+          say("Account verified for " + businessSelector.selectedOptions[0].textContent +
+            (row.authorized_at ? " · Authorized " + new Date(row.authorized_at).toLocaleString() : ""));
+          return;
+        } catch {
+          if (current !== epoch) return;
+          previewLabel.textContent = "CHECK ACCESS";
+          say("Authorization saved, but Facebook access could not be verified. Refresh or reconnect. Reconnecting clears the saved Page.");
+          button.textContent = "Reconnect Facebook";
+        }
+      }
+      if (location.origin !== "https://storenest-eight.vercel.app") {
+        say(message.textContent + " Start login on storenest-eight.vercel.app so the callback can verify this browser.");
         return;
       }
-      statusVerified = true;
-      connected = row.is_authorized;
-      if (connected) {
-        say("Facebook account authorized. Page selection and posting are not active yet.");
-        if (previewLabel) previewLabel.textContent = "AUTHORIZED";
-      } else if (ready) {
-        say("Ready to authorize Facebook. Page selection will follow.");
-        if (previewLabel) previewLabel.textContent = "READY";
-      }
+      const result = await fetch("/api/facebook/oauth/start",{cache:"no-store"}).catch(()=>null);
+      const status = await result?.json().catch(()=>null);
+      if (current !== epoch) return;
+      button.disabled = pending || !result?.ok || status?.available !== true;
+      if (button.disabled && !pending) say(message.textContent + " Facebook login is unavailable.");
     } catch {
-      if (epoch === statusEpoch) say("Facebook connection status could not be checked.");
-    } finally {
-      if (epoch === statusEpoch) updateButton();
+      if (current !== epoch) return;
+      previewLabel.textContent = "UNVERIFIED";
+      say("Could not read the saved connection. Refresh status or sign in again.");
     }
   }
-  window.addEventListener("storenest:business-client-ready", (event) => {
-    client = event.detail?.client || window.StoreNestBusinessClient || null;
-    updateButton();
-    loadBusinessStatus();
+  function bind(instance) {
+    client = instance;
+    client?.auth.onAuthStateChange(event=>{
+      if (event==="SIGNED_OUT") {
+        reset();
+        say("Sign in to check Facebook access.");
+        window.dispatchEvent(new Event("storenest:facebook-clear"));
+      } else if (event==="SIGNED_IN") {
+        setTimeout(()=>window.dispatchEvent(new Event("storenest:facebook-refresh")),0);
+      }
+    });
+    refresh();
+  }
+  window.addEventListener("storenest:business-client-ready",event=>bind(event.detail.client));
+  businessSelector.addEventListener("change",refresh);
+  window.addEventListener("storenest:business-selection-ready",refresh);
+  window.addEventListener("storenest:facebook-refresh",refresh);
+  document.getElementById("facebookRefresh").onclick = ()=>window.dispatchEvent(new Event("storenest:facebook-refresh"));
+  window.addEventListener("pageshow",event=>{
+    if (event.persisted) window.dispatchEvent(new Event("storenest:facebook-refresh"));
   });
-  businessSelector.addEventListener("change", loadBusinessStatus);
-  window.addEventListener("storenest:business-selection-ready", loadBusinessStatus);
   button.addEventListener("click", async () => {
-    if (!ready || !statusVerified || connected || pending || !client || !businessSelector.value) return;
+    if (button.disabled || pending || !client || !businessSelector.value) return;
+    const current = epoch;
+    const businessId = businessSelector.value;
     pending = true;
-    updateButton();
+    button.disabled = true;
     say("Opening Facebook authorization…");
     try {
       const {data:{session},error} = await client.auth.getSession();
@@ -85,20 +109,21 @@
       const response = await fetch("/api/facebook/oauth/start", {
         method:"POST",
         headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},
-        body:JSON.stringify({businessId:businessSelector.value}),
+        body:JSON.stringify({businessId}),
         cache:"no-store"
       });
       const result = await response.json();
       if (!response.ok || typeof result.authorization_url !== "string" ||
           !result.authorization_url.startsWith("https://www.facebook.com/"))
         throw new Error("Facebook authorization is unavailable. Please check your Meta setup.");
+      if (current !== epoch) { pending=false; refresh(); return; }
       window.location.assign(result.authorization_url);
     } catch (error) {
+      if (current !== epoch) { pending=false; refresh(); return; }
       say(error?.message || "Unable to open Facebook authorization.");
       pending = false;
-      updateButton();
+      button.disabled = false;
     }
   });
-  updateButton();
-  checkAvailability().then(loadBusinessStatus);
+  bind(client);
 })();

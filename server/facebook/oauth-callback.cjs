@@ -6,10 +6,11 @@ const PUBLISHABLE_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_pu
 const REDIRECT = "https://storenest-eight.vercel.app/api/facebook/oauth/callback";
 
 function respond(res, code, message) {
+  res.setHeader("Referrer-Policy","no-referrer");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
-  return res.status(code).send('<!doctype html><title>StoreNest Facebook</title><p>' + message + '</p><p><a href="/business-owner.html">Return to StoreNest</a></p>');
+  return res.status(code).send('<!doctype html><title>StoreNest Facebook</title><p>' + message + '</p><p><a href="/business-owner.html#facebook">Return to StoreNest</a></p>');
 }
 function digest(state) { return crypto.createHash("sha256").update(state).digest("hex"); }
 async function rpc(name, values, key) {
@@ -35,15 +36,18 @@ module.exports = async function facebookCallback(req,res) {
     return respond(res,400,"Facebook authorization was cancelled or invalid.");
   }
   const key = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
+  let stage = "authorization check";
   try {
     const valid = await rpc("facebook_oauth_validate", {p_state_hash:digest(state)},key);
     if (valid !== true) return respond(res,400,"Facebook authorization expired or was already used.");
     // Credential retrieval is restricted to server-side service-role callers.
+    stage = "configuration lookup";
     const credentialRows = await rpc("facebook_oauth_credentials",{},key);
     const config = Array.isArray(credentialRows) ? credentialRows[0] : credentialRows;
     if (!config?.meta_app_id || !config?.meta_app_secret || config.oauth_redirect_url !== REDIRECT) {
       throw new Error("Meta configuration unavailable");
     }
+    stage = "Facebook token exchange";
     const tokenResponse = await fetch("https://graph.facebook.com/v23.0/oauth/access_token",{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -57,17 +61,24 @@ module.exports = async function facebookCallback(req,res) {
     if(!tokenResponse.ok) return respond(res,400,"Facebook could not authorize this request.");
     const token = await tokenResponse.json();
     if(typeof token.access_token!=="string") return respond(res,400,"Facebook returned no authorization.");
+    stage = "account verification";
     const me = await fetch("https://graph.facebook.com/v23.0/me?fields=id",{
       headers:{Authorization:"Bearer "+token.access_token},redirect:"error",signal:AbortSignal.timeout(10000)
     });
     if(!me.ok) return respond(res,400,"Facebook could not verify the account.");
     const account = await me.json();
-    await rpc("facebook_oauth_finish",{
+    if (!/^[0-9]{1,40}$/.test(account?.id || "")) return respond(res,400,"Facebook returned an invalid account.");
+    stage = "saving the connection";
+    const saved = await rpc("facebook_oauth_finish",{
       p_state_hash:digest(state),p_fb_user_id:String(account.id),p_access_token:token.access_token
     },key);
-    return respond(res,200,"Facebook account authorized for StoreNest. Page selection will be activated separately.");
+    if (saved !== true) throw Error("Save not confirmed");
+    res.setHeader("Referrer-Policy","no-referrer");
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Location","/business-owner.html#facebook");
+    return res.status(303).send("");
   } catch(error) {
-    console.warn("Facebook OAuth callback rejected", {stage:"callback",reason:error.message?.startsWith("Database request failed")?"database":"provider"});
-    return respond(res,400,"Facebook authorization could not be completed. Please retry from StoreNest.");
+    console.warn("Facebook OAuth callback rejected", {stage,reason:error.message?.startsWith("Database request failed")?"database":"provider"});
+    return respond(res,400,"Facebook connection could not be confirmed during " + stage + ". Return to StoreNest and refresh the status.");
   }
 };
