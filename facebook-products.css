@@ -1,0 +1,42 @@
+#fbProducts {
+  --fp-bg:#fff; --fp-ink:#172c24; --fp-muted:#53675e; --fp-line:#dce7e0;
+  --fp-tint:#eff6f2; --fp-green:#09634d;
+  background:var(--fp-bg); color:var(--fp-ink); padding:clamp(14px,3vw,24px);
+  border:1px solid var(--fp-line); margin-bottom:12px; font-size:14px; min-width:0;
+}
+html[data-theme="dark"] #fbProducts {
+  --fp-bg:#17231f; --fp-ink:#f2faf6; --fp-muted:#bed0c7; --fp-line:#40554b;
+  --fp-tint:#273e34; --fp-green:#86e5c5;
+}
+#fbProducts :is(.fp-heading,.fp-buttons,.fp-controls,.fp-account){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#fbProducts .fp-heading{justify-content:space-between}
+#fbProducts h4{font-size:17px;margin:0;color:inherit}
+#fbProducts button{background:var(--fp-bg);color:inherit;border:1px solid var(--fp-line);border-radius:24px;padding:9px 14px;line-height:1.35;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#fbProducts button:hover:enabled,#fbProducts button[aria-pressed=true]{background:var(--fp-tint);color:var(--fp-green);border-color:var(--fp-green)}
+#fbProducts button:disabled{background:var(--fp-tint);color:var(--fp-muted);cursor:not-allowed;border-color:transparent}
+#fbProducts .fp-counts{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0;gap:6px;color:var(--fp-muted);font-size:13px}
+#fbProducts .fp-counts strong{display:block;color:var(--fp-ink);font-size:23px;margin-top:5px}
+#fbProducts #fpPublished{color:var(--fp-green)}
+#fbProducts p{margin:10px 0;font-size:13px;line-height:1.5;color:var(--fp-muted);overflow-wrap:anywhere}
+#fpList{display:grid;gap:12px}
+#fpList article,#fpPost{border:1px solid var(--fp-line);padding:15px;border-radius:14px;min-width:0}
+#fbProducts .fp-summary{display:grid;grid-template-columns:98px minmax(0,1fr);gap:15px;align-items:start}
+#fbProducts .fp-image{width:100%;aspect-ratio:1;border-radius:11px;object-fit:contain;background:var(--fp-tint);display:grid;place-items:center;font-size:12px;text-align:center}
+#fbProducts h5{font-size:16px;margin:0 0 5px;color:inherit;overflow-wrap:anywhere}
+#fbProducts .fp-label{display:inline-block;border-radius:16px;background:var(--fp-tint);padding:4px 9px;font-size:12px;color:var(--fp-muted)}
+#fpList p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:5px 0}
+#fbProducts a{color:var(--fp-green);font-size:13px;text-decoration:underline;overflow-wrap:anywhere}
+#fbProducts .fp-buttons{margin-top:12px}
+#fbProducts .fp-buttons button:first-child{background:var(--fp-ink);color:var(--fp-bg)}
+#fbProducts #fpDialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;max-height:90dvh;overflow:auto;width:min(512px,95vw);background:var(--fp-bg);color:var(--fp-ink);padding:18px;border:1px solid var(--fp-line);border-radius:18px}
+#fpDialog::backdrop{background:#051f1aa6}
+#fbProducts #fpPost p{white-space:pre-wrap;color:inherit;font-size:15px}
+#fbProducts #fpPost .fp-image{margin-top:14px;max-height:38vh}
+#fpPost .fp-avatar{border-radius:50%;width:40px;height:40px;object-fit:cover;display:grid;place-items:center;background:var(--fp-tint);color:var(--fp-green)}
+#fbProducts .fp-account{overflow-wrap:anywhere}
+@media(max-width:550px){
+ #fbProducts .fp-summary{grid-template-columns:74px minmax(0,1fr);gap:10px}
+ #fbProducts button{padding:9px 10px;font-size:12px}
+ #fbProducts .fp-controls{gap:4px}
+ #fpList article{padding:12px}
+}

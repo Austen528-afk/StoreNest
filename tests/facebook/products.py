@@ -1,0 +1,115 @@
+"""Run from repo root: python tests/facebook/products.py /path/to/items.json
+Use a trusted snapshot [business, products] of at least two public fixed-price
+products, with primary images saved next to the JSON under their item UUIDs.
+Every request is intercepted. No auth, publication, mutation or external traffic.
+"""
+import json,os
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+import sys
+from tempfile import mkdtemp
+source=Path(sys.argv[1])
+output=Path(os.environ.get('FB_SCREENSHOTS') or mkdtemp(prefix="fb-catalogue-"))
+output.mkdir(parents=True,exist_ok=True)
+print(output)
+d,a=json.loads(source.read_text())
+assert len(a)>=2 and all(x['business_id']==d['id'] and x['item_type']=='product' for x in a)
+images={x['image_url']:x['id'] for x in a}
+a.sort(key=lambda x:x['display_order'])
+url='https://storenest-eight.vercel.app/'
+errors=[];calls=[]
+def route(r):
+ u=r.request.url; path=urlsplit(u).path.lstrip('/')
+ if u in images:return r.fulfill(path=source.parent/images[u],content_type='image/jpeg')
+ if u.startswith(url) and '..' not in path and Path(path).is_file():return r.fulfill(path=path)
+ if path=='api/facebook/pages':
+  action=r.request.post_data_json['action'];calls.append(action)
+  assert action in ['profile','list']
+  return r.fulfill(json=({'name':'Test owner'} if action=='profile' else {'pages':[{'id':'123456','name':'StoreNest'}],'selectedPageId':'123456'}))
+ return r.abort()
+with sync_playwright() as w:
+ b=w.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
+ p=b.new_page(viewport={'width':1420,'height':1050},service_workers='block')
+ p.set_default_timeout(3000)
+ p.on("pageerror",lambda e:errors.append(str(e)))
+ p.route('**/*',route)
+ p.add_init_script('window.supabase={}; window.fixture='+json.dumps([d,a])+';')
+ def load():
+  p.goto('about:blank');p.goto(url+'business-owner.html#facebook')
+  p.evaluate("""()=>{
+   window.rows=fixture[1];window.biz=fixture[0];window.mode="ok";window.handlers=[];
+   window.testClient={
+    auth:{onAuthStateChange(fn){handlers.push(fn);return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:{user:{id:'owner'},access_token:'test'}}})},
+    rpc:async()=>({data:[{is_authorized:true,selected_page_name:'StoreNest',selected_page_id:'123456'}]}),
+    from(t){const f={};return {select(){return this},eq(k,v){f[k]=v;return this},order(){return this},
+      async single(){return {data:f.owner_id==='owner'?{...biz,id:f.id}:null}},
+      async range(x,y){if(mode==='err')throw Error();if(mode==='slow')await new Promise(r=>setTimeout(r,800));return {data:rows.filter(v=>v.business_id===f.business_id&&v.item_type===f.item_type).slice(x,y+1)}}}}
+   };
+   currentUser={id:'owner'};currentBusiness=biz;ownerBusinesses=[biz,{name:'Other',id:'B'}];
+   showView('account');renderBusinessSelector();document.getElementById('businessTitle').textContent=biz.name;
+   window.dispatchEvent(new CustomEvent('storenest:business-client-ready',{detail:{client:testClient}}));setDashboardSection('social-media-platforms')
+  }""")
+  print(p.locator('#fpState').text_content(),p.locator('#fbStatus').text_content())
+  p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && fpPublished.textContent==='0' && fpUnpublished.textContent===fpTotal.textContent && fbSelected.textContent.includes('StoreNest')")
+ load()
+ def snap(name):
+  p.evaluate('window.scrollTo(0,0);document.getElementById("fbProducts").scrollIntoView({block:"start"})')
+  p.wait_for_timeout(360)
+  p.screenshot(path=output/(name+'.png'))
+ p.evaluate("document.documentElement.dataset.theme='light'")
+ p.evaluate("document.querySelectorAll('#fpList img').forEach(img=>img.loading='eager')")
+ p.wait_for_function("Array.from(fpList.querySelectorAll('img')).every(i=>i.naturalWidth>0)")
+ snap('Desktop')
+ p.evaluate("document.documentElement.dataset.theme='dark'")
+ snap('Desktop-dark')
+ p.evaluate("document.documentElement.dataset.theme='light'")
+ print('cards',p.locator('#fpList article').count(),p.locator('#fpList img').count())
+ for i,item in enumerate(a):
+  c=p.locator('#fpList article').nth(i)
+  assert c.locator('h5').inner_text()==item['name']
+  assert c.locator('img').get_attribute('src')==item['image_url']
+  assert c.locator('strong').inner_text()=='R%.2f'%item['price']
+  assert c.locator('button').last.is_disabled()
+  c.locator('button').first.click()
+  p.wait_for_selector('#fpDialog[open]')
+  assert item['name'] in p.inner_text('#fpPost') and 'StoreNest' in p.inner_text('#fpPost')
+  assert (item.get('description') or '').strip() in p.text_content('#fpPost')
+  link=p.get_attribute('#fpPost a','href')
+  assert 'slug='+d['slug']+'&item='+item['id'] in link
+  if i==0:
+   p.wait_for_timeout(200);p.screenshot(path=output/'Preview.png')
+  p.click('#fpClose')
+ p.click('[data-filter=published]');assert p.locator('#fpList article').count()==0
+ p.click('[data-filter=unpublished]');assert p.locator('#fpList article').count()==len(a)
+ p.set_viewport_size({'width':390,'height':844})
+ snap('Mobile-light')
+ p.evaluate("document.documentElement.dataset.theme='dark'")
+ snap('Mobile-dark')
+ p.locator('#fpList button').first.click()
+ p.wait_for_timeout(300);p.screenshot(path=output/'Mobile-preview.png')
+ p.click('#fpClose')
+ assert p.evaluate('fbProducts.scrollWidth<=fbProducts.clientWidth')
+ p.evaluate("""()=>{mode='slow';fpRefresh.click();currentBusiness={id:'B'};businessSelect.value='B';dispatchEvent(new Event('storenest:business-selection-ready'))}""")
+ p.wait_for_function("fpTotal.textContent==='0'")
+ p.wait_for_timeout(900)
+ assert p.inner_text('#fpTotal')=='0'
+ assert not p.locator('#fpList article').count()
+ p.evaluate("currentBusiness=biz;businessSelect.value=biz.id; mode='err';fpRefresh.click()")
+ p.wait_for_function("fpState.textContent.includes('Could not')")
+ p.evaluate("mode='ok';window.fixtureCopy=rows.pop();rows[0].name='Edited'; dispatchEvent(new Event('storenest:catalogue-updated'))")
+ p.wait_for_function("Number(fpTotal.textContent)===rows.length && fpList.textContent.includes('Edited')")
+ p.evaluate("rows.push(fixtureCopy);dispatchEvent(new Event('storenest:catalogue-updated'))")
+ p.wait_for_function("Number(fpTotal.textContent)===fixture[1].length && fpPublished.textContent==='0' && fpUnpublished.textContent===fpTotal.textContent")
+ p.evaluate("handlers.forEach(f=>f('SIGNED_OUT'))")
+ assert not p.locator('#fpList article').count()
+ load()
+ print('PASS owner',calls)
+ p.add_init_script("""Object.defineProperty(window,'StoreNestCustomerAuth',{configurable:true,set(v){},get(){return {getClient:async()=>({from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:{...fixture[0],items:fixture[1],sections:[],storefront_config:{}}})}},channel(){return {on(){return this},subscribe(){}}}})}}})""")
+ p.on('console',lambda m:print(m.text[:150]) if 'Storefront load error' in m.text else None)
+ p.goto(link)
+ p.wait_for_selector('#galleryDialog')
+ print('gallery',p.inner_text('#galleryTitle'),p.locator('#galleryDialog').is_visible())
+ assert p.inner_text('#galleryTitle')==a[-1]['name'] and p.locator('#galleryDialog').is_visible()
+ assert not errors,errors
+ print('PASS direct product link')
