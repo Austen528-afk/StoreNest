@@ -21,7 +21,7 @@ insert into vault.secrets select token_secret_id,now(),'fixture' from private.fa
 \ir ../../server/facebook/manual.sql
 \ir ../../server/facebook/publication-history.sql
 -- Model an existing active photo. No real Facebook requests.
-update private.facebook_manual set phase='published',post_id='1420850784453881_100',changed_at=greatest(now(),timestamptz '2026-12-14');
+update private.facebook_manual set phase='published',post_id='1420850784453881_122098678317584527',changed_at=greatest(now(),timestamptz '2026-12-14');
 \ir ../../server/facebook/feed-reservation.sql
 do $$
 declare
@@ -32,15 +32,35 @@ declare
 begin
   select * into strict r from private.facebook_manual;
   select authorized_at into strict stamp from private.facebook_user_authorizations;
-  assert r.phase='published' and r.post_id='1420850784453881_100';
+  assert r.phase='published' and r.ad_format='standard';
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove',r.version,null,stamp) is null;
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'select_premium_v2',r.version,null,stamp) is null;
   result:=public.facebook_manual_confirm_absent(r.business_id,r.owner_id,r.page_id,r.item_id,r.version,r.post_id,stamp);
   assert result->>'phase'='unpublished';
-  assert (select count(*) from private.facebook_publication_history)=1;
+  assert (select ad_format='standard' from private.facebook_publication_history);
   first_version:=(result->>'version')::uuid;
   assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish',first_version,null,stamp) is null;
-  assert (select version=first_version and phase='unpublished' from private.facebook_manual);
-  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_feed_v1',first_version,null,stamp);
-  assert result->>'phase'='publishing' and result->'product'->>'name'='King Kota';
   assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_feed_v1',first_version,null,stamp) is null;
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_premium_v2',first_version,null,stamp) is null;
+  assert public.facebook_manual_step(r.business_id,gen_random_uuid(),r.page_id,r.item_id,'select_premium_v2',first_version,null,stamp) is null;
+  assert (select version=first_version and phase='unpublished' and ad_format='standard' from private.facebook_manual);
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_standard_v2',first_version,null,stamp);
+  assert result->>'phase'='publishing' and result->'product'->>'name'='King Kota';
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_standard_v2',first_version,null,stamp) is null;
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'cancel',(result->>'version')::uuid,null,stamp);
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'select_premium_v2',(result->>'version')::uuid,null,stamp);
+  assert result->>'format'='premium';
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'publish_premium_v2',(result->>'version')::uuid,null,stamp);
+  assert result->>'phase'='publishing';
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'record',(result->>'version')::uuid,'1420850784453881_200',stamp);
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'verified',(result->>'version')::uuid,null,stamp);
+  assert result->>'phase'='published' and result->>'format'='premium';
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove_v2',(result->>'version')::uuid,null,stamp);
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'ack',(result->>'version')::uuid,null,stamp);
+  assert result->>'phase'='deleted';
+  result:=public.facebook_manual_confirm_absent(r.business_id,r.owner_id,r.page_id,r.item_id,(result->>'version')::uuid,result->>'post',stamp);
+  assert result->>'phase'='unpublished';
+  assert (select count(distinct ad_format)=2 from private.facebook_publication_history);
+  assert (select ad_format='premium' and post_id is null from private.facebook_manual);
   assert not has_function_privilege('authenticated','public.facebook_manual_step(uuid,uuid,text,uuid,text,uuid,text,timestamptz)','execute');
 end $$;

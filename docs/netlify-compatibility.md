@@ -101,28 +101,29 @@ STORENEST_PUBLIC_ORIGIN for that function as in the original public pilot.
 No login callback, database change, Facebook API route or payment route is
 needed. To roll back, restore the previous public deployment.
 
-## Facebook republication acceptance (DINOS)
+## Facebook format acceptance (DINOS, PR #242)
 
-- [x] Verify removal of the first shopping link in publication history.
-- [x] Identify the replacement photo from the legacy Vercel dashboard.
-- [ ] Approve and release the feed reservation and the matching handler.
-- [ ] Verify the generated card on Facebook and follow the King Kota link.
-- [ ] Verify one active post, archived removal and refreshed counters after republication.
+- [x] Confirm the original link removal and identify the older photo publisher.
+- [ ] Verify a recoverable production backup before the revised coordinated release.
+- [ ] Verify Standard on Facebook with the original photo, caption and product link.
+- [ ] Verify Premium on Facebook with the branded image and green Shop on StoreNest design.
+- [ ] Verify selection after removal, refresh and republication, history and a single active post.
 - [ ] Confirm final owner acceptance.
 
-Use the existing Netlify business dashboard for publication. The older
-Vercel deployment sends a captioned photo. Deploying the Netlify handler
-alone cannot retire that writer because both deployments share the ledger.
+The original Netlify owner dashboard saves the choice per product and Page.
+The current verified King Kota photo is Standard. Unpublished items without
+a prior selection default to Premium. Earlier archived posts remain unclassified.
+Neither option requires billing. The King Kota owner pilot remains manual.
 
-After explicit release approval, pause manual publishing and verify no requests
-are in flight. Apply only server/facebook/feed-reservation.sql to the existing
-production database, then release the matching Netlify handler. During the
-transition, older publishers receive a conflict. Reads and removals still work.
-No credentials, OAuth redirects or existing rows change. Do not re-run manual.sql.
-If release fails, keep publishing paused and the guard in place until the
-matching handler is restored. Never retry an uncertain Facebook write.
+Do not apply the superseded feed-only script. After new release approval,
+pause manual operations, confirm the approved head, migration checksums,
+active post, backup and idle ledger. Apply the revised feed-reservation.sql
+once, then release the matching Netlify handler. Do not rerun manual.sql.
+The old dashboards will see conflicts when attempting to publish or remove.
+If a step fails, keep writes paused and investigate without retrying uncertain
+Graph writes. The migration does not publish or remove a Facebook post.
 
-For physical acceptance, inspect the current Page post before removal. Confirm
-absence and the archived post ID before publishing once from the Netlify
-dashboard. Check the generated image, green shopping label, product destination,
-and count after refresh. A successful Graph write alone does not verify the card.
+After release verify the existing live post before any separately approved
+physical test. For each style confirm the destination, refresh counts, verify
+removal and Page absence, then republish once. Check that switching styles
+requires an explicit selection with no post active.

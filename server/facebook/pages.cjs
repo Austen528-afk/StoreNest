@@ -82,7 +82,7 @@ module.exports = async function facebookPages(req, res, readOnlyPage = null) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions","publications","publish","remove","verifyPost"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions","publications","setFormat","publish","remove","verifyPost"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -93,7 +93,7 @@ module.exports = async function facebookPages(req, res, readOnlyPage = null) {
     if (!userId) return reply(res,401,{error:"sign_in_required"});
     if (readOnlyPage && !["profile","list","permissions","publications"].includes(body.action))
       return reply(res,403,{error:"read_only"});
-    if (["publications","publish","remove","verifyPost"].includes(body.action)) {
+    if (["publications","setFormat","publish","remove","verifyPost"].includes(body.action)) {
       const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key),Boolean(readOnlyPage));
       return reply(res,result.error ? 409 : 200,result);
     }

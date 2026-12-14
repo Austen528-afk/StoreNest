@@ -16,28 +16,57 @@ with sync_playwright() as pw:
   p=b.new_page(viewport={'width':width,'height':800})
   p.set_default_timeout(3500)
   p.on('pageerror',lambda e:print('error',e))
-  hist=[]
+  history=[]
+  state=dict(format='standard',published=False)
   def route(r):
    if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
    if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
    x=r.request.post_data_json
-   if x['action']!='publications':
-    assert x['action']==('remove' if len(hist)%2 else 'publish') and x['version']==str(len(hist))
-    hist.append(x)
-   active=len(hist)%2==1
-   r.fulfill(json=dict(itemId='8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',pageId='1420850784453881',version=str(len(hist)),published=active,phase='published' if active else 'unpublished'))
+   action=x['action']
+   if action!='publications':
+    assert x['version']==str(len(history))
+    if action=='setFormat':
+     assert not state['published']
+     state['format']=x['format']
+    else:
+     assert action==('remove' if state['published'] else 'publish')
+     assert x['format']==state['format']
+     state['published']=action=='publish'
+    history.append(x)
+   r.fulfill(json=dict(itemId='8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',pageId='1420850784453881',
+      version=str(len(history)),phase='published' if state['published'] else 'unpublished',**state))
   p.route('**/*',route)
   p.goto('https://fixture.invalid/')
+  card=p.locator('#fpList article').filter(has_text='King Kota')
+  selector=card.locator('select')
   def check(k):
-   for id,value in [('Total',7),('Published',k),('Unpublished',7-k)]:expect(p.locator('#fp'+id)).to_have_text(str(value))
+   for id,value in [('Total',7),('Published',k),('Unpublished',7-k)]:
+    expect(p.locator('#fp'+id)).to_have_text(str(value))
   check(0)
-  for action,k in [('publish',1),('remove',0),('publish',1)]:
-   p.locator('#fpList article').filter(has_text='King Kota').locator('[data-kind="'+action+'"]').click()
-   p.locator('#fpApprove').click()
-   check(k)
-   p.reload()
-   check(k)
-  assert len(hist)==3 and hist[0]['digest']==hist[2]['digest']
-  assert p.locator('#fpList article').first.locator('a').first.get_attribute('href').endswith('/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9')
-  print(width,'PASS identical approval digest, one publish/remove/republish sequence, destination and refreshed counters')
+  destination='https://fixture.invalid/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
+  expect(selector).to_have_value('standard')
+  card.get_by_text('Preview',exact=True).click()
+  expect(p.locator('#fpPost p')).to_contain_text('King Kota · R25.00')
+  expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
+  p.locator('#fpClose').click()
+  for style in ['standard','premium']:
+   if style=='premium':
+    selector.select_option(style)
+    expect(p.locator('#fpNotice')).to_contain_text('Premium selected')
+    p.reload()
+   expect(selector).to_have_value(style)
+   for action,k in [('publish',1),('remove',0),('publish',1),('remove',0)]:
+    card.locator('[data-kind="'+action+'"]').click()
+    if k: expect(p.locator('#fpDecision')).to_contain_text(style.title())
+    p.locator('#fpApprove').click()
+    check(k)
+    p.reload()
+    check(k)
+    expect(selector).to_have_value(style)
+    if k: expect(selector).to_be_disabled()
+    else: expect(selector).to_be_enabled()
+   assert history[-4]['digest']==history[-2]['digest']
+  assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
+  expect(card.locator('a').first).to_have_attribute('href',destination)
+  print(width,'PASS both formats, confirmation, selection persistence, shopping link and refreshed counters')
   p.close()
