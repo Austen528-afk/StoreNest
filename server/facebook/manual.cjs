@@ -92,14 +92,27 @@ module.exports = async function manual(body,owner,rpc) {
     return true;
   }
   if (!await step("status")) return listing ? {eligible:false} : {error:"outside_pilot"};
-  const reconciling=listing && body.reconcile===true &&
-    ["published","deleted","removing"].includes(row.phase);
-  if (listing && !reconciling) return display(row);
+  // A durable DELETE acknowledgement needs only the guarded archive transition.
+  // A stale version or changed connection must never clear a replacement post.
+  async function finishRemoval() {
+    if (!postId(row.post)) return conflict;
+    const cleared=await rpc("facebook_manual_confirm_absent",{...params,
+      p_version:row.version,p_post:row.post,p_authorized:row.stamp});
+    if (!cleared) {
+      if (listing && await step("status") && row.phase!=="deleted") return display(row);
+      return conflict;
+    }
+    if (cleared.phase!=="unpublished" || cleared.post!==null || !cleared.version) return conflict;
+    return {...display(cleared),removal:"confirmed"};
+  }
+  if (listing && row.phase!=="deleted" &&
+      !(body.reconcile===true && ["published","removing"].includes(row.phase))) return display(row);
   const allowed={publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
   if (!listing && (row.version!==body.version || !allowed[action]?.includes(row.phase))) return conflict;
   const unconfirmed=()=>({...display(row),removal:"unconfirmed"});
   const denied=()=>listing ? unconfirmed() : {error:"access_required"};
   try {
+    if (row.phase==="deleted") return await finishRemoval();
     const record=first(await rpc("facebook_page_server_context",{p_business_id:BUSINESS,p_user_id:owner}));
     if (!record?.access_token || record.selected_page_id!==PAGE) return denied();
     const config=first(await rpc("facebook_oauth_credentials",{}));
@@ -134,45 +147,26 @@ module.exports = async function manual(body,owner,rpc) {
         return {error:"meta_rejected"};
       }
       if (response.data!==true && response.data?.success!==true) return pending;
-      if (!await step("ack")) return pending;
+      if (!await step("ack") || row.phase!=="deleted") return pending;
+      return await finishRemoval();
     }
     const result=await inspect(token,row.post);
     if (row.phase==="checking" && matches(result.data,row.post)) {
       if (!await step("verified")) return conflict;
-    } else if (["published","deleted","removing"].includes(row.phase)) {
-      const present=matches(result.data,row.post);
-      if (present) {
-        if (row.phase==="published") return display(row);
-        if (row.phase==="removing") return unconfirmed();
-        if (action!=="verifyPost") return {...display(row),removal:"settling"};
-        if (await listedOnPage(token,row.post,"posts")!==true) return unconfirmed();
-        const confirmed=await rpc("facebook_manual_confirm_present",{...params,
-          p_version:row.version,p_post:row.post,p_authorized:row.stamp});
-        if (!confirmed) return {...display(row),removal:"settling"};
-        if (confirmed.phase!=="published" || confirmed.post!==row.post || !confirmed.version) return conflict;
-        return {...display(confirmed),removal:"still_published"};
-      }
+    } else if (["published","removing"].includes(row.phase)) {
+      if (matches(result.data,row.post)) return row.phase==="published" ? display(row) : unconfirmed();
 
-      // Graph 100/33 can also mean insufficient access. Require current Page
-      // permissions and complete reads. Without a DELETE acknowledgment,
-      // corroborate the absence against the published-posts edge as well.
+      // Only unacknowledged or external removals require independent evidence.
       const missing=result.status===400 && result.code===100 && result.sub===33 && !result.transient;
       if (!missing || await listedOnPage(token,row.post,"posts")!==false) {
         console.info("Facebook removal verification", {reason:"unconfirmed",status:result.status ?? 0,
           code:Number.isInteger(result.code)?result.code:null,sub:Number.isInteger(result.sub)?result.sub:null});
         return unconfirmed();
       }
-      if (row.phase!=="deleted" && await listedOnPage(token,row.post,"published_posts")!==false)
+      if (await listedOnPage(token,row.post,"published_posts")!==false)
         return unconfirmed();
-      const cleared=await rpc("facebook_manual_confirm_absent",{...params,
-        p_version:row.version,p_post:row.post,p_authorized:row.stamp});
-      if (!cleared) {
-        if (listing && await step("status")) return display(row);
-        return conflict;
-      }
-      if (cleared.phase!=="unpublished" || cleared.post!==null || !cleared.version) return conflict;
-      return {...display(cleared),removal:"confirmed"};
+      return await finishRemoval();
     }
     return display(row);
-  } catch { return listing ? unconfirmed() : pending; }
+  } catch { return listing && row.phase!=="deleted" ? unconfirmed() : pending; }
 };

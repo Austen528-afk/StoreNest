@@ -65,7 +65,7 @@
       busy=true;
       confirmBox.close();
       notice.textContent=action==="verifyPost" ? "Checking Facebook…" :
-        remove ? "Removing and verifying the Facebook post…" : "Publishing and verifying the Facebook post…";
+        remove ? "Removing the Facebook post…" : "Publishing and verifying the Facebook post…";
       render();
       let message, result;
       try {
@@ -78,9 +78,7 @@
         result=await manual(action,extra,valid);
         if (result.itemId!==data.id || result.pageId!==record.pageId || !result.version ||
             typeof result.published!=="boolean") throw Error("refresh_required");
-        message=result.removal==="still_published" ? "Facebook still lists this post. No new removal was sent. Review the post before confirming another removal." :
-          result.removal==="settling" ? "Removal acknowledged. Wait at least one minute, then choose Verify status. Do not repeat removal." :
-          result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
+        message=result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
           result.phase==="published" ? data.name+" published and verified on "+page+"." :
           result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
           "Waiting for Facebook verification. Use Verify status to check again.";
@@ -94,12 +92,6 @@
           busy=false;
           notice.textContent=message;
           render();
-          // One read-only follow-up for a Page that still showed the post immediately after DELETE.
-          if (remove && result.phase==="deleted" && result.removal==="settling") {
-            setTimeout(()=>{
-              if (valid() && !busy && row.record===result && !dialog.open && !confirmBox.open) load();
-            },2000);
-          }
         } else if (valid()) {
           await load(message);
         }
@@ -291,7 +283,6 @@
       });
       if (typeof message==="string" && message) notice.textContent=message;
       else if (status?.removal==="confirmed") notice.textContent="Facebook removal verified. The product can be published again.";
-      else if (status?.removal==="settling") notice.textContent="Facebook still shows the post. Verify status again after one minute.";
       else if (status?.removal==="unconfirmed") notice.textContent="Could not confirm the Facebook post status. The last saved status is shown.";
       render();
     } catch {

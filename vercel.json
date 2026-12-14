@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "fix/facebook-delete-ack": false,
       "fix/facebook-republish-lifecycle": false,
       "fix/facebook-removal-verification": false,
       "feat/facebook-manual-publishing": false,
