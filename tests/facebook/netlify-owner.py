@@ -9,12 +9,13 @@ sdk=Path(sys.argv[1]).resolve()
 root=Path(subprocess.check_output(["node","netlify/isolated/build.cjs","--test-output"],
     env=dict(os.environ,NODE_ENV="test",STORENEST_PUBLIC_ORIGIN=origin),text=True).strip())
 uid="10000000-0000-4000-8000-000000000001"
-user=dict(id=uid,email="owner@example.invalid",role="authenticated",user_metadata={})
+user=dict(id=uid,email="owner@example.invalid",role="authenticated",user_metadata={"full_name":"Isolated owner"})
 business=dict(id="ffb63b63-ecd0-4c34-8136-50af201c1f68",name="DINOS",owner_id=uid,slug="dinos",is_published=True)
 def part(data):
     return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
 token=part({"alg":"HS256"})+"."+part({"sub":uid,"exp":int(time.time())+3600})+".ZmFrZQ"
 events=[]
+valid=True
 def intercept(route):
     req=route.request
     url=urlsplit(req.url)
@@ -33,6 +34,12 @@ def intercept(route):
                 return reply({"message":"Invalid login credentials","code":"invalid_credentials"},400)
             events.append("login")
             return reply(dict(access_token=token,refresh_token="synthetic",token_type="bearer",expires_in=3600,user=user))
+        if not valid:
+            events.append("revoked")
+            return reply({"code":"session_not_found","message":"Session not found"},401)
+        if path=="/rest/v1/rpc/register_business_owner_profile":
+            events.append("profile-write")
+            return reply({})
         if req.headers.get("authorization")!="Bearer "+token:
             return reply({},401)
         if path=="/auth/v1/user":
@@ -64,7 +71,7 @@ try:
         p=b.new_page(service_workers="block")
         p.set_default_timeout(10000)
         p.route("**/*",intercept)
-        p.route_web_socket("**/*", lambda ws: None)  # Mock without connecting to the realtime server.)
+        p.route_web_socket("**/*", lambda ws: None)  # Mock without connecting to the realtime server.
         p.goto(origin+"/business-owner.html#login")
         if not p.locator("#loginForm").is_visible():
             p.locator('[data-switch="login"]:visible').first.click()
@@ -85,6 +92,18 @@ try:
         p.reload()
         p.wait_for_function("authClient!==null")
         assert p.evaluate("async()=>!(await authClient.auth.getSession()).data.session && !currentBusiness")
+        assert "profile-write" not in events
+        p.goto(origin+"/business-owner.html#login")
+        p.fill("#loginEmail",user["email"])
+        p.fill("#loginPassword","isolated-owner")
+        p.click("#loginForm [type=submit]")
+        p.wait_for_function("currentBusiness?.name==='DINOS'")
+        valid=False
+        p.reload()
+        p.wait_for_load_state("networkidle")
+        assert "revoked" in events and "profile-write" not in events
+        assert p.evaluate("!currentUser && !currentBusiness && !ownerBusinesses.length && activeView!=='account'")
+        print("PASS ordinary login and reload without profile writes, revoked session denied")
         print("PASS rejected login, owner login, scoped DINOS, restore, logout, reload")
         b.close()
 finally:
