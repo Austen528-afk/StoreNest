@@ -616,7 +616,10 @@ test("manual publish, verified link, persistence, exact stored deletion, stale r
   assert.deepEqual(writes[2],writes[0]);
   assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
     Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/feed"));
-  assert.equal(calls.filter(c=>c.params.p_action==="publish_feed_v1").length,2);
+  // Both concurrent requests may ask for the first reservation. Only the
+  // winner and the later republication may record a Graph write.
+  assert.equal(calls.filter(c=>c.params.p_action==="record").length,2);
+  assert.equal(calls.some(c=>c.params.p_action==="publish"),false);
   assert.equal((await call("publications")).url,second.url);
   assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
