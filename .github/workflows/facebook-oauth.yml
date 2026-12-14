@@ -32,10 +32,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ github.ref_name == 'feat/netlify-facebook-compat' && '24' || '22' }}
       - run: npm ci --no-audit --no-fund
       - name: Syntax check
         run: |
+          node --check netlify/build.cjs
+          node --check netlify/functions/storenest.mjs
           node --check api/paystack.js
           node --check server/facebook/oauth-start.cjs
           node --check server/facebook/oauth-callback.cjs
