@@ -22,6 +22,11 @@ test("Isolated Netlify owner fixture pins the public host and excludes private f
     assert(!fs.existsSync(root+path));
   for (const path of ["index.html","storefront.html","business-owner.html","sw.js","icons/icon-192.png","payments/paystack-checkout-flow.js"])
     assert(fs.existsSync(root+path));
+  for (const file of ["index.html","storefront.html","publisher.html","basket.html","customer-account.html","business-owner.html","facebook-products.js","facebook-products.css","sw.js"]) {
+    const original=fs.readFileSync(file,"utf8").replaceAll("storenest-eight.vercel.app",new URL(origin).hostname);
+    assert.equal(fs.readFileSync(root+file,"utf8"),file==="business-owner.html"?original:fs.readFileSync(file,"utf8"));
+  }
+  assert.throws(()=>execFileSync(process.execPath,["netlify/app/build.cjs"],{env,stdio:"pipe"}));
   for (const path of ["facebook-oauth.js","facebook-api-config.js","r2-media-display.js"])
     assert(fs.readFileSync(root+path,"utf8").includes(new URL(origin).hostname));
 });
@@ -88,7 +93,7 @@ test("Public crawler URL and JPEG follow trusted origin, business and availabili
   assert.equal((await run(image.pathname)).status,404);
 });
 
-test("Default Netlify build has an exact public allowlist independent of credentials",t=>{
+test("Archived public pilot has an exact public allowlist independent of credentials",t=>{
   const env={STORENEST_PUBLIC_ORIGIN:origin,NETLIFY:"true",CONTEXT:"production",URL:origin,
     STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY:"private-marker",PAYSTACK_SECRET_KEY:"private-marker"};
   const build=vars=>execFileSync(process.execPath,["netlify/build.cjs","--test-output"],{env:vars,stdio:"pipe"});
@@ -106,7 +111,7 @@ test("Default Netlify build has an exact public allowlist independent of credent
   assert.deepEqual(fs.readdirSync("netlify/functions"),["storenest.mjs"]);
   const toml=fs.readFileSync("netlify.toml","utf8");
   assert.match(toml,/publish = "netlify-public"/);
-  assert.match(toml,/functions = "netlify\/functions"/);
+  assert.match(toml,/functions = "netlify\/app\/functions"/);
   assert.match(toml,/ignore = "exit 0"/);
   assert.equal(require("../vercel.json").git.deploymentEnabled["feat/netlify-facebook-compat"],false);
 });
@@ -150,4 +155,19 @@ test("Seven public routes use fresh scoped metadata and never forward browser cr
   assert.equal((await handler(new Request(url))).status,404);
   f.rows=[];
   assert.equal((await handler(new Request(url))).status,404);
+});
+
+test("Full release entry stays closed until production release and uses the same routes",async t=>{
+  const {default:entry}=await import("../netlify/app/functions/storenest.mjs");
+  const call=()=>entry(new Request(origin+"/api/storefront-config"));
+  const previous={...process.env};
+  t.after(()=>{process.env=previous;});
+  process.env.CONTEXT="deploy-preview";
+  process.env.STORENEST_RELEASE="main";
+  assert.equal((await call()).status,404);
+  process.env.CONTEXT="production";
+  delete process.env.STORENEST_RELEASE;
+  assert.equal((await call()).status,404);
+  process.env.STORENEST_RELEASE="main";
+  assert.equal((await (await call()).json()).paystackEnabled,false);
 });

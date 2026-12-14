@@ -1,4 +1,17 @@
-# Netlify compatibility only
+# Original application release (on hold)
+
+netlify.toml now builds the original root pages using netlify/app/build.cjs.
+The owner and catalogue pilots are historical test fixtures only. Do not deploy them.
+The shared router uses the existing API handlers, including their production payment guards.
+Git builds remain ignored. After separate approval, use the existing site, main branch,
+production context, exact STORENEST_PUBLIC_ORIGIN matching URL and STORENEST_RELEASE=main
+in both build and function scopes. Keep secrets in the function scope only.
+Verify provider settings and authorized backend access before cutover.
+Run node --test tests/netlify.test.cjs tests/owner-restore.test.cjs locally first.
+
+## Archived pilot notes and cutover dependencies
+
+
 
 No site, provider edits or database migration are needed for local testing.
 Keep the Git build hold in netlify.toml and the branch exclusion in vercel.json.

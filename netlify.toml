@@ -1,7 +1,7 @@
 [build]
-  command = "node netlify/build.cjs"
+  command = "node netlify/app/build.cjs"
   publish = "netlify-public"
-  functions = "netlify/functions"
+  functions = "netlify/app/functions"
   # No automatic Git builds during the compatibility hold.
   ignore = "exit 0"
 
@@ -20,11 +20,16 @@
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
-    Content-Security-Policy = "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
 
 [[headers]]
   for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*.html"
   [headers.values]
     Cache-Control = "no-cache"
