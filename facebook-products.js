@@ -71,7 +71,8 @@
       try {
         const extra={itemId:data.id,pageId:record.pageId,version:record.version};
         if (action==="publish") {
-          const bytes=new TextEncoder().encode(JSON.stringify([data.caption,data.media.url]));
+          const bytes=new TextEncoder().encode(JSON.stringify(
+            ["feed",data.shopPath,data.name,data.price,data.description,data.media.url]));
           const hash=await crypto.subtle.digest("SHA-256",bytes);
           extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
         }
@@ -101,7 +102,7 @@
     byId("fpQuestion").textContent=remove ? "Remove Facebook post?" : "Publish to Facebook?";
     byId("fpDecision").textContent=remove ?
       "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
-      "Share "+data.name+" · "+data.price+" publicly on "+page+" with its photo, description and purchase link?";
+      "Share "+data.name+" · "+data.price+" publicly on "+page+" as a StoreNest shopping link? Facebook controls the final preview.";
     confirm.textContent=remove?"Remove post":"Publish now";
     confirm.dataset.kind=action;
     confirm.onclick=run;
@@ -143,8 +144,8 @@
     url.searchParams.set("item",item.id);
     const link = store.is_published && store.slug && item.is_available ? url.href : null;
     const description = item.description?.trim() || "";
-    const caption = [item.name+" · "+price, description, link].filter(Boolean).join("\n\n");
-    return {id:item.id,name:item.name, price, media, description, link, caption};
+    const shopPath = "/shop/"+store.slug+"/"+item.id;
+    return {id:item.id,name:item.name,price,media,description,link,shopPath};
   }
 
   function photo(parent, data) {

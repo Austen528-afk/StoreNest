@@ -65,8 +65,9 @@ def route(r):
     if action=='publish':
      post_number+=1
      import hashlib
-     caption=a[0]['name']+' · R%.2f'%a[0]['price']+'\n\n'+a[0]['description'].strip()+'\n\n'+url+'storefront.html?slug='+d['slug']+'&item='+a[0]['id']
-     assert body['digest']==hashlib.sha256(json.dumps([caption,a[0]['image_url']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+     details=['feed','/shop/'+d['slug']+'/'+a[0]['id'],a[0]['name'],'R%.2f'%a[0]['price'],a[0]['description'].strip(),a[0]['image_url']]
+     assert body['digest']==hashlib.sha256(json.dumps(details,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+     assert not {'link','message','caption','url'}.intersection(body)
     pilot.update(phase='unpublished' if action=='remove' else 'published',version=str(int(pilot['version'])+1))
    published=pilot['phase'] in ('published','deleted')
    return r.fulfill(json=dict(**pilot,published=published,url=f'https://www.facebook.com/123456/posts/{post_number}' if published else None))
@@ -286,6 +287,7 @@ with sync_playwright() as w:
  capture('before')
  card().get_by_text("Publish to Facebook").click()
  p.wait_for_selector('#fpConfirm[open]')
+ assert 'StoreNest shopping link' in p.inner_text('#fpDecision')
  p.screenshot(path=output/'Manual-confirm.png')
  p.click('#fpCancel')
  assert 'publish' not in calls
@@ -315,6 +317,7 @@ with sync_playwright() as w:
  assert p.locator('#fpList article').count()==len(a)
  assert not card().get_by_text('View Facebook post').count()
  assert not card().get_by_text('Remove from Facebook').count()
+ capture('removed')
  load()
  counts(0)
  card().get_by_text('Publish to Facebook').click()
