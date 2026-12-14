@@ -16,6 +16,8 @@ on:
       - 'server/facebook/**'
       - 'facebook-pages.js'
       - 'tests/facebook-oauth.test.cjs'
+      - 'tests/facebook/**'
+      - 'package*.json'
       - '.github/workflows/facebook-oauth.yml'
 jobs:
   oauth-tests:
@@ -27,6 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --no-audit --no-fund
       - name: Syntax check
         run: |
           node --check api/paystack.js
@@ -37,4 +40,4 @@ jobs:
           node --check facebook-oauth.js
           node --check tests/facebook-oauth.test.cjs
       - name: OAuth unit tests
-        run: node --test tests/facebook-oauth.test.cjs
+        run: node --test tests/facebook-oauth.test.cjs tests/facebook/advertisement.test.cjs

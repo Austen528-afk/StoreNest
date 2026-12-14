@@ -10,40 +10,46 @@ const hash = createHash("sha256").update(jump).digest("base64");
 const escape = value => String(value).replace(/[&<>"']/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 
-// Read only the image header. Never download an unbounded file or use a
-// caller-provided host, redirect, cookie or privileged catalogue credential.
-async function prefix(response, limit) {
-  const reader = response.body.getReader();
-  const buffer = Buffer.alloc(limit);
-  let size = 0;
-  try {
-    while (size < limit) {
-      const {done,value} = await reader.read();
-      if (done) break;
-      const bytes = value.subarray(0,limit-size);
-      buffer.set(bytes,size);
-      size += bytes.length;
+// Coalesce identical renders only after each request has passed the public
+// catalogue check. Never cache authorization or keep completed images on disk.
+const pending = new Map();
+let active = 0;
+const waiting = [];
+async function generate(key,product,bytes) {
+  if (pending.has(key)) return pending.get(key);
+  if (pending.size>=8) throw Error("Busy");
+  const task=(async()=>{
+    if (active>=2) await new Promise(resolve=>waiting.push(resolve));
+    else active++;
+    try {
+      return await require("./advertisement.cjs").render(product,bytes);
+    } finally {
+      if (waiting.length) waiting.shift()();
+      else active--;
+      pending.delete(key);
     }
-    return buffer.subarray(0,size);
+  })();
+  pending.set(key,task);
+  return task;
+}
+
+async function readPhoto(response) {
+  const limit=6*1024*1024;
+  const reader=response.body.getReader(), chunks=[];
+  let size=0;
+  try {
+    if (Number(response.headers.get("content-length"))>limit) return null;
+    while (true) {
+      const {done,value}=await reader.read();
+      if (done) break;
+      size+=value.length;
+      if (size>limit) return null;
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks,size);
   } finally { await reader.cancel(); }
 }
 
-function dimensions(b) {
-  if (b.length >= 24 && b.toString("hex",0,8)==="89504e470d0a1a0a" && b.toString("ascii",12,16)==="IHDR")
-    return [b.readUInt32BE(16),b.readUInt32BE(20)];
-  if (b.length >= 4 && b.readUInt16BE(0)===0xffd8) {
-    for (let pos=2; pos+9<=b.length && b[pos]===0xff;) {
-      const marker=b[pos+1], length=b.readUInt16BE(pos+2);
-      if (length<2 || marker===0xda || marker===0xd9) break;
-      if ([0xc0,0xc1,0xc2].includes(marker) && length>=7)
-        return [b.readUInt16BE(pos+7),b.readUInt16BE(pos+5)];
-      pos+=length+2;
-    }
-  }
-  return [];
-}
-
-// Step 3 can supply a separate public derivative and its measured dimensions here.
 async function productImage(item, signal) {
   const media = Array.isArray(item.media_urls) ? item.media_urls : [];
   const url = media.map(m=>typeof m==="string"?m:m?.url)
@@ -53,13 +59,15 @@ async function productImage(item, signal) {
   const parts=url.slice(root.length).split("/");
   if (parts.length!==3 || !UUID.test(parts[0]) || parts[1]!==item.business_id ||
       !/^[a-z0-9_-]{1,200}\.(jpe?g|png)$/i.test(parts[2])) return null;
-  const limit=65536;
-  const response=await fetch(url,{signal,redirect:"error",headers:{Range:"bytes=0-"+(limit-1)}});
+  const response=await fetch(url,{signal,redirect:"error",cache:"no-store"});
   if (response.status===404) return null;
-  if (![200,206].includes(response.status)) throw Error("Image unavailable");
-  const [width,height]=dimensions(await prefix(response,limit));
-  if (!width || !height || width>65535 || height>65535) return null;
-  return {url,width,height};
+  if (response.status!==200) throw Error("Image unavailable");
+  const bytes=await readPhoto(response);
+  if (!bytes || !["ffd8ff","89504e"].includes(bytes.toString("hex",0,3))) return null;
+  const version=createHash("sha256").update(JSON.stringify([
+    "square-v1",item.business_id,item.id,item.name,item.price,item.description,url
+  ])).update(bytes).digest("hex")+".jpg";
+  return {bytes,version};
 }
 
 module.exports = async function productShare(req,res) {
@@ -73,7 +81,8 @@ module.exports = async function productShare(req,res) {
     res.setHeader("Allow","GET, HEAD");
     return send(405,"Method not allowed.");
   }
-  const {slug,item}=req.query;
+  const {slug,item,art}=req.query;
+  if (art!==undefined && (typeof art!=="string" || !/^[a-f0-9]{64}[.]jpg$/.test(art))) return missing();
   if (typeof slug!=="string" || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(slug) ||
       typeof item!=="string" || !UUID.test(item)) return missing();
   try {
@@ -95,12 +104,19 @@ module.exports = async function productShare(req,res) {
         product.is_available!==true || !product.name?.trim() || typeof product.price!=="number" ||
         !Number.isFinite(product.price) || product.price<0) return missing();
     const image=await productImage(product,signal);
-    if (!image) return missing();
+    if (!image || (art && art!==image.version)) return missing();
+    if (art) {
+      const jpeg=await generate(art,product,image.bytes);
+      res.setHeader("Content-Type","image/jpeg");
+      res.setHeader("Content-Length",String(jpeg.length));
+      return send(200,jpeg);
+    }
+    const advert=ORIGIN+"/advert/"+slug+"/"+item+"/"+image.version;
     const canonical=ORIGIN+"/shop/"+slug+"/"+item;
     const destination=ORIGIN+"/storefront.html?"+new URLSearchParams({slug,item});
     const title=product.name.trim()+" · R"+product.price.toFixed(2);
     const description=product.description?.trim() || "Shop "+product.name.trim()+" on StoreNest.";
-    const fields={title,description,image:image.url,"image:width":image.width,"image:height":image.height,
+    const fields={title,description,image:advert,"image:width":1200,"image:height":1200,
       "image:alt":product.name.trim(),url:canonical,type:"website",site_name:"StoreNest"};
     const tags=Object.entries(fields).map(([key,value])=>
       '<meta property="og:'+key+'" content="'+escape(value)+'">').join("\n");

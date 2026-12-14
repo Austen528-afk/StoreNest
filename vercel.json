@@ -23,6 +23,10 @@
   },
   "rewrites": [
     {
+      "source": "/advert/:slug/:item/:art",
+      "destination": "/api/paystack?operation=product-share&slug=:slug&item=:item&art=:art"
+    },
+    {
       "source": "/shop/:slug/:item",
       "destination": "/api/paystack?operation=product-share&slug=:slug&item=:item"
     },
