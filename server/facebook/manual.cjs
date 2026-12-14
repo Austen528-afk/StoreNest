@@ -28,7 +28,7 @@ function content(item,owner) {
   // Neither the destination nor any Open Graph overrides come from the browser.
   const path="/shop/"+item.slug+"/"+ITEM;
   const details=["feed",path,item.name,"R"+Number(item.price).toFixed(2),item.description?.trim() || "",url];
-  return {link:"https://storenest-eight.vercel.app"+path,
+  return {link:require("./origin.cjs").origin+path,
     digest:createHash("sha256").update(JSON.stringify(details)).digest("hex")};
 }
 

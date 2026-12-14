@@ -1,1 +1,6 @@
 acceptance/payshap/
+
+netlify-public/
+.netlify/
+netlify/
+netlify.toml

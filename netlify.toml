@@ -1,0 +1,28 @@
+[build]
+  command = "node netlify/build.cjs"
+  publish = "netlify-public"
+  functions = "netlify/functions"
+  # No automatic Git builds during the compatibility hold.
+  ignore = "exit 0"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[build.processing]
+  skip_processing = true
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["sharp", "opentype.js", "@fontsource/manrope"]
+  included_files = ["node_modules/sharp/**", "node_modules/@img/**", "node_modules/detect-libc/**", "node_modules/semver/**", "node_modules/opentype.js/**", "node_modules/tiny-inflate/**", "node_modules/string.prototype.codepointat/**", "node_modules/@fontsource/manrope/package.json", "node_modules/@fontsource/manrope/files/manrope-latin-{500,800}-normal.woff"]
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

@@ -1,7 +1,7 @@
 "use strict";
 
 const {createHash} = require("node:crypto");
-const ORIGIN = "https://storenest-eight.vercel.app";
+const {origin:ORIGIN} = require("./origin.cjs");
 const PUBLIC_STORE = "https://cypbjzbagezdelmemuhb.supabase.co";
 const PUBLIC_KEY = "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va"; // Same anonymous client key as the storefront.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

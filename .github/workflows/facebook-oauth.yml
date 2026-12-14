@@ -2,6 +2,7 @@ name: Facebook OAuth validation
 on:
   push:
     branches:
+      - feat/netlify-facebook-compat
       - feat/facebook-oauth-authorization
       - fix/facebook-oauth-vercel-function-limit
       - feat/facebook-oauth-connection-status
@@ -9,6 +10,9 @@ on:
       - feat/facebook-real-page-selection
   pull_request:
     paths:
+      - 'netlify.toml'
+      - 'netlify/**'
+      - 'tests/netlify.test.cjs'
       - 'api/paystack.js'
       - 'vercel.json'
       - 'facebook-oauth.js'
@@ -39,5 +43,5 @@ jobs:
           node --check facebook-pages.js
           node --check facebook-oauth.js
           node --check tests/facebook-oauth.test.cjs
-      - name: OAuth unit tests
-        run: node --test tests/facebook-oauth.test.cjs tests/facebook/advertisement.test.cjs
+      - name: Facebook and hosting regression tests
+        run: node --test tests/*.test.cjs tests/facebook/advertisement.test.cjs payments/*.test.cjs

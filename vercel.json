@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "feat/netlify-facebook-compat": false,
       "feat/facebook-product-shopping-links": false,
       "fix/facebook-delete-ack": false,
       "fix/facebook-republish-lifecycle": false,
