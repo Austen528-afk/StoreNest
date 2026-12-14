@@ -55,12 +55,28 @@ write("business-owner.html",`<!doctype html><html lang="en"><head><meta charset=
 <title>StoreNest · DINOS owner</title>
 <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/owner.css">
 <link rel="stylesheet" href="/facebook-products.css"></head>
-<body><main id="pilot"><header><strong>StoreNest · Business Dashboard</strong>
-<button type="button" class="button button-secondary" data-theme-toggle><span class="theme-switch-label">Dark mode</span></button>
-<button type="button" class="button button-secondary" id="logoutButton" hidden>Sign out</button></header>
-<p id="authStatus" role="status">Checking session…</p>
-${login}</form><select id="businessSelect" hidden disabled aria-label="Current business"></select>
-${social.replace(/<p id="fpNote">.*?<\/p>/,'<p id="fpNote">Preview only · Facebook changes and checkout are disabled.</p>')}</section></main>
+<body data-page-kind="owner"><div class="wrap" id="pilot">
+<header class="top" id="storeNestTopBar">
+${between('<a class="logo"','<div class="top-actions">')}
+<div class="top-actions">
+${between('<button class="theme-switch"','</nav>')}
+<button type="button" class="button button-secondary" id="logoutButton" hidden>Sign out</button>
+</div></header>
+<main id="signIn">
+<section class="intro" aria-label="Business owner introduction">
+<div class="eyebrow">Business workspace</div>
+${between('<h1>Your business.', '<p>Create a business account')}
+<p>Sign in with your StoreNest business account to preview your Facebook advertisements.</p>
+</section>
+<section class="auth-shell" id="accountPanel">
+${login.replace(/<p class="sub">.*?<\/p>/,'<p class="sub">DINOS · Facebook preview</p>')}
+</form>
+<p id="authStatus" role="status" aria-live="polite">Checking session…</p>
+</section></main>
+<div id="ownerWorkspace" hidden>
+<div class="dashboard-head"><div><span class="eyebrow">Business workspace</span><h2 id="businessTitle"></h2></div><span>Read only</span></div>
+<select id="businessSelect" hidden disabled aria-label="Current business"></select>
+${social.replace(/<p id="fpNote">.*?<\/p>/,'<p id="fpNote">Preview only · Facebook changes and checkout are disabled.</p>')}</section></div></div>
 <script src="/theme.js"></script><script src="/sdk.js"></script><script src="/facebook-pages.js"></script>
 <script src="/facebook-products.js"></script><script src="/owner.js"></script></body></html>`);
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'";

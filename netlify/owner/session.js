@@ -59,7 +59,9 @@ let currentUser=null,currentBusiness=null;
     epoch++;
     currentUser=currentBusiness=null;
     picker.replaceChildren();
-    panel.hidden=logout.hidden=true;
+    panel.hidden=logout.hidden=el("ownerWorkspace").hidden=true;
+    el("businessTitle").textContent="";
+    el("signIn").hidden=false;
     for(const dialog of panel.querySelectorAll("dialog[open]"))dialog.close();
     window.dispatchEvent(new Event("storenest:business-selection-ready"));
     form.hidden=false;
@@ -97,7 +99,9 @@ let currentUser=null,currentBusiness=null;
       currentUser=user;currentBusiness=row;
       picker.replaceChildren(new Option(row.name,row.id,true,true));
       form.hidden=true;
-      panel.hidden=logout.hidden=false;
+      el("signIn").hidden=true;
+      el("businessTitle").textContent=row.name;
+      panel.hidden=logout.hidden=el("ownerWorkspace").hidden=false;
       status.textContent=row.name+" · Owner access · Read only";
       void savedConnection(run);
       if(bound)window.dispatchEvent(new Event("storenest:business-selection-ready"));
@@ -117,16 +121,30 @@ let currentUser=null,currentBusiness=null;
   });
   form.addEventListener("submit",async event=>{
     event.preventDefault();
-    if(login||ending)return;
+    if(login||ending||form.querySelector("[type=submit]").disabled)return;
     login=true;epoch++;
     const button=form.querySelector("[type=submit]");
     button.disabled=true;
+    button.textContent=status.textContent="Signing in…";
     try{
       const {error}=await client.auth.signInWithPassword({email:el("loginEmail").value.trim(),password:el("loginPassword").value});
+      el("loginPassword").value="";
       if(error)throw error;
-    }catch{clear("Unable to sign in. Check your email and password.");return}
-    finally{el("loginPassword").value="";login=false;button.disabled=false}
-    await verify();
+      login=false;
+      button.textContent=status.textContent="Opening DINOS…";
+      await verify();
+    }catch(error){
+      const message=(error.code==="invalid_credentials"||error.message==="Invalid login credentials") ? "The email and password did not match. Please try again."
+        : error.status===429 ? "Too many attempts. Wait a few minutes before trying again."
+        : (error.code==="email_not_confirmed"||error.message==="Email not confirmed") ? "Confirm your email address before signing in."
+        : "StoreNest could not reach the sign-in service. Please try again.";
+      clear(message);
+    }finally{
+      el("loginPassword").value="";
+      login=false;
+      button.disabled=false;
+      button.textContent="Log in";
+    }
   });
   el("facebookRefresh").onclick=verify;
   logout.onclick=()=>end("Signed out.");

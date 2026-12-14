@@ -45,6 +45,7 @@ def intercept(route):
         def reply(data,status=200):
             return route.fulfill(status=status,json=data,headers={"access-control-allow-origin":origin})
         if path=="/auth/v1/token":
+            if mode=="busy":return reply({"code":"over_request_rate_limit","message":"Rate limited"},429)
             if req.post_data_json.get("password")!="isolated-owner" or req.post_data_json.get("email")!=user["email"]:
                 events.append("rejected")
                 return reply({"message":"Invalid login credentials","code":"invalid_credentials"},400)
@@ -109,8 +110,19 @@ try:
             assert p.locator('#fbDisconnect').is_hidden()
             assert p.locator('#fpPublished').inner_text()=="—"
             print("PASS DINOS, seven products, StoreNest Page, locked controls")
+        assert p.locator("#storeNestTopBar .logo").is_visible()
+        p.fill("#loginEmail",user["email"])
+        p.fill("#loginPassword","wrong")
+        p.click("#loginForm [type=submit]")
+        wait("authStatus.textContent.includes('did not match')")
+        mode="busy"
+        login()
+        wait("authStatus.textContent.includes('Too many attempts')")
+        mode="connected"
         login()
         verify()
+        assert p.locator("#signIn").is_hidden() and p.locator("#businessTitle").inner_text()=="DINOS"
+        print("PASS invalid credentials, rate limit and retry")
         mode="missing"
         p.click("#facebookRefresh")
         wait("fbStatus.textContent==='Not connected' && fbSelected.hidden")
@@ -127,6 +139,8 @@ try:
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         p.click("#logoutButton")
         wait("!currentUser && !currentBusiness && !loginForm.hidden")
+        assert p.locator("#loginEmail").is_visible()
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         print("PASS logout")
         login()
         verify()
