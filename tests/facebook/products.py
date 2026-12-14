@@ -37,7 +37,7 @@ def route(r):
    if body['businessId']!=d['id']:
     assert action=='publications'
     return r.fulfill(json={'eligible':False})
-   if action=='publications' and body.get('reconcile') and pilot.pop('confirmed_missing',False):
+   if action=='publications' and (pilot['phase']=='deleted' or (body.get('reconcile') and pilot.pop('confirmed_missing',False))):
     pilot.update(phase='unpublished',version=str(int(pilot['version'])+1))
     return r.fulfill(json=dict(**pilot,published=False,url=None,removal='confirmed'))
    if action!='publications':
@@ -50,8 +50,6 @@ def route(r):
      caption=a[0]['name']+' · R%.2f'%a[0]['price']+'\n\n'+a[0]['description'].strip()+'\n\n'+url+'storefront.html?slug='+d['slug']+'&item='+a[0]['id']
      assert body['digest']==hashlib.sha256(json.dumps([caption,a[0]['image_url']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     pilot.update(phase='unpublished' if action=='remove' else 'published',version=str(int(pilot['version'])+1))
-    if action=='verifyPost' and pilot.pop('still_present',False):
-     return r.fulfill(json=dict(**pilot,published=True,removal='still_published'))
    published=pilot['phase'] in ('published','deleted')
    return r.fulfill(json=dict(**pilot,published=published,url=f'https://www.facebook.com/123456/posts/{post_number}' if published else None))
   if action=='permissions':
@@ -284,28 +282,21 @@ with sync_playwright() as w:
  card().get_by_text('Remove from Facebook').click()
  p.click('#fpApprove')
  counts(0)
- # An acknowledged DELETE can still leave the original post on the Page.
- pilot.update(phase='deleted',still_present=True)
+ # A saved acknowledgement completes on load, even after closing the dashboard.
+ pilot.update(phase='deleted')
+ n=len(calls)
  load()
- counts(1)
- p.wait_for_selector('text=Removal pending verification')
- assert not card().get_by_text('Remove from Facebook').count()
- n=calls.count('remove')
- card().get_by_text('Verify status').click()
- p.wait_for_selector('text=Facebook still lists this post')
- assert calls.count('remove')==n
- assert card().get_by_text('Remove from Facebook').is_enabled()
- load()
- counts(1)
- card().get_by_text('Remove from Facebook').click()
- p.click('#fpCancel')
- assert calls.count('remove')==n
- card().get_by_text('Remove from Facebook').click()
- p.click('#fpApprove')
  counts(0)
- assert calls.count('remove')==n+1
- assert p.locator('#fpList article').count()==len(a)
- print('PASS acknowledged deletion, read-only recovery, persistence and fresh confirmation')
+ p.wait_for_selector('text=Facebook removal verified')
+ assert not set(calls[n:]).intersection({'remove','publish','verifyPost'})
+ for label in ('Verify status','View Facebook post','Remove from Facebook','Removal pending verification'):
+  assert not card().get_by_text(label).count()
+ for label in ('Preview','Publish to Facebook'):
+  assert card().get_by_text(label).is_enabled()
+ assert card().get_by_text('Not published',exact=True).count()==1
+ load()
+ counts(0)
+ print('PASS automatic completion of saved acknowledgement and restored controls')
  pilot.update(phase='published',confirmed_missing=True)
  n=calls.count('remove')
  p.click('#fpRefresh')
