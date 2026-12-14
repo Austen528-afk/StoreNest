@@ -282,8 +282,7 @@
         const label=make("label","Advertisement format","fp-format");
         const select=make("select");
         select.setAttribute("aria-label","Advertisement format for "+data.name);
-        select.append(new Option("Standard — Original photo","standard"),
-          new Option("Premium — Branded ad","premium"));
+        select.append(new Option("Standard","standard"),new Option("Premium","premium"));
         select.value=format;
         select.disabled=busy || pending || Boolean(publication) || !record.format;
         select.onchange=()=>{
@@ -291,7 +290,8 @@
           select.value=format;
           if (next!==format && !select.disabled) prepare(row,"setFormat",next);
         };
-        label.append(select);
+        label.append(select,make("span",format==="standard" ?
+          "Original photo and caption" : "Branded Shop on StoreNest image"));
         details.append(label);
         if (publication) details.append(make("small","Remove this post before changing its format."));
       }

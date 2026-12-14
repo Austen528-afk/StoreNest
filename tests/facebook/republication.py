@@ -1,5 +1,5 @@
 """Exercise the original management panel with isolated catalogue and Graph responses."""
-import shutil
+import shutil, subprocess
 from playwright.sync_api import sync_playwright,expect
 from pathlib import Path
 owner=Path("business-owner.html").read_text()
@@ -10,6 +10,14 @@ const currentUser={id:'o'},currentBusiness={id:'b'};
 const catalogMediaEntries=x=>[{url:'https://fixture.invalid/photo.jpg'}], isProductVideo=()=>false,isPrivateR2Uri=()=>false,ownerItemPriceLabel=x=>'R25.00';
 window.StoreNestBusinessClient={auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}}),onAuthStateChange:()=>({data:{subscription:{}}})},from(){return {select(){return this},eq(){return this},order(){return this},single(){return {data:{id:'b',slug:'dinos',is_published:true}}},range(){return {data:Array.from({length:7},(_,i)=>({id:i?'other'+i:'8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',name:i?'Other':'King Kota',description:'Chips',item_type:'product',business_id:'b',is_available:true}))}}}}};
 </script><script>"""+Path('facebook-products.js').read_text()+"</script>"
+html='<!doctype html><meta charset="utf-8"><style>'+Path('facebook-products.css').read_text()+'</style>'+html
+art=subprocess.check_output(['node','-e',"""
+const sharp=require('sharp');
+const {render}=require('./server/facebook/advertisement.cjs');
+sharp({create:{width:480,height:640,channels:3,background:'#edb431'}}).jpeg().toBuffer()
+  .then(bytes=>render({name:'King Kota',description:'Chips',price:25},bytes))
+  .then(bytes=>process.stdout.write(bytes));
+"""])
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
  for width in [375,1363]:
@@ -20,6 +28,8 @@ with sync_playwright() as pw:
   state=dict(format='standard',published=False)
   def route(r):
    if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
+   if r.request.url.startswith('https://fixture.invalid/advert/dinos/8921b7dc-fa38-4a76-a2a9-ce12e2531bb9/preview?business=b'):
+    return r.fulfill(content_type='image/jpeg',body=art)
    if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
    x=r.request.post_data_json
    action=x['action']
@@ -45,6 +55,7 @@ with sync_playwright() as pw:
   check(0)
   destination='https://fixture.invalid/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
   expect(selector).to_have_value('standard')
+  assert selector.evaluate('(s)=>s.getBoundingClientRect().right <= s.closest("article").getBoundingClientRect().right')
   card.get_by_text('Preview',exact=True).click()
   expect(p.locator('#fpPost p')).to_contain_text('King Kota · R25.00')
   expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
@@ -55,6 +66,11 @@ with sync_playwright() as pw:
     expect(p.locator('#fpNotice')).to_contain_text('Premium selected')
     p.reload()
    expect(selector).to_have_value(style)
+   if style=='premium':
+    card.get_by_text('Preview',exact=True).click()
+    expect(p.locator('#fpPost .fp-ad')).to_be_visible()
+    expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
+    p.locator('#fpClose').click()
    for action,k in [('publish',1),('remove',0),('publish',1),('remove',0)]:
     card.locator('[data-kind="'+action+'"]').click()
     if k: expect(p.locator('#fpDecision')).to_contain_text(style.title())
