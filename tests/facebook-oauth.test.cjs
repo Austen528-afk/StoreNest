@@ -723,3 +723,6 @@ test("external removal still checks all pages before clearing",async t=>{
   assert.equal((await call("publications",{reconcile:true})).phase,"unpublished");
   assert.ok(calls.some(c=>c.url.includes("after=opaque%2Bcursor")));
 });
+
+// Include the anonymous product page in the existing Facebook CI job.
+require("./facebook/product-share.cjs");

@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "feat/facebook-product-shopping-links": false,
       "fix/facebook-delete-ack": false,
       "fix/facebook-republish-lifecycle": false,
       "fix/facebook-removal-verification": false,
@@ -21,6 +22,10 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/shop/:slug/:item",
+      "destination": "/api/paystack?operation=product-share&slug=:slug&item=:item"
+    },
     {
       "source": "/api/paystack/initialize",
       "destination": "/api/paystack?operation=initialize"
