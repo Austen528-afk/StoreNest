@@ -129,3 +129,31 @@ test("cached preview cannot bypass business, ownership or availability checks",a
   f.rows=[];
   assert.equal((await f.request("GET",query,headers)).statusCode,404);
 });
+
+test("bound public reads before photo buffering and release slots after upstream failures",{timeout:5000},async t=>{
+  const f=fixture(t);
+  f.bytes=jpeg;
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  let reads=0;
+  global.fetch.mock.mockImplementation(async()=>{
+    reads++;
+    await gate;
+    throw Error("upstream failure");
+  });
+  const requests=Array.from({length:8},()=>f.request());
+  try {
+    const busy=await f.request();
+    assert.equal(reads,8);
+    assert.equal(busy.statusCode,503);
+    assert.equal(busy.headers["Retry-After"],"2");
+  } finally {
+    release();
+    await Promise.all(requests);
+  }
+  global.fetch.mock.mockImplementation(async(url,opts)=>{
+    assert.equal(opts.redirect,"error");
+    return url.includes("/rest/v1/") ? Response.json(f.rows) : new Response(jpeg);
+  });
+  assert.equal((await f.request()).statusCode,200);
+});

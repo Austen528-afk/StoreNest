@@ -13,11 +13,10 @@ const escape = value => String(value).replace(/[&<>"']/g, c =>
 // Coalesce identical renders only after each request has passed the public
 // catalogue check. Never cache authorization or keep completed images on disk.
 const pending = new Map();
-let active = 0;
+let active = 0, inFlight = 0;
 const waiting = [];
 async function generate(key,product,bytes) {
   if (pending.has(key)) return pending.get(key);
-  if (pending.size>=8) throw Error("Busy");
   const task=(async()=>{
     if (active>=2) await new Promise(resolve=>waiting.push(resolve));
     else active++;
@@ -87,6 +86,13 @@ module.exports = async function productShare(req,res) {
   if (!preview && art!==undefined && (typeof art!=="string" || !/^[a-f0-9]{64}[.]jpg$/.test(art))) return missing();
   if (typeof slug!=="string" || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(slug) ||
       typeof item!=="string" || !UUID.test(item)) return missing();
+  // Bound the whole pipeline per instance, including downloads before Sharp.
+  // Leave the other operations on this shared function independent.
+  if (inFlight>=8) {
+    res.setHeader("Retry-After","2");
+    return send(503,"Product preview busy. Please try again shortly.");
+  }
+  inFlight++;
   try {
     const signal=AbortSignal.timeout(7500);
     const query=new URLSearchParams({
@@ -137,5 +143,7 @@ module.exports = async function productShare(req,res) {
       '<script>'+jump+'</script></body></html>');
   } catch {
     return send(503,"Unable to load this product. Please try again later.");
+  } finally {
+    inFlight--;
   }
 };
