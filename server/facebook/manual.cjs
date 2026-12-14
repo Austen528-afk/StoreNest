@@ -77,9 +77,10 @@ async function listedOnPage(token,id,edge) {
   return null;
 }
 
-module.exports = async function manual(body,owner,rpc) {
+module.exports = async function manual(body,owner,rpc,readOnly=false) {
   const action=body.action;
   const listing=action==="publications";
+  if (readOnly && !listing) return {error:"read_only"};
   if (body.businessId!==BUSINESS || (!listing && (body.itemId!==ITEM || body.pageId!==PAGE)))
     return listing ? {eligible:false} : {error:"outside_pilot"};
   const params={p_business:BUSINESS,p_owner:owner,p_item:ITEM,p_page:PAGE};
@@ -92,6 +93,8 @@ module.exports = async function manual(body,owner,rpc) {
     return true;
   }
   if (!await step("status")) return listing ? {eligible:false} : {error:"outside_pilot"};
+  // The authenticated preview must never reconcile or archive a post.
+  if (readOnly) return display(row);
   // A durable DELETE acknowledgement needs only the guarded archive transition.
   // A stale version or changed connection must never clear a replacement post.
   async function finishRemoval() {

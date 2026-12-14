@@ -1,0 +1,63 @@
+"use strict";
+// Produce a standalone manual release. The default Netlify build remains public-only.
+const fs=require("node:fs"), path=require("node:path"), {execFileSync}=require("node:child_process");
+const read=file=>fs.readFileSync(file,"utf8");
+const sdk=fs.readFileSync(process.argv[2]);
+if(require("node:crypto").createHash("sha256").update(sdk).digest("hex")!=="ee3be8de192b97cb1d73d1e95d6b82bb1f6b658c0f97c4ef757fc331996ed3d3")
+  throw Error("Expected Supabase JS 2.118.0 UMD");
+const source=read("business-owner.html");
+function between(start,end){
+  const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
+  if(a<0||b<0)throw Error("Missing owner component: "+start);
+  return source.slice(a,b);
+}
+const login=between('<form class="auth-view" data-view="login"','</form>').split("\n").filter(l=>!l.includes("data-switch=")).join("\n");
+const social=between('<section class="dashboard-section" data-section-view="social-media-platforms"','<article class="panel settings-panel social-config-card"');
+if(/<script|on\w+=["']|<iframe/i.test(login+social))throw Error("Unexpected active markup");
+const auth=JSON.parse(between("let STORE_AUTH=",";").split("=")[1].replace(/(url|publishableKey):/g,'"$1":'));
+if(auth.url!=="https://cypbjzbagezdelmemuhb.supabase.co"||!auth.publishableKey.startsWith("sb_publishable_"))throw Error("Public client settings required");
+const out=execFileSync(process.execPath,["netlify/build.cjs","--test-output"],{encoding:"utf8"}).trim();
+const write=(file,data)=>fs.writeFileSync(path.join(out,file),data);
+write("sdk.js",sdk);
+for(const file of ["facebook-pages.js","facebook-oauth.js","facebook-products.css"])write(file,read(file));
+function once(text,from,to){
+  if(text.split(from).length!==2)throw Error("Owner integration changed: "+from);
+  return text.replace(from,to);
+}
+let products=once(read("facebook-products.js"),'action.onclick=()=>prepare(row,operation);','action.disabled=true;');
+products=once(products,'{reconcile:typeof message!=="string" || !message}','{}');
+write("facebook-products.js",products);
+const helpers=[
+ ["function normalizeCatalogMedia(","function itemMediaList("],
+ ["function isProductVideo(","function validateProductMedia("],
+ ["function fashionPriceValue(","function fashionSharedBasePriceValue("],
+ ["function usesBookingPricing(","function ownerDecorSectionName("],
+ ["function ownerItemPriceLabel(","function nextItemDisplayOrder("],
+ ["function formatOrderMoney(","\n"]
+].map(pair=>between(...pair)).join("\n");
+write("owner.js",'const STORE_AUTH='+JSON.stringify({url:auth.url,publishableKey:auth.publishableKey})+';\n'+helpers+'\n'+read("netlify/owner/session.js"));
+const css=[...source.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m=>m[1]).join("\n");
+write("owner.css",css+"\n"+read("netlify/owner/owner.css"));
+write("business-owner.html",`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>StoreNest · DINOS owner</title>
+<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/owner.css">
+<link rel="stylesheet" href="/facebook-products.css"></head>
+<body><main id="pilot"><header><strong>StoreNest · Business Dashboard</strong>
+<button type="button" class="button button-secondary" data-theme-toggle><span class="theme-switch-label">Dark mode</span></button>
+<button type="button" class="button button-secondary" id="logoutButton" hidden>Sign out</button></header>
+<p id="authStatus" role="status">Checking session…</p>
+${login}</form><select id="businessSelect" hidden disabled aria-label="Current business"></select>
+${social.replace(/<p id="fpNote">.*?<\/p>/,'<p id="fpNote">Preview only · Facebook changes and checkout are disabled.</p>')}</section></main>
+<script src="/theme.js"></script><script src="/sdk.js"></script><script src="/facebook-pages.js"></script>
+<script src="/facebook-oauth.js"></script><script src="/facebook-products.js"></script><script src="/owner.js"></script></body></html>`);
+const policy="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'";
+const ownerPolicy=policy+"; connect-src 'self' "+auth.url+"; img-src 'self' blob: data: "+auth.url+" https://*.fbcdn.net https://*.fbsbx.com";
+write("_headers",`/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: ${ownerPolicy}
+  Cache-Control: no-store
+`);
+console.log(out);

@@ -58,3 +58,31 @@ reset return paths in the test Auth allowlist before enabling email flows.
 - Verify anonymous crawler access, authentication, response times and available
   team credits on the approved host before live acceptance. Keep previous
   shopping destinations reachable for existing Facebook posts during rollback.
+
+## Manual read-only DINOS owner pilot
+
+The default Netlify build stays public-only. To stage the owner pilot locally
+on Node 24, install the client as above, then run from the repository root
+
+    export STORENEST_PUBLIC_ORIGIN=https://storenest-aszl.netlify.app
+    node netlify/owner/package.cjs /tmp/sn-sdk/node_modules/@supabase/supabase-js/dist/umd/supabase.js
+
+This creates an isolated directory, with a CLI configuration, pinned lockfile,
+public assets and one function. Install dependencies there using npm ci with
+optional packages before packaging. Never publish the root directory. Only
+public/ is static output. No Git link, automatic build or deployment is needed
+to test it. Use the existing offline DINOS snapshot with each photo named by
+item ID in the same directory as items.json.
+
+    node --test tests/netlify-owner.test.cjs
+    python tests/facebook/netlify-pilot.py /tmp/sn-sdk/node_modules/@supabase/supabase-js/dist/umd/supabase.js /path/to/items.json
+
+The UI uses the existing public Supabase project URL and publishable key.
+Facebook reads require STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY in the
+site environment. Never set it for local tests or include it in the package.
+This credential bypasses RLS and needs separate owner approval. Do not copy
+payment credentials. No Meta login, permission grant or callback change is
+part of this test. The handler admits only profile, list, permissions and
+publication status reads, without reconciliation. No Facebook writes are
+allowed even for King Kota. If the pilot fails, restore the previous public
+deployment and remove the pilot credential from the site.
