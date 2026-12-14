@@ -140,7 +140,7 @@ test("Different StoreNest businesses initiate isolated Facebook OAuth states", a
   const oldKey = process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
   const oldId = process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID;
   process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY = "test-only";
-  process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID = "1009209685590003";
+  process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID = "9".repeat(12);
   const businesses = [
     "00000000-0000-4000-8000-000000000001",
     "00000000-0000-4000-8000-000000000002"
