@@ -108,13 +108,24 @@
     confirmBox.showModal();
   }
 
+  let request, lastAd, imageUrl;
+  function releasePreview() {
+    request?.abort();
+    request=null;
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    imageUrl=null;
+    post.replaceChildren();
+  }
+  dialog.addEventListener("close",()=>{ if (!dialog.open) releasePreview(); });
+
   function clear() {
     busy=unavailable=false;
     notice.textContent="";
     if (confirmBox.open) confirmBox.close();
     revision++;
     if (dialog.open) dialog.close();
-    post.replaceChildren();
+    releasePreview();
+    lastAd=null;
     list.replaceChildren();
     products = [];
     store = null;
@@ -161,8 +172,12 @@
     return anchor;
   }
 
-  function preview(data) {
-    post.replaceChildren();
+  async function preview(data) {
+    releasePreview();
+    const business=store.id, owner=currentUser.id, version=revision;
+    const controller=request=new AbortController();
+    const valid=()=>dialog.open && request===controller && revision===version && !signedOut &&
+      owner===currentUser?.id && business===picker.value && currentBusiness?.id===business;
     // The connection panel clears this identity on every business or session change.
     const selected = byId("fbSelected");
     const page = selected.hidden ? null : selected.querySelector("strong")?.textContent;
@@ -171,11 +186,46 @@
     const avatar = picture ? picture.cloneNode() : make("span",page ? page.slice(0,2).toUpperCase() : "—");
     avatar.className = "fp-avatar";
     header.append(avatar,make("strong",page || "No verified Page selected"));
-    const body = data.link ? data.caption.slice(0,-data.link.length).trimEnd() : data.caption;
-    post.append(header,make("p",body),purchase(data));
+    const status=make("p","Preparing advertisement…");
+    status.setAttribute("role","status");
+    post.append(header,status);
     dialog.showModal();
-    dialog.scrollTop = 0;
-    photo(post,data);
+    dialog.scrollTop=0;
+    if (!data.link || !data.media || isPrivateR2Uri(data.media.url)) {
+      status.textContent="An advertisement needs a public store, available product and public photo.";
+      photo(post,data);
+      return;
+    }
+    const path="/advert/"+encodeURIComponent(store.slug)+"/"+encodeURIComponent(data.id)+
+      "/preview?business="+encodeURIComponent(business);
+    const previous=lastAd?.path===path ? lastAd : null;
+    try {
+      const response=await fetch(path,{signal:controller.signal,cache:"no-store",redirect:"error",
+        credentials:"omit",headers:previous?.tag ? {"If-None-Match":previous.tag} : {}});
+      if (!valid()) return;
+      const tag=response.headers.get("ETag");
+      const reuse=response.status===304 && previous?.tag && previous.tag===tag;
+      if (!reuse && (response.status!==200 || response.headers.get("Content-Type")!=="image/jpeg"))
+        throw Error();
+      const blob=reuse ? previous.blob : await response.blob();
+      if (!valid()) return;
+      const image=make("img",null,"fp-ad");
+      image.alt=[data.name,data.price,data.description,"Shop on StoreNest"].filter(Boolean).join(" · ");
+      image.src=imageUrl=URL.createObjectURL(blob);
+      await image.decode();
+      if (!valid()) return;
+      if (image.naturalWidth!==1200 || image.naturalHeight!==1200) throw Error();
+      lastAd={path,tag,blob};
+      const link=purchase(data);
+      link.replaceChildren(image);
+      status.replaceWith(link);
+    } catch {
+      if (!valid()) return;
+      lastAd=null;
+      status.textContent="Advertisement unavailable. Close and reopen Preview to try again.";
+      photo(post,data);
+      post.append(purchase(data,"View product on StoreNest ↗"));
+    }
   }
 
   function render() {

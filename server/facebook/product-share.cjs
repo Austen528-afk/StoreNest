@@ -82,7 +82,9 @@ module.exports = async function productShare(req,res) {
     return send(405,"Method not allowed.");
   }
   const {slug,item,art}=req.query;
-  if (art!==undefined && (typeof art!=="string" || !/^[a-f0-9]{64}[.]jpg$/.test(art))) return missing();
+  const preview=art==="preview";
+  if (preview && (typeof req.query.business!=="string" || !UUID.test(req.query.business))) return missing();
+  if (!preview && art!==undefined && (typeof art!=="string" || !/^[a-f0-9]{64}[.]jpg$/.test(art))) return missing();
   if (typeof slug!=="string" || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(slug) ||
       typeof item!=="string" || !UUID.test(item)) return missing();
   try {
@@ -103,10 +105,17 @@ module.exports = async function productShare(req,res) {
         product?.id!==item || product.business_id!==store.id || product.item_type!=="product" ||
         product.is_available!==true || !product.name?.trim() || typeof product.price!=="number" ||
         !Number.isFinite(product.price) || product.price<0) return missing();
+    if (preview && store.id!==req.query.business) return missing();
     const image=await productImage(product,signal);
-    if (!image || (art && art!==image.version)) return missing();
+    if (!image || (art && !preview && art!==image.version)) return missing();
     if (art) {
-      const jpeg=await generate(art,product,image.bytes);
+      // Only reuse the dashboard's last raster after rechecking visibility and photo bytes.
+      if (preview) {
+        const tag='"'+image.version+'"';
+        res.setHeader("ETag",tag);
+        if (req.headers["if-none-match"]===tag) return send(304);
+      }
+      const jpeg=await generate(image.version,product,image.bytes);
       res.setHeader("Content-Type","image/jpeg");
       res.setHeader("Content-Length",String(jpeg.length));
       return send(200,jpeg);

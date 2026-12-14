@@ -20,9 +20,9 @@ function fixture(t) {
     if (url.includes("/rest/v1/")) return Response.json(f.rows);
     return new Response(f.bytes,{status:200});
   });
-  f.request=async(method="GET",query={})=>{
+  f.request=async(method="GET",query={},headers={})=>{
     const res={headers:{},setHeader(k,v){this.headers[k]=v},end(html){this.html=html}};
-    await handler({method,headers:{host:"attacker.invalid",authorization:"Bearer fake",cookie:"session=fake"},
+    await handler({method,headers:{host:"attacker.invalid",authorization:"Bearer fake",cookie:"session=fake",...headers},
       query:{operation:"product-share",slug:"dinos",item,...query}},res);
     return res;
   };

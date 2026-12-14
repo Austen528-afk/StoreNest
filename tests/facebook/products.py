@@ -3,9 +3,9 @@ Use a trusted snapshot [business, products] of at least two public fixed-price
 products, with primary images saved next to the JSON under their item UUIDs.
 Every request is intercepted. No auth, publication, mutation or external traffic.
 """
-import json,os
+import json,os,subprocess,base64
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,parse_qs
 from playwright.sync_api import sync_playwright
 import sys
 from tempfile import mkdtemp
@@ -22,9 +22,27 @@ errors=[];calls=[]
 check_state='unverified'
 post_number=87
 pilot=dict(phase='unpublished',version='0',pageId='123456',itemId=a[0]['id'])
+ad_results={}
+ad_requests=[]
+fail_ad=False
 def route(r):
  global post_number
  u=r.request.url; path=urlsplit(u).path.lstrip('/')
+ if path.startswith("advert/"):
+  _,slug,item_id,art=path.split("/")
+  business=parse_qs(urlsplit(u).query)["business"][0]
+  assert business==d["id"] and art=="preview" and slug==d["slug"]
+  assert "authorization" not in r.request.headers
+  if fail_ad:return r.fulfill(status=503,body="failed")
+  item=next(i for i in a if i["id"]==item_id)
+  tag=r.request.headers.get("if-none-match")
+  payload=json.dumps(dict(store=d,item=item,photo=str(source.parent/item_id),
+    query=dict(slug=slug,item=item_id,business=business,art=art),tag=tag))
+  if payload not in ad_results:
+   ad_results[payload]=json.loads(subprocess.check_output(["node","tests/facebook/preview-fixture.cjs"],input=payload.encode()))
+  result=ad_results[payload]
+  ad_requests.append((item_id,result["status"]))
+  return r.fulfill(status=result["status"],headers=result["headers"],body=base64.b64decode(result["body"]))
  if u in images:return r.fulfill(path=source.parent/images[u],content_type='image/jpeg')
  if u.startswith(url) and '..' not in path and Path(path).is_file():return r.fulfill(path=path)
  if path=='api/facebook/oauth/start':
@@ -177,8 +195,9 @@ with sync_playwright() as w:
   assert c.locator('button').last.is_disabled()==(i!=0)
   c.locator('button').first.click()
   p.wait_for_selector('#fpDialog[open]')
-  assert item['name'] in p.inner_text('#fpPost') and 'StoreNest' in p.inner_text('#fpPost')
-  assert (item.get('description') or '').strip() in p.text_content('#fpPost')
+  p.wait_for_selector('#fpPost .fp-ad')
+  assert item['name'] in p.get_attribute('#fpPost .fp-ad','alt')
+  assert not p.locator('#fpPost p').count()
   link=p.get_attribute('#fpPost a','href')
   assert 'slug='+d['slug']+'&item='+item['id'] in link
   if i==0:
@@ -191,13 +210,59 @@ with sync_playwright() as w:
  p.evaluate("document.documentElement.dataset.theme='dark'")
  snap('Mobile-dark')
  p.locator('#fpList button').first.click()
- p.wait_for_timeout(300);p.screenshot(path=output/'Mobile-preview.png')
+ p.wait_for_selector('#fpPost .fp-ad')
+ p.screenshot(path=output/'Mobile-preview.png')
  p.click('#fpClose')
  assert p.evaluate('fbProducts.scrollWidth<=fbProducts.clientWidth')
+ def open_ad(i):
+  p.locator('#fpList article').nth(i).locator('button').first.click()
+  p.wait_for_selector('#fpPost .fp-ad')
+  assert ad_requests[-1][0]==a[i]['id']
+  assert p.evaluate("""()=>{
+    const img=fpPost.querySelector('.fp-ad'), rect=img.getBoundingClientRect();
+    return img.naturalWidth===1200 && img.naturalHeight===1200 &&
+      Math.abs(rect.width-rect.height)<1 && rect.bottom<=innerHeight && rect.top>=0 &&
+      fpDialog.scrollWidth<=fpDialog.clientWidth && !fpPost.querySelector('button');
+  }"""),(i,p.viewport_size)
+ for width,height in [(1440,960),(390,844),(320,640)]:
+  p.set_viewport_size(dict(width=width,height=height))
+  for theme in ['light','dark']:
+   p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+   for i,item in enumerate(a):
+    open_ad(i)
+    p.screenshot(path=output/f'Ad-{i}-{width}-{theme}.png',animations="disabled")
+    p.click('#fpClose')
+   print("PASS ads",len(a),width,theme,flush=True)
+ open_ad(len(a)-1)
+ assert ad_requests[-1][1]==304,ad_requests[-1]
+ p.click('#fpClose')
+ fail_ad=True
+ p.locator('#fpList button').first.click()
+ p.wait_for_selector('#fpPost .fp-image')
+ assert p.locator('#fpPost .fp-image').get_attribute('src')==a[0]['image_url']
+ assert 'Advertisement unavailable' in p.inner_text('#fpPost')
+ p.click('#fpClose')
+ fail_ad=False
+ open_ad(0)
+ def bitmap():
+  return p.evaluate("""()=>{const c=document.createElement('canvas'); c.getContext('2d').drawImage(fpPost.querySelector('.fp-ad'),0,0,300,150);return c.toDataURL()}""")
+ original=bitmap()
+ p.click('#fpClose')
+ for k,v in [('price',a[0]['price']+1),('description','Updated description')]:
+  old=a[0][k]
+  a[0][k]=v
+  open_ad(0)
+  assert ad_requests[-1][1]==200 and bitmap()!=original
+  p.click('#fpClose')
+  a[0][k]=old
+ open_ad(0)
+ assert bitmap()==original
+ print('PASS reuse, failure recovery, price and description invalidation')
  p.evaluate("""()=>{mode='slow';fpRefresh.click();currentBusiness={id:'B'};businessSelect.value='B';dispatchEvent(new Event('storenest:business-selection-ready'))}""")
  p.wait_for_function("fpTotal.textContent==='0'")
  p.wait_for_timeout(900)
  assert p.inner_text('#fpTotal')=='0'
+ assert not p.locator('#fpDialog[open], #fpPost img').count()
  assert not p.locator('#fpList article').count()
  p.evaluate("currentBusiness=biz;businessSelect.value=biz.id; mode='err';fpRefresh.click()")
  p.wait_for_function("fpState.textContent.includes('Could not')")

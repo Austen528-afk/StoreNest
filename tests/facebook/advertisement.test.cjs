@@ -81,3 +81,51 @@ test("long unbroken text, malicious SVG and missing descriptions in both layouts
   product.description="View product details on StoreNest.";
   assert.deepEqual(fallback,await render(product,png));
 });
+
+test("dashboard and shopping link use identical artwork and revalidate before reuse",async t=>{
+  const f=fixture(t);
+  f.bytes=jpeg;
+  const query={business,art:"preview"};
+  const art=version(await f.request());
+  const publishedImage=await f.request("GET",{art});
+  const result=await f.request("GET",query);
+  assert.equal(result.statusCode,200);
+  assert.deepEqual(result.html,publishedImage.html);
+  assert.equal(result.headers.ETag,'"'+art+'"');
+  const headers={"if-none-match":result.headers.ETag};
+  const renderer=t.mock.method(require("../../server/facebook/advertisement.cjs"),"render");
+  const cached=await f.request("GET",query,headers);
+  assert.equal(cached.statusCode,304);
+  assert.equal(cached.html,undefined);
+  assert.equal(renderer.mock.callCount(),0);
+  for (const change of [()=>f.product.price++,()=>f.product.description="new",()=>f.bytes=png]) {
+    change();
+    const fresh=await f.request("GET",query,headers);
+    assert.equal(fresh.statusCode,200);
+    assert.notDeepEqual(fresh.html,result.html);
+    assert.notEqual(fresh.headers.ETag,headers["if-none-match"]);
+    headers["if-none-match"]=fresh.headers.ETag;
+  }
+});
+
+test("cached preview cannot bypass business, ownership or availability checks",async t=>{
+  const f=fixture(t);
+  f.bytes=jpeg;
+  const query={art:"preview",business};
+  const headers={"if-none-match":(await f.request("GET",query)).headers.ETag};
+  const before=f.calls.length;
+  for (const id of [undefined,owner,"bad",[business]]) {
+    assert.equal((await f.request("GET",{...query,business:id},headers)).statusCode,404);
+  }
+  assert.equal(f.calls.length,before+1);
+  f.product.is_available=false;
+  assert.equal((await f.request("GET",query,headers)).statusCode,404);
+  f.product.is_available=true;
+  f.store.is_published=false;
+  assert.equal((await f.request("GET",query,headers)).statusCode,404);
+  f.store.is_published=true;
+  f.product.business_id=owner;
+  assert.equal((await f.request("GET",query,headers)).statusCode,404);
+  f.rows=[];
+  assert.equal((await f.request("GET",query,headers)).statusCode,404);
+});
