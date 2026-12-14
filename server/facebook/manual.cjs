@@ -18,18 +18,18 @@ function display(row) {
 }
 
 function content(item,owner) {
-  if (!item?.slug || !item.name || item.price==null || !Number.isFinite(Number(item.price))) return;
+  if (item?.slug!=="dinos" || item.name!=="King Kota" || Number(item.price)!==25) return;
   const media = item.media?.[0];
   const url = (typeof media==="string" ? media : media?.url) || item.image;
   const prefix = "https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+owner+"/"+BUSINESS+"/";
   if (typeof url!=="string" || !url.startsWith(prefix) ||
       !/^[\w-]+\.(?:jpe?g|png)$/i.test(url.slice(prefix.length))) return;
-  const link = new URL("https://storenest-eight.vercel.app/storefront.html");
-  link.searchParams.set("slug",item.slug);
-  link.searchParams.set("item",ITEM);
-  const caption = [item.name+" · R"+Number(item.price).toFixed(2),item.description?.trim(),link.href]
-    .filter(Boolean).join("\n\n");
-  return {url,caption};
+  // Bind confirmation to the current catalogue values and the link-post format.
+  // Neither the destination nor any Open Graph overrides come from the browser.
+  const path="/shop/"+item.slug+"/"+ITEM;
+  const details=["feed",path,item.name,"R"+Number(item.price).toFixed(2),item.description?.trim() || "",url];
+  return {link:require("./origin.cjs").origin+path,
+    digest:createHash("sha256").update(JSON.stringify(details)).digest("hex")};
 }
 
 // A timed-out write may have succeeded. Never retry it, even after a cold start.
@@ -42,7 +42,7 @@ async function graph(token,path,method="GET",form) {
     const data = await res.json();
     if (res.ok && data && !data.error) return {data};
     return {transient:data?.error?.is_transient===true,code:data?.error?.code,sub:data?.error?.error_subcode,status:res.status,
-      rejected:res.status>=400 && res.status<500 && !data?.error?.is_transient &&
+      rejected:data?.id==null && data?.post_id==null && data?.success!==true && res.status>=400 && res.status<500 && !data?.error?.is_transient &&
         [10,100,190,200].includes(data?.error?.code)};
   } catch { return {}; }
 }
@@ -77,9 +77,10 @@ async function listedOnPage(token,id,edge) {
   return null;
 }
 
-module.exports = async function manual(body,owner,rpc) {
+module.exports = async function manual(body,owner,rpc,readOnly=false) {
   const action=body.action;
   const listing=action==="publications";
+  if (readOnly && !listing) return {error:"read_only"};
   if (body.businessId!==BUSINESS || (!listing && (body.itemId!==ITEM || body.pageId!==PAGE)))
     return listing ? {eligible:false} : {error:"outside_pilot"};
   const params={p_business:BUSINESS,p_owner:owner,p_item:ITEM,p_page:PAGE};
@@ -92,6 +93,8 @@ module.exports = async function manual(body,owner,rpc) {
     return true;
   }
   if (!await step("status")) return listing ? {eligible:false} : {error:"outside_pilot"};
+  // The authenticated preview must never reconcile or archive a post.
+  if (readOnly) return display(row);
   // A durable DELETE acknowledgement needs only the guarded archive transition.
   // A stale version or changed connection must never clear a replacement post.
   async function finishRemoval() {
@@ -122,18 +125,19 @@ module.exports = async function manual(body,owner,rpc) {
 
     if (action==="publish") {
       if (!await step("publish")) return conflict;
-      const photo=content(row.product,owner);
-      if (!photo || createHash("sha256").update(JSON.stringify([photo.caption,photo.url])).digest("hex")!==body.digest) {
+      const product=content(row.product,owner);
+      if (!product || product.digest!==body.digest) {
         await step("cancel");
         return {error:"product_changed"};
       }
-      const response=await graph(token,PAGE+"/photos","POST",new URLSearchParams({...photo,published:"true"}));
+      const response=await graph(token,PAGE+"/feed","POST",new URLSearchParams({link:product.link,published:"true"}));
       if (response.rejected) {
         if (!await step("cancel")) return pending;
         return {error:response.code===190?"access_required":"meta_rejected"};
       }
-      // A photo ID alone is not a post ID.
-      const id=response.data?.post_id;
+      // Feed returns a Page-scoped id. Never substitute a photo or conflicting ID.
+      const id=response.data?.id;
+      if (response.data?.post_id!=null || response.data?.success===false) return pending;
       if (!postId(id) || !await step("record",id)) return pending;
     }
     if (!postId(row.post)) return pending;

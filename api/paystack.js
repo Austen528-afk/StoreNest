@@ -10,6 +10,7 @@ const paystackRouter = createPaystackRouter();
 // All original Paystack operations still use the original router unchanged.
 module.exports = async function storeNestApiRouter(req, res) {
   const operation = req?.query?.operation;
+  if (operation === "product-share") return require("../server/facebook/product-share.cjs")(req,res);
   if (operation === "facebook-callback") return facebookCallback(req,res);
   if (operation === "facebook-pages" || operation === "facebook-start") {
     if (req.method === "POST" && req.body === undefined) {

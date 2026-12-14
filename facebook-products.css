@@ -44,7 +44,16 @@ html[data-theme="dark"] :is(#fbProducts,#fbPermissions) {
 #fbProducts a{color:var(--fp-green);font-size:13px;text-decoration:underline;overflow-wrap:anywhere}
 #fbProducts .fp-buttons{margin-top:12px}
 #fbProducts .fp-buttons button:first-child{background:var(--fp-ink);color:var(--fp-bg)}
-#fbProducts #fpDialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;max-height:90dvh;overflow:auto;width:min(512px,95vw);background:var(--fp-bg);color:var(--fp-ink);padding:18px;border:1px solid var(--fp-line);border-radius:18px}
+#fbProducts #fpDialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;max-height:96dvh;overflow:auto;width:min(620px,96vw);background:var(--fp-bg);color:var(--fp-ink);padding:18px;border:1px solid var(--fp-line);border-radius:18px}
+#fbProducts #fpPost{padding:0;overflow:hidden}
+#fbProducts #fpPost .fp-account{padding:10px 14px}
+#fbProducts #fpPost p,#fbProducts #fpPost .fp-image+a{display:block;margin:10px 14px}
+#fpPost a:has(.fp-ad){display:block;background:white}
+#fpPost .fp-ad{display:block;width:min(100%,max(260px,calc(96dvh - 222px)));height:auto;object-fit:contain;margin:auto}
+@media(max-width:550px){
+ #fbProducts #fpDialog{padding:10px}
+ #fbProducts #fpDialog h4{font-size:15px}
+}
 #fpDialog::backdrop{background:#051f1aa6}
 #fbProducts #fpPost p{white-space:pre-wrap;color:inherit;font-size:15px}
 #fbProducts #fpPost .fp-image{margin-top:14px;max-height:38vh}

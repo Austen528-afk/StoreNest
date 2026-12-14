@@ -2,7 +2,7 @@
 const { randomBytes, createHash } = require("node:crypto");
 const BASE = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
 const PUBLIC_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
-const REDIRECT = "https://storenest-eight.vercel.app/api/facebook/oauth/callback";
+const {redirect:REDIRECT, acceptsRedirect} = require("./origin.cjs");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function reply(res,code,body){
@@ -45,7 +45,7 @@ module.exports = async function facebookStart(req,res) {
    if(!response.ok)return reply(res,response.status===403?403:response.status===401?401:400,{error:"facebook_authorization_unavailable"});
    const data=await response.json();
    const config=Array.isArray(data)?data[0]:data;
-   if(!config || !/^\d{5,30}$/.test(config.meta_app_id||"") || config.oauth_redirect_url!==REDIRECT)
+   if(!config || !/^\d{5,30}$/.test(config.meta_app_id||"") || !acceptsRedirect(config.oauth_redirect_url))
      return reply(res,503,{error:"facebook_configuration_invalid"});
    const url=new URL("https://www.facebook.com/v23.0/dialog/oauth");
    url.searchParams.set("client_id",config.meta_app_id);

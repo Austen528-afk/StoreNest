@@ -1,0 +1,8 @@
+html,body{overflow:auto;height:auto;min-height:100%}
+#pilot{height:auto;min-height:100dvh}
+#pilot:has(#ownerWorkspace:not([hidden])){width:min(1280px,96%)}
+#pilot .top-actions button{width:auto;margin:0}
+#pilot #authStatus{font-size:14px;line-height:1.45;margin:16px 0 0}
+#ownerWorkspace{min-width:0;padding-block:18px}
+#pilot [hidden],#fbChange,#fbDisconnect,#fbRequest,#facebookConnectButton,#facebookPageOptions,#facebookPageContinue{display:none!important}
+#pilot #socialMediaPlatformsDashboard:not([hidden]){display:flex}

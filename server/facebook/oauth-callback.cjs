@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const SUPABASE_URL = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
 const PUBLISHABLE_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
-const REDIRECT = "https://storenest-eight.vercel.app/api/facebook/oauth/callback";
+const {redirect:REDIRECT, acceptsRedirect} = require("./origin.cjs");
 
 function respond(res, code, message, failure="authorization") {
   res.setHeader("Referrer-Policy","no-referrer");
@@ -45,7 +45,7 @@ module.exports = async function facebookCallback(req,res) {
     stage = "configuration lookup";
     const credentialRows = await rpc("facebook_oauth_credentials",{},key);
     const config = Array.isArray(credentialRows) ? credentialRows[0] : credentialRows;
-    if (!config?.meta_app_id || !config?.meta_app_secret || config.oauth_redirect_url !== REDIRECT) {
+    if (!config?.meta_app_id || !config?.meta_app_secret || !acceptsRedirect(config.oauth_redirect_url)) {
       throw new Error("Meta configuration unavailable");
     }
     stage = "Facebook token exchange";

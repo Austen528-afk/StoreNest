@@ -499,9 +499,16 @@ function manualFixture(t,scenario="") {
   const itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9";
   let post=pageId+"_823", sequence=822;
   const image="https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/photo.jpg";
-  const caption="King Kota · R25.00\n\nChips\n\nhttps://storenest-eight.vercel.app/storefront.html?slug=dinos&item="+itemId;
-  const digest=require("node:crypto").createHash("sha256").update(JSON.stringify([caption,image])).digest("hex");
+  const path="/shop/dinos/"+itemId;
+  const link="https://storenest-eight.vercel.app"+path;
+  const digest=require("node:crypto").createHash("sha256")
+    .update(JSON.stringify(["feed",path,"King Kota","R25.00","Chips",image])).digest("hex");
   const row={phase:"unpublished",version:"0",stamp:"now"};
+  if (scenario==="legacy") {
+    row.phase="published";
+    row.post=post;
+    sequence=823;
+  }
   const writes=[];
   let archiveAttempts=0, removed=false, lag=scenario==="lag";
   const calls=facebookFixture(t,(path,b,page,p,o)=>{
@@ -531,15 +538,22 @@ function manualFixture(t,scenario="") {
     if (path==="me") b.id=pageId;
     if (path==="permissions" && scenario==="missing") b.data[1].status="declined";
     if (path==="debug_token" && scenario==="expired") b.data.expires_at=1;
-    if (path==="photos") {
-      writes.push([o.method,o.body.get("caption"),o.body.get("url"),o.headers.Authorization]);
+    if (path==="feed") {
+      writes.push([o.method,[...o.body],o.headers.Authorization]);
       removed=false;
       if (scenario==="timeout") throw Error("private-user");
       if (scenario==="reject") return Response.json({error:{code:10}},{status:403});
       if (scenario==="500") return Response.json({error:{code:100}},{status:500});
       if (scenario==="photoOnly") return Response.json({id:"823"});
       post=pageId+"_"+(++sequence);
-      return Response.json({id:"123",post_id:scenario==="foreign"?"999_823":post});
+      if (scenario==="legacyResponse") return Response.json({id:"123",post_id:post});
+      if (scenario==="idAndError") return Response.json({id:post,error:{code:10}},{status:403});
+      if (scenario==="conflicting") return Response.json({id:post,post_id:pageId+"_999"});
+      if (scenario==="negativeFeed") return Response.json({id:post,success:false});
+      if (scenario==="missingId") return Response.json({success:true});
+      if (scenario==="revoked") return Response.json({error:{code:190}},{status:400});
+      if (scenario==="invalidJson") return new Response("invalid");
+      return Response.json({id:scenario==="foreign"?"999_823":post});
     }
     if (path==="published_posts" && removed)
       return Response.json({data:scenario==="externalVisible"?[{id:post}]:[]});
@@ -576,15 +590,18 @@ function manualFixture(t,scenario="") {
     assert.doesNotMatch(JSON.stringify(res.body),/private-|access_token|test-secret|test-key|forged/);
     return res.body;
   }
-  return {call,calls,writes,caption,image,post,externalDelete:()=>{removed=true;}};
+  return {call,calls,writes,link,post,externalDelete:()=>{removed=true;}};
 }
 
 test("manual publish, verified link, persistence, exact stored deletion, stale replay and republish",async t=>{
-  const {call,writes,caption,image,post}=manualFixture(t);
+  const {call,writes,calls,link,post}=manualFixture(t);
   assert.equal((await call("publications")).published,false);
   const results=await Promise.all([call("publish"),call("publish")]);
   assert.equal(results.filter(r=>r.published).length,1);
-  assert.deepEqual(writes,[["POST",caption,image,"Bearer private-page"]]);
+  assert.deepEqual(writes,[["POST",[["link",link],["published","true"]],"Bearer private-page"]]);
+  assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
+    ["https://graph.facebook.com/v23.0/1420850784453881/feed"]);
+  assert.equal(calls.find(c=>c.params.p_action==="record").params.p_post,post);
   const saved=await call("publications");
   assert.ok(saved.url.endsWith("/posts/823"));
   assert.equal((await call("publish")).error,"refresh_required");
@@ -613,7 +630,7 @@ for (const scenario of ["missing","expired","wrongOwner","switched"]) test("manu
   assert.ok((await call("publish")).error);
   assert.equal(writes.length,0);
 });
-for (const scenario of ["timeout","500","photoOnly","foreign","draft","wrongPage"]) test("no blind retry: "+scenario,async t=>{
+for (const scenario of ["timeout","500","photoOnly","legacyResponse","conflicting","negativeFeed","missingId","invalidJson","idAndError","foreign","draft","wrongPage"]) test("no blind retry: "+scenario,async t=>{
   const {call,writes}=manualFixture(t,scenario);
   await call("publish");
   assert.equal((await call("publications")).published,false);
@@ -722,4 +739,27 @@ test("external removal still checks all pages before clearing",async t=>{
   externalDelete();
   assert.equal((await call("publications",{reconcile:true})).phase,"unpublished");
   assert.ok(calls.some(c=>c.url.includes("after=opaque%2Bcursor")));
+});
+
+// Include the anonymous product page in the existing Facebook CI job.
+require("./facebook/product-share.cjs");
+
+test("existing photo Page post survives refresh, archives by post ID and can republish as a link",async t=>{
+  const {call,calls,writes,post,link}=manualFixture(t,"legacy");
+  const saved=await call("publications",{reconcile:true});
+  assert.equal(saved.published,true);
+  assert.ok(saved.url.endsWith("/posts/823"));
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("remove")).phase,"unpublished");
+  assert.equal(calls.find(c=>c.path==="facebook_manual_confirm_absent").params.p_post,post);
+  assert.ok((await call("publish",{link:"https://example.invalid",message:"forged"})).url.endsWith("/posts/824"));
+  assert.deepEqual(writes,[["DELETE",post],["POST",[["link",link],["published","true"]],"Bearer private-page"]]);
+  assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
+});
+
+test("revoked authorization during a feed write returns a definite refusal",async t=>{
+  const {call,writes}=manualFixture(t,"revoked");
+  assert.equal((await call("publish")).error,"access_required");
+  assert.equal((await call("publications")).phase,"unpublished");
+  assert.equal(writes.length,1);
 });

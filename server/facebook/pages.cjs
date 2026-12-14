@@ -71,7 +71,7 @@ async function managedPages(userToken) {
     return true;
   }).map(page => ({id: page.id, name: page.name,...portrait(page,userToken)}));
 }
-module.exports = async function facebookPages(req, res) {
+module.exports = async function facebookPages(req, res, readOnlyPage = null) {
   if (req.method !== "POST") return reply(res,405,{error:"method_not_allowed"});
   const key = SERVICE_KEY();
   if (!key) return reply(res,503,{error:"facebook_server_not_ready"});
@@ -91,8 +91,10 @@ module.exports = async function facebookPages(req, res) {
   try {
     const userId = await verifyUser(bearer[1], key);
     if (!userId) return reply(res,401,{error:"sign_in_required"});
+    if (readOnlyPage && !["profile","list","permissions","publications"].includes(body.action))
+      return reply(res,403,{error:"read_only"});
     if (["publications","publish","remove","verifyPost"].includes(body.action)) {
-      const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key));
+      const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key),Boolean(readOnlyPage));
       return reply(res,result.error ? 409 : 200,result);
     }
     if (body.action === "disconnect") {
@@ -107,6 +109,8 @@ module.exports = async function facebookPages(req, res) {
     },key);
     const record = Array.isArray(rows) ? rows[0] : rows;
     if (!record?.access_token) return reply(res,403,{error:"facebook_authorization_required"});
+    if (readOnlyPage && record.selected_page_id!==readOnlyPage)
+      return reply(res,403,{error:"outside_pilot"});
     if (body.action === "permissions") {
       const credentials = await rpc("facebook_oauth_credentials",{},key);
       const config = Array.isArray(credentials) ? credentials[0] : credentials;
@@ -126,7 +130,7 @@ module.exports = async function facebookPages(req, res) {
     }
     const pages = await managedPages(record.access_token);
     if (body.action === "list") {
-      return reply(res,200,{pages,selectedPageId:record.selected_page_id || null});
+      return reply(res,200,{pages:readOnlyPage ? pages.filter(page=>page.id===readOnlyPage) : pages,selectedPageId:record.selected_page_id || null});
     }
     const selected = pages.find(page => page.id === body.pageId);
     if (!selected) return reply(res,403,{error:"page_not_authorized"});

@@ -162,6 +162,7 @@ INSERT INTO primary_expected_functions VALUES
 ('public','confirm_storefront_order_cash_payment','p_order_id uuid','false','authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','40af79884eb88d5327f4c38e270a4f0a'),
 ('public','get_facebook_api_configuration_status','','true','authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','6ab51c3b804a31525eb2e66b9c4d4c0b'),
 ('public','get_my_publisher_commission_records','','false','authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','4d5c08c1b8f3dd7476e07841a19f3399'),
+('public','facebook_server_disconnect','p_business_id uuid, p_user_id uuid','true','postgres:EXECUTE,service_role:EXECUTE','a99ce035fffe525db2f76ce9e77eeef2'),
 ('public','get_my_publisher_commission_summary','','false','authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','0d0a8264afe058cbf5ee367a756d45ee'),
 ('public','get_platform_admin_publisher_commission_report','','false','authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','853143bc0928398054649c92eeee04fd'),
 ('public','get_service_booking_progress','p_booking_id uuid, p_tracking_token uuid','false','anon:EXECUTE,authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE','a86a3a97a5ae0ca78e109fcdd34a56b4'),
