@@ -1167,6 +1167,43 @@ body[data-store-category="home-living"] #catalog .art:has(img) img{
 <script src="/product-customization.js"></script>
 <link rel="stylesheet" href="/payment-selection.css">
 <script defer src="/payment-selection.js"></script>
+<style>
+/* Keep the Netlify Free badge visible in its own space below storefront controls.
+   The collapsed frame is 64px tall. Leave an extra 8px for touch clearance. */
+html:has(iframe#nl-badge-frame:not([hidden])) {
+  --badge-space: calc(72px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: var(--badge-space);
+}
+html:has(iframe#nl-badge-frame:not([hidden])) .page {
+  padding-bottom: var(--badge-space);
+}
+html:has(iframe#nl-badge-frame:not([hidden])) :is(#galleryDialog, #cartBackdrop, #checkoutProfileGate, .booking-backdrop) {
+  bottom: var(--badge-space);
+  box-shadow: 0 var(--badge-space) 0 #10171d;
+}
+html:has(iframe#nl-badge-frame:not([hidden])) :is(.checkout-profile-dialog, .booking-panel) {
+  max-height: 100%;
+}
+html:has(iframe#nl-badge-frame:not([hidden])) .booking-backdrop {
+  grid-template-rows: minmax(0,1fr);
+}
+html:has(iframe#nl-badge-frame:not([hidden])) #galleryDialog.gallery-photo-only .gallery-panel {
+  height: 100%;
+}
+html:has(iframe#nl-badge-frame:not([hidden])) .storenest-chat-launcher {
+  bottom: var(--badge-space);
+}
+@media (min-width:821px) and (pointer:fine), (min-width:1101px) {
+  html:has(iframe#nl-badge-frame:not([hidden])) #galleryDialog .gallery-panel {
+    max-height: 100%;
+  }
+}
+@media (max-width:820px), (pointer:coarse) and (max-width:1100px) {
+  html:has(iframe#nl-badge-frame:not([hidden])) #galleryDialog.gallery-backdrop {
+    padding-bottom: 0;
+  }
+}
+</style>
 </head>
 <body data-page-kind="storefront">
 <div class="page">
