@@ -100,3 +100,29 @@ The only Netlify function handles public shopping and product images. Use
 STORENEST_PUBLIC_ORIGIN for that function as in the original public pilot.
 No login callback, database change, Facebook API route or payment route is
 needed. To roll back, restore the previous public deployment.
+
+## Facebook republication acceptance (DINOS)
+
+- [x] Verify removal of the first shopping link in publication history.
+- [x] Identify the replacement photo from the legacy Vercel dashboard.
+- [ ] Approve and release the feed reservation and the matching handler.
+- [ ] Verify the generated card on Facebook and follow the King Kota link.
+- [ ] Verify one active post, archived removal and refreshed counters after republication.
+- [ ] Confirm final owner acceptance.
+
+Use the existing Netlify business dashboard for publication. The older
+Vercel deployment sends a captioned photo. Deploying the Netlify handler
+alone cannot retire that writer because both deployments share the ledger.
+
+After explicit release approval, pause manual publishing and verify no requests
+are in flight. Apply only server/facebook/feed-reservation.sql to the existing
+production database, then release the matching Netlify handler. During the
+transition, older publishers receive a conflict. Reads and removals still work.
+No credentials, OAuth redirects or existing rows change. Do not re-run manual.sql.
+If release fails, keep publishing paused and the guard in place until the
+matching handler is restored. Never retry an uncertain Facebook write.
+
+For physical acceptance, inspect the current Page post before removal. Confirm
+absence and the archived post ID before publishing once from the Netlify
+dashboard. Check the generated image, green shopping label, product destination,
+and count after refresh. A successful Graph write alone does not verify the card.

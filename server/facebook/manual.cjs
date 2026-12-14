@@ -124,7 +124,9 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
     if (!check.ready || !token) return denied();
 
     if (action==="publish") {
-      if (!await step("publish")) return conflict;
+      // The older photo publisher shares this ledger. Only the feed handler
+      // can reserve a new post. Never retry with the legacy action.
+      if (!await step("publish_feed_v1")) return conflict;
       const product=content(row.product,owner);
       if (!product || product.digest!==body.digest) {
         await step("cancel");

@@ -526,7 +526,8 @@ function manualFixture(t,scenario="") {
         return Response.json(null);
       if (p.p_action==="status") return Response.json(row);
       if (p.p_version!==row.version) return Response.json(null);
-      const transitions={publish:"publishing",record:"checking",verified:"published",remove:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
+      if (p.p_action==="publish" || (scenario==="oldLedger" && p.p_action==="publish_feed_v1")) return Response.json(null);
+      const transitions={publish_feed_v1:"publishing",record:"checking",verified:"published",remove:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
       row.version=String(+row.version+1);
       row.phase=p.p_action==="cancel" && row.phase==="removing" ? "published" : transitions[p.p_action];
       if (p.p_post) row.post=p.p_post;
@@ -612,11 +613,24 @@ test("manual publish, verified link, persistence, exact stored deletion, stale r
   const second=await call("publish");
   assert.equal(second.published,true);
   assert.ok(second.url.endsWith("/posts/824"));
+  assert.deepEqual(writes[2],writes[0]);
+  assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
+    Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/feed"));
+  assert.equal(calls.filter(c=>c.params.p_action==="publish_feed_v1").length,2);
+  assert.equal((await call("publications")).url,second.url);
+  assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
   assert.equal((await call("remove")).phase,"unpublished");
   assert.equal((await call("publications")).url,null);
   assert.equal(writes.length,4);
   assert.deepEqual(writes[3],["DELETE",saved.pageId+"_824"]);
+});
+test("older ledger cannot cause a fallback to photo publishing",async t=>{
+  const {call,calls,writes}=manualFixture(t,"oldLedger");
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("publications")).published,false);
+  assert.equal(calls.some(c=>c.params.p_action==="publish"),false);
+  assert.deepEqual(writes,[]);
 });
 test("manual requests reject substituted business, item, Page or changed preview",async t=>{
   const {call,writes}=manualFixture(t);
