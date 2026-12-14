@@ -22,12 +22,16 @@ def query(op):
     assert op=="read"
     return [business]
 stamps=[]
+mode="connected"
 valid=False
 def intercept(route):
     global valid
     req=route.request
     url=urlsplit(req.url)
     path=url.path
+    if path.startswith("/api/"):
+        stamps.append("unexpected API request")
+        return route.abort()
     if path=="/rest/v1/business_items" and valid:
         if req.method=="GET":return route.fulfill(json=items,headers={"access-control-allow-origin":origin})
     for item in items:
@@ -58,8 +62,13 @@ def intercept(route):
             stamps.append("write")
             return reply(None)
         if path.startswith("/rest/v1/rpc/facebook_"):
+            stamps.append(path)
             own=query("read")[0]
             linked=own["slug"]=="dinos" and req.post_data_json["p_business_id"]==own["id"]
+            if mode=="denied":return reply({},403)
+            if mode=="missing":linked=False
+            if path.endswith("facebook_oauth_connection_status"):
+                return reply([dict(is_authorized=linked,authorized_at="2026-01-01T12:00:00Z")])
             return reply([dict(is_authorized=linked,selected_page_id='1420850784453881' if linked else None,selected_page_name='StoreNest' if linked else None)])
         if path=="/rest/v1/businesses":
             if parse_qs(url.query).get("owner_id")==["eq."+uid]:
@@ -68,20 +77,6 @@ def intercept(route):
             return reply([])
         return reply([])
     if url.hostname=="storenest-test.netlify.app":
-        if path=="/api/storefront-config":
-            return route.fulfill(json=dict(environment="production",url="https://cypbjzbagezdelmemuhb.supabase.co",
-                publishableKey="sb_publishable_synthetic_fixture",paystackEnabled=False))
-        if path=="/api/facebook/pages":
-            own=query("read")[0]
-            if not valid or req.headers.get("authorization")!="Bearer "+token or req.post_data_json.get("businessId")!=own["id"] or own["slug"]!="dinos":
-                return route.fulfill(status=403,json={})
-            action=req.post_data_json["action"]
-            if action=="publications":return route.fulfill(json=dict(phase="unpublished",version="0",published=False,itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9",pageId="1420850784453881"))
-            if action=="profile": return route.fulfill(json={"name":"Isolated owner"})
-            if action=="list": return route.fulfill(json={"pages":[{"id":"1420850784453881","name":"StoreNest"}],"selectedPageId":"1420850784453881"})
-            return route.fulfill(status=403,json={})
-        if path=="/api/facebook/oauth/start":
-            return route.fulfill(json={"available":False})
         file=(root/path.lstrip("/")).resolve()
         if file.is_relative_to(root) and file.is_file():
             if path=="/business-owner.html":
@@ -109,13 +104,23 @@ try:
             p.fill("#loginPassword","isolated-owner")
             p.click("#loginForm [type=submit]")
         def verify():
-            wait("currentBusiness?.name==='DINOS' && fbAccount.textContent.includes('Isolated owner') && fbSelected.textContent.includes('StoreNest') && fpList.children.length===7")
+            wait("currentBusiness?.name==='DINOS' && fbStatus.textContent==='Connection saved' && fbSelected.textContent.includes('1420850784453881') && fbSelected.textContent.includes('StoreNest') && fpList.children.length===7")
             assert p.locator('#fpList button[data-kind]:disabled').count()==7
             assert p.locator('#fbDisconnect').is_hidden()
-            assert p.locator('#fpPublished').inner_text()=="0"
+            assert p.locator('#fpPublished').inner_text()=="—"
             print("PASS DINOS, seven products, StoreNest Page, locked controls")
         login()
         verify()
+        mode="missing"
+        p.click("#facebookRefresh")
+        wait("fbStatus.textContent==='Not connected' && fbSelected.hidden")
+        mode="denied"
+        p.click("#facebookRefresh")
+        wait("fbStatus.textContent==='Status unavailable' && fbSelected.hidden")
+        mode="connected"
+        p.click("#facebookRefresh")
+        verify()
+        print("PASS no connection, RPC denial, stale Page cleared and restored")
         p.set_viewport_size({"width":390,"height":844})
         p.reload()
         verify()
@@ -134,7 +139,7 @@ try:
         wait("authStatus.textContent.includes('Could not verify')")
         assert p.evaluate("!currentUser && !currentBusiness && socialMediaPlatformsDashboard.hidden")
         print("PASS revoked session and foreign owner blocked")
-        assert not errors and not stamps
+        assert not errors and set(stamps)=={"/rest/v1/rpc/facebook_oauth_connection_status","/rest/v1/rpc/facebook_page_selection_status"}
         b.close()
 finally:
     shutil.rmtree(root)

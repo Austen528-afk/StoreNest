@@ -12,20 +12,32 @@ function between(start,end){
   return source.slice(a,b);
 }
 const login=between('<form class="auth-view" data-view="login"','</form>').split("\n").filter(l=>!l.includes("data-switch=")).join("\n");
-const social=between('<section class="dashboard-section" data-section-view="social-media-platforms"','<article class="panel settings-panel social-config-card"');
+let social=between('<section class="dashboard-section" data-section-view="social-media-platforms"','<article class="panel settings-panel social-config-card"');
+social=social.slice(0,social.indexOf('<article id="fbPermissions"'))+social.slice(social.indexOf('<article id="fbProducts"'));
 if(/<script|on\w+=["']|<iframe/i.test(login+social))throw Error("Unexpected active markup");
 const auth=JSON.parse(between("let STORE_AUTH=",";").split("=")[1].replace(/(url|publishableKey):/g,'"$1":'));
 if(auth.url!=="https://cypbjzbagezdelmemuhb.supabase.co"||!auth.publishableKey.startsWith("sb_publishable_"))throw Error("Public client settings required");
 const out=execFileSync(process.execPath,["netlify/build.cjs","--test-output"],{encoding:"utf8"}).trim();
 const write=(file,data)=>fs.writeFileSync(path.join(out,file),data);
 write("sdk.js",sdk);
-for(const file of ["facebook-pages.js","facebook-oauth.js","facebook-products.css"])write(file,read(file));
+for(const file of ["facebook-pages.js","facebook-products.css"])write(file,read(file));
 function once(text,from,to){
   if(text.split(from).length!==2)throw Error("Owner integration changed: "+from);
   return text.replace(from,to);
 }
 let products=once(read("facebook-products.js"),'action.onclick=()=>prepare(row,operation);','action.disabled=true;');
-products=once(products,'{reconcile:typeof message!=="string" || !message}','{}');
+// This pilot has no private API. Never infer zero publications from a missing ledger.
+function omit(start,end,replacement=""){
+  const a=products.indexOf(start),b=products.indexOf(end,a+1);
+  if(a<0||b<0)throw Error("Unexpected product module");
+  products=products.slice(0,a)+replacement+products.slice(b);
+}
+omit("  const errors={","  let request, lastAd");
+omit("      let status;","      render();",`      unavailable=true;
+      products=Array.from(rows.values(),item=>({data:content(item)}));
+`);
+products=once(products,"Facebook status unavailable. Refresh products before posting.","Publication history is private. Preview is available.");
+if(products.includes("/api/"))throw Error("Unexpected backend route");
 write("facebook-products.js",products);
 const helpers=[
  ["function normalizeCatalogMedia(","function itemMediaList("],
@@ -50,9 +62,9 @@ write("business-owner.html",`<!doctype html><html lang="en"><head><meta charset=
 ${login}</form><select id="businessSelect" hidden disabled aria-label="Current business"></select>
 ${social.replace(/<p id="fpNote">.*?<\/p>/,'<p id="fpNote">Preview only · Facebook changes and checkout are disabled.</p>')}</section></main>
 <script src="/theme.js"></script><script src="/sdk.js"></script><script src="/facebook-pages.js"></script>
-<script src="/facebook-oauth.js"></script><script src="/facebook-products.js"></script><script src="/owner.js"></script></body></html>`);
+<script src="/facebook-products.js"></script><script src="/owner.js"></script></body></html>`);
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'";
-const ownerPolicy=policy+"; connect-src 'self' "+auth.url+"; img-src 'self' blob: data: "+auth.url+" https://*.fbcdn.net https://*.fbsbx.com";
+const ownerPolicy=policy+"; connect-src 'self' "+auth.url+"; img-src 'self' blob: data: "+auth.url+"";
 write("_headers",`/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

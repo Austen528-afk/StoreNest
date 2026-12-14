@@ -11,7 +11,51 @@ let currentUser=null,currentBusiness=null;
     auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:"sn-owner-pilot"}
   });
   let epoch=0,login=false,ending=false,bound=false;
+  const view=window.StoreNestFacebookPages;
+  const badge=el("fbStatus"),note=el("facebookOAuthMessage");
+  function resetConnection(){
+    view.clear();
+    el("fbBusiness").textContent="";
+    badge.textContent="Checking";
+    badge.dataset.tone="";
+    note.textContent="Checking saved Facebook authorization…";
+  }
+  async function savedConnection(run){
+    resetConnection();
+    el("fbBusiness").textContent=currentBusiness.name;
+    const read=async name=>{
+      const {data,error}=await client.rpc(name,{p_business_id:id});
+      if(error||data?.length!==1||typeof data[0]?.is_authorized!=="boolean")throw Error();
+      return data[0];
+    };
+    try{
+      const [account,page]=await Promise.all([read("facebook_oauth_connection_status"),read("facebook_page_selection_status")]);
+      if(run!==epoch)return;
+      if(account.is_authorized!==page.is_authorized)throw Error();
+      if(!account.is_authorized){
+        badge.textContent="Not connected";
+        note.textContent="No saved Facebook authorization for this business.";
+        return;
+      }
+      const when=new Date(account.authorized_at);
+      if(!account.authorized_at||!Number.isFinite(when.getTime()))throw Error();
+      badge.textContent="Connection saved";
+      badge.dataset.tone="ok";
+      note.textContent="Authorized "+when.toLocaleString()+". Live Facebook profile and permissions are not checked here.";
+      el("fbPages").hidden=false;
+      if(page.selected_page_id && page.selected_page_name){
+        view.person(el("fbSelected"),{name:page.selected_page_name},"Page ID · "+page.selected_page_id);
+        el("facebookPageMessage").textContent=page.selected_page_id==="1420850784453881" ?
+          "Saved StoreNest Page" : "Different Page saved. The pilot remains locked.";
+      }else el("facebookPageMessage").textContent="No Page selected.";
+    }catch{
+      if(run!==epoch)return;
+      badge.textContent="Status unavailable";
+      note.textContent="Could not verify both saved records. Refresh status to try again.";
+    }
+  }
   function clear(message){
+    resetConnection();
     epoch++;
     currentUser=currentBusiness=null;
     picker.replaceChildren();
@@ -55,6 +99,7 @@ let currentUser=null,currentBusiness=null;
       form.hidden=true;
       panel.hidden=logout.hidden=false;
       status.textContent=row.name+" · Owner access · Read only";
+      void savedConnection(run);
       if(bound)window.dispatchEvent(new Event("storenest:business-selection-ready"));
       else {
         bound=true;
@@ -83,6 +128,7 @@ let currentUser=null,currentBusiness=null;
     finally{el("loginPassword").value="";login=false;button.disabled=false}
     await verify();
   });
+  el("facebookRefresh").onclick=verify;
   logout.onclick=()=>end("Signed out.");
   window.addEventListener("pageshow",e=>{if(e.persisted)verify()});
   window.addEventListener("pagehide",()=>clear("Checking session…"));

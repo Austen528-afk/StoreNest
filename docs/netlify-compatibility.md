@@ -78,11 +78,12 @@ item ID in the same directory as items.json.
     python tests/facebook/netlify-pilot.py /tmp/sn-sdk/node_modules/@supabase/supabase-js/dist/umd/supabase.js /path/to/items.json
 
 The UI uses the existing public Supabase project URL and publishable key.
-Facebook reads require STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY in the
-site environment. Never set it for local tests or include it in the package.
-This credential bypasses RLS and needs separate owner approval. Do not copy
-payment credentials. No Meta login, permission grant or callback change is
-part of this test. The handler admits only profile, list, permissions and
-publication status reads, without reconciliation. No Facebook writes are
-allowed even for King Kota. If the pilot fails, restore the previous public
-deployment and remove the pilot credential from the site.
+The owner signs in directly with Supabase. Only the existing owner-scoped
+facebook_oauth_connection_status and facebook_page_selection_status RPCs are
+used for the saved connection and selected Page. A saved authorization does
+not prove current Meta access. The private ledger, Facebook identity and live
+permissions are unavailable here. Do not add a service-role or payment key.
+The only Netlify function handles public shopping and product images. Use
+STORENEST_PUBLIC_ORIGIN for that function as in the original public pilot.
+No login callback, database change, Facebook API route or payment route is
+needed. To roll back, restore the previous public deployment.
