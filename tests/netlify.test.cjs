@@ -8,12 +8,12 @@ process.env.STORENEST_PUBLIC_ORIGIN = origin;
 process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY = "synthetic-server-only";
 process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID = "123456";
 const {fixture,item,business} = require("./facebook/share-fixture.cjs");
-const run = async (path,opts) => (await import("../netlify/functions/storenest.mjs")).default(new Request(origin+path,opts));
+const run = async (path,opts) => (await import("../netlify/isolated/storenest.mjs")).default(new Request(origin+path,opts));
 const post = body => ({method:"POST",headers:{"content-type":"application/json"},body});
 
-test("Netlify static build pins the public host and excludes private files",t=>{
-  const env = {STORENEST_PUBLIC_ORIGIN:origin,NETLIFY:"true",URL:origin,CONTEXT:"production"};
-  const build = vars => execFileSync(process.execPath,["netlify/build.cjs","--test-output"],{env:vars,stdio:"pipe"});
+test("Isolated Netlify owner fixture pins the public host and excludes private files",t=>{
+  const env = {NODE_ENV:"test",STORENEST_PUBLIC_ORIGIN:origin,NETLIFY:"true",URL:origin,CONTEXT:"production"};
+  const build = vars => execFileSync(process.execPath,["netlify/isolated/build.cjs","--test-output"],{env:vars,stdio:"pipe"});
   assert.throws(()=>build({...env,CONTEXT:"deploy-preview"}));
   assert.throws(()=>build({...env,STORENEST_PUBLIC_ORIGIN:origin+"/bad"}));
   const root=build(env).toString().trim();
@@ -27,7 +27,7 @@ test("Netlify static build pins the public host and excludes private files",t=>{
 });
 
 test("API routes cannot be selected via query or preview host",async()=>{
-  const {default:handler}=await import("../netlify/functions/storenest.mjs");
+  const {default:handler}=await import("../netlify/isolated/storenest.mjs");
   assert.equal((await handler(new Request("https://other.invalid/api/storefront-config"))).status,404);
   for(const path of ["/api/paystack?operation=facebook-pages","/api/r2-media-migration","/.netlify/functions/storenest","/api/facebook/oauth/callback?code=a&code=b"])
     assert.equal((await run(path)).status,404);
@@ -86,4 +86,68 @@ test("Public crawler URL and JPEG follow trusted origin, business and availabili
   assert.equal((await run(path)).status,404);
   f.rows=[];
   assert.equal((await run(image.pathname)).status,404);
+});
+
+test("Default Netlify build has an exact public allowlist independent of credentials",t=>{
+  const env={STORENEST_PUBLIC_ORIGIN:origin,NETLIFY:"true",CONTEXT:"production",URL:origin,
+    STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY:"private-marker",PAYSTACK_SECRET_KEY:"private-marker"};
+  const build=vars=>execFileSync(process.execPath,["netlify/build.cjs","--test-output"],{env:vars,stdio:"pipe"});
+  assert.throws(()=>build({...env,CONTEXT:"deploy-preview"}));
+  assert.throws(()=>build({...env,URL:"https://wrong.invalid"}));
+  assert.throws(()=>execFileSync(process.execPath,["netlify/isolated/build.cjs"],{env,stdio:"pipe"}));
+  const root=build(env).toString().trim();
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const files=fs.readdirSync(root,{recursive:true}).sort();
+  assert.deepEqual(files,["index.html","storefront.html","catalog.css","catalog.js","sw.js","theme.css","theme.js",
+    "icons","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable.svg","icons/icon.svg"].sort());
+  for(const file of files.filter(p=>p!=="icons")){
+    assert(!fs.readFileSync(root+file).includes("private-marker"));
+  }
+  assert.deepEqual(fs.readdirSync("netlify/functions"),["storenest.mjs"]);
+  const toml=fs.readFileSync("netlify.toml","utf8");
+  assert.match(toml,/publish = "netlify-public"/);
+  assert.match(toml,/functions = "netlify\/functions"/);
+  assert.match(toml,/ignore = "exit 0"/);
+  assert.equal(require("../vercel.json").git.deploymentEnabled["feat/netlify-facebook-compat"],false);
+});
+
+test("Restricted adapter rejects owner, payment, cross-business and write routes before fetch",async t=>{
+  const {default:handler,config}=await import("../netlify/functions/storenest.mjs");
+  assert.deepEqual(config.path,["/shop/:slug/:item","/advert/:slug/:item/:art"]);
+  const mock=t.mock.method(global,"fetch",async()=>{throw Error("Unexpected upstream request")});
+  const id=require("../netlify/preview/items.json")[0];
+  const path="/shop/dinos/"+id;
+  for(const entry of [...require("../vercel.json").rewrites.filter(r=>r.source.startsWith("/api/")).map(r=>r.source),
+    "/api/paystack?operation=facebook-pages","/shop/other/"+id,"/shop/dinos/"+item,
+    "/advert/dinos/"+id+"/preview","/.netlify/functions/storenest","/api/r2-media-status","/business-owner.html"])
+    assert.equal((await handler(new Request(origin+entry))).status,404,entry);
+  for(const method of ["POST","PUT","PATCH","DELETE"])
+    assert.equal((await handler(new Request(origin+path,{method}))).status,404);
+  assert.equal((await handler(new Request("https://other.invalid"+path))).status,404);
+  assert.equal(mock.mock.callCount(),0);
+});
+
+test("Seven public routes use fresh scoped metadata and never forward browser credentials",async t=>{
+  const {default:handler}=await import("../netlify/functions/storenest.mjs");
+  const f=fixture(t);
+  for(const id of require("../netlify/preview/items.json")){
+    f.product.id=id;
+    const path="/shop/dinos/"+id;
+    const page=await handler(new Request(origin+path+"?operation=publish&item=wrong",
+      {headers:{authorization:"Bearer private-marker",cookie:"private-marker"}}));
+    assert.equal(page.status,200);
+    assert.match(page.headers.get("cache-control"),/no-store/);
+    const html=await page.text();
+    assert(html.includes(origin+path)&&html.includes(origin+"/advert/dinos/"+id+"/"));
+    assert(!html.includes("private-marker"));
+    assert(!JSON.stringify(f.calls).includes("private-marker"));
+  }
+  const url=origin+"/shop/dinos/"+f.product.id;
+  f.product.is_available=false;
+  assert.equal((await handler(new Request(url))).status,404);
+  f.product.is_available=true;
+  f.store.is_published=false;
+  assert.equal((await handler(new Request(url))).status,404);
+  f.rows=[];
+  assert.equal((await handler(new Request(url))).status,404);
 });

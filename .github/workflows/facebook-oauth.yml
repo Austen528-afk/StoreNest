@@ -37,6 +37,8 @@ jobs:
       - name: Syntax check
         run: |
           node --check netlify/build.cjs
+          node --check netlify/isolated/build.cjs
+          node --check netlify/isolated/storenest.mjs
           node --check netlify/functions/storenest.mjs
           node --check api/paystack.js
           node --check server/facebook/oauth-start.cjs

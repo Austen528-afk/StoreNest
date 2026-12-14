@@ -12,11 +12,27 @@ Use Node 24 on Linux with optional dependencies installed.
     node --test tests/netlify.test.cjs
     STORENEST_PUBLIC_ORIGIN=https://local-test.netlify.app node netlify/build.cjs
 
-Only netlify-public is static output. The build recreates it. The single
-function uses the existing API handlers and production feature gates.
-Preview-only R2 operations stay unavailable. Host aliases fail closed.
-A public shop or advert request still checks catalogue visibility, business,
-photo and revision. Product links, callback and dashboard must use one origin.
+The public build recreates netlify-public from a static allowlist. Its sole
+function accepts GET and HEAD for the seven DINOS shopping and advertisement
+routes listed in netlify/preview/items.json. The shared handler still checks
+business, availability, photo and revision. No environment setting enables
+checkout, OAuth or owner APIs. Keep netlify/isolated outside both output
+directories. Never publish the temporary test output or the repository root.
+
+## Isolated owner verification
+
+Use Python Playwright with Chromium. Install the pinned client outside the repo.
+
+    npm install --prefix /tmp/sn-sdk --ignore-scripts @supabase/supabase-js@2.118.0
+    python tests/facebook/netlify-owner.py /tmp/sn-sdk/node_modules/@supabase/supabase-js/dist/umd/supabase.js
+
+Set CHROMIUM to the local browser executable if needed. The test intercepts
+network requests before loading the owner page. Do not sign into a real account
+to run this test. Login and session restoration can register an owner profile.
+A future authenticated deployment needs separate approval, a restricted owner
+build and an isolated auth configuration. The current public CSP deliberately
+blocks remote auth requests. Verify /business-owner.html and any referral or
+reset return paths in the test Auth allowlist before enabling email flows.
 
 ## Future cutover checks requiring separate approval
 

@@ -1,28 +1,28 @@
 "use strict";
 const fs = require("node:fs");
-const {origin, redirect} = require("../server/facebook/origin.cjs");
+const {origin} = require("../server/facebook/origin.cjs");
 if (!process.env.STORENEST_PUBLIC_ORIGIN ||
     (process.env.NETLIFY && (process.env.CONTEXT !== "production" || process.env.URL !== origin)))
   throw Error("Build requires the explicitly configured primary StoreNest origin");
 
+// The public site is always read-only. No environment switch enables owner routes.
 const out = process.argv[2] === "--test-output"
-  ? fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"sn-static-")) + "/"
+  ? fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"sn-public-")) + "/"
   : "netlify-public/";
 if (out === "netlify-public/") {
   fs.rmSync(out, {recursive:true, force:true});
   fs.mkdirSync(out);
 }
-for (const dir of ["assets","icons"]) fs.cpSync(dir,out+dir,{recursive:true});
-fs.mkdirSync(out+"payments");
-const files = fs.readdirSync(".").filter(name => /^[a-z0-9-]+\.(html|css|js|webmanifest)$/.test(name)
-  && !["hq-messaging-preview.html","r2-preview-test.html"].includes(name));
-files.push("payments/paystack-checkout-flow.js","payments/paystack-owner-capture.js");
-for (const file of files) {
-  let body = fs.readFileSync(file,"utf8");
-  if (["business-owner.html","facebook-oauth.js","r2-media-display.js"].includes(file))
-    body = body.replaceAll("storenest-eight.vercel.app", new URL(origin).hostname);
-  if (file === "facebook-api-config.js")
-    body = body.replace("? row.oauth_redirect_url :", "? "+JSON.stringify(redirect)+" :");
-  fs.writeFileSync(out+file,body);
-}
+fs.mkdirSync(out+"icons");
+for (const icon of ["icon-192.png","icon-512.png","icon-maskable.svg","icon.svg"])
+  fs.copyFileSync("icons/"+icon,out+"icons/"+icon);
+for (const file of ["theme.css","theme.js"]) fs.copyFileSync(file,out+file);
+for (const file of ["index.html","catalog.css","sw.js"])
+  fs.copyFileSync("netlify/preview/"+file,out+file);
+fs.copyFileSync(out+"index.html",out+"storefront.html");
+const ids = require("./preview/items.json");
+if (new Set(ids).size !== 7 || ids.some(id=>!/^[a-f0-9-]{36}$/.test(id)))
+  throw Error("Invalid pilot list");
+fs.writeFileSync(out+"catalog.js","const ids="+JSON.stringify(ids).replaceAll(",",", ")+";\n"+
+  fs.readFileSync("netlify/preview/catalog.js","utf8"));
 console.log(out);
