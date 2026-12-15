@@ -73,3 +73,66 @@ begin
   assert (select ad_format='premium' and post_id is null from private.facebook_manual);
   assert not has_function_privilege('authenticated','public.facebook_manual_step(uuid,uuid,text,uuid,text,uuid,text,timestamptz)','execute');
 end $$;
+
+-- Apply Phase 1 over the accepted lifecycle and its archived posts.
+update public.business_items i set image_url='https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/'||b.owner_id||'/'||b.id||'/a.jpg'
+from public.businesses b where b.id=i.business_id;
+insert into public.business_items
+ select gen_random_uuid(),business_id,'Drink '||n,'product',n,true,'Cold',image_url,media_urls
+ from public.business_items cross join generate_series(1,6) n;
+\ir ../../server/facebook/dinos-products.sql
+do $$
+declare
+  m private.facebook_manual%rowtype;
+  a uuid; b uuid; future uuid:=gen_random_uuid(); other uuid:=gen_random_uuid();
+  stamp timestamptz; x jsonb; y jsonb;
+begin
+  select * into strict m from private.facebook_manual;
+  select authorized_at into stamp from private.facebook_user_authorizations;
+  assert not has_function_privilege('authenticated','public.facebook_dinos_status(uuid,uuid,text)','execute');
+  assert not has_table_privilege('service_role','private.facebook_dinos_catalogue','select');
+  assert jsonb_array_length(public.facebook_dinos_status(m.business_id,m.owner_id,m.page_id))=7;
+  assert public.facebook_dinos_status(m.business_id,other,m.page_id)='[]'::jsonb;
+  assert public.facebook_dinos_status(m.business_id,m.owner_id,'99')='[]'::jsonb;
+  insert into public.businesses values(other,m.owner_id,'other',true);
+  insert into public.business_items select future,business_id,'Future','product',9,true,'Fresh',image_url,media_urls
+    from public.business_items where id=m.item_id;
+  insert into public.business_items select gen_random_uuid(),business_id,'Service','service',25,true,'',image_url,media_urls
+    from public.business_items where id=m.item_id;
+  insert into public.business_items select gen_random_uuid(),other,'Other','product',25,true,'',image_url,media_urls
+    from public.business_items where id=m.item_id;
+  assert jsonb_array_length(public.facebook_dinos_status(m.business_id,m.owner_id,m.page_id))=8;
+  assert public.facebook_dinos_status(other,m.owner_id,m.page_id)='[]'::jsonb;
+  assert (select count(*)=1 from private.facebook_manual);
+  select id into a from public.business_items where name='Drink 1';
+  b:=future;
+  update public.business_items set is_available=false where id=a;
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'publish_premium_v2',a,null,stamp) is null;
+  update public.business_items set is_available=true where id=a;
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'select_standard_v2',a,null,stamp-interval '1 second') is null;
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'select_standard_v2',a,null,stamp);
+  assert x->>'format'='standard';
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'publish_premium_v2',a,null,stamp) is null;
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'publish_standard_v2',(x->>'version')::uuid,null,stamp);
+  y:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'publish_premium_v2',b,null,stamp);
+  assert x->'product'->>'name'='Drink 1' and y->'product'->>'name'='Future';
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'publish_premium_v2',b,null,stamp) is null;
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'record',(x->>'version')::uuid,m.page_id||'_301',stamp);
+  y:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'record',(y->>'version')::uuid,m.page_id||'_302',stamp);
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'verified',(x->>'version')::uuid,null,stamp);
+  y:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'verified',(y->>'version')::uuid,null,stamp);
+  assert x->>'phase'='published' and y->>'phase'='published';
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'remove_v2',(x->>'version')::uuid,null,stamp) is null;
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'remove_v2',(x->>'version')::uuid,null,stamp);
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'ack',(x->>'version')::uuid,null,stamp);
+  x:=public.facebook_manual_confirm_absent(m.business_id,m.owner_id,m.page_id,a,(x->>'version')::uuid,x->>'post',stamp);
+  assert x->>'phase'='unpublished';
+  assert (select ad_format='standard' from private.facebook_publication_history where item_id=a);
+  assert (select phase='published' and version=(y->>'version')::uuid and ad_format='premium' from private.facebook_manual where item_id=b);
+  assert (select version=m.version from private.facebook_manual where item_id=m.item_id);
+  x:=public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,a,'publish_standard_v2',(x->>'version')::uuid,null,stamp);
+  assert x->>'phase'='publishing';
+  update private.facebook_user_authorizations set facebook_user_id='replaced';
+  assert public.facebook_dinos_status(m.business_id,m.owner_id,m.page_id)='[]'::jsonb;
+  assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'remove_v2',(y->>'version')::uuid,null,stamp) is null;
+end $$;

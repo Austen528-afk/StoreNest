@@ -890,3 +890,89 @@ test("removal check never archives a post missing from Facebook",async t=>{
   assert.deepEqual(writes,[]);
   assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_absent"));
 });
+
+test("DINOS manual posts use independent photos, formats, links and removal targets",async t=>{
+  const business="ffb63b63-ecd0-4c34-8136-50af201c1f68", pageId="1420850784453881";
+  const rows=Array.from({length:7},(_,i)=>({
+    item:"00000000-0000-4000-8000-00000000000"+i,version:"v"+i,phase:"unpublished",format:"premium",
+    stamp:"fixture",eligible:true,post:null,product:{slug:"dinos",name:"Drink "+i,price:10+i,description:"Cold "+i,
+      media:["video.mp4",{url:"https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/"+i+".png"}]}
+  }));
+  const writes=[],archive=[];
+  let seq=100;
+  facebookFixture(t,(path,b,page,p,o)=>{
+    if (path==="facebook_dinos_status") return Response.json(rows);
+    if (path==="facebook_manual_step" || path==="facebook_manual_confirm_absent") {
+      const r=rows.find(x=>x.item===p.p_item);
+      if (!r || p.p_business!==business || p.p_page!==pageId || p.p_owner!==ownerId) return Response.json(null);
+      if (p.p_action==="status") return Response.json(r);
+      if (r.version!==p.p_version || p.p_authorized!==r.stamp) return Response.json(null);
+      if (path==="facebook_manual_confirm_absent") {
+        assert.equal(r.phase,"deleted");
+        assert.equal(p.p_post,r.post);
+        archive.push(r.item);
+        r.phase="unpublished"; r.post=null;
+      } else if (p.p_action==="select_standard_v2") r.format="standard";
+      else if (p.p_action==="publish_"+r.format+"_v2") r.phase="publishing";
+      else if (p.p_action==="record") { r.phase="checking"; r.post=p.p_post; }
+      else if (p.p_action==="verified") r.phase="published";
+      else if (p.p_action==="remove_v2") r.phase="removing";
+      else if (p.p_action==="ack") r.phase="deleted";
+      else return Response.json(null);
+      r.version="v"+(++seq);
+      return Response.json(r);
+    }
+    if (path==="facebook_page_server_context") return Response.json([{access_token:"private-user",selected_page_id:pageId}]);
+    if (path==="accounts") b.data[0].id=pageId;
+    if (path==="me") b.id=pageId;
+    if (path==="photos" || path==="feed") {
+      writes.push([path,Object.fromEntries(o.body)]);
+      const id=pageId+"_"+(++seq);
+      return Response.json(path==="photos"?{post_id:id}:{id});
+    }
+    if (path.startsWith(pageId+"_")) {
+      if (o.method==="DELETE") { writes.push(["DELETE",path]); return Response.json(true); }
+      return Response.json({id:path,from:{id:pageId},is_published:true});
+    }
+  });
+  async function call(action,r,extra={}) {
+    const res=response();
+    const values=r && [r.format,"/shop/dinos/"+r.item,r.product.name,"R"+r.product.price+".00",r.product.description,r.product.media[1].url];
+    const body={action,businessId:business,pageId,itemId:r?.item,version:r?.version,format:r?.format,
+      digest:r && require("node:crypto").createHash("sha256").update(JSON.stringify(values)).digest("hex"),...extra};
+    await permissionApi({method:"POST",headers,body},res);
+    return res.body;
+  }
+  const list=async()=> (await call("publications",null,{catalogue:true})).records;
+  const [a,b]=rows;
+  assert.equal((await list()).length,7);
+  assert.ok((await list()).every(x=>!x.product && !x.stamp && !x.published));
+  await call("setFormat",a,{format:"standard"});
+  const results=await Promise.all([call("publish",a),call("publish",a),call("publish",b)]);
+  assert.equal(results.filter(x=>x.published).length,2);
+  assert.equal(writes.length,2);
+  const photo=writes.find(x=>x[0]==="photos")[1];
+  assert.equal(photo.url,a.product.media[1].url);
+  assert.ok(photo.caption.includes("Drink 0 · R10.00\n\nCold 0") && photo.caption.endsWith("item="+a.item));
+  assert.ok(writes.find(x=>x[0]==="feed")[1].link.endsWith("/shop/dinos/"+b.item));
+  const saved=(await list())[1], target=a.post;
+  assert.equal((await call("remove",a,{version:b.version})).error,"refresh_required");
+  assert.equal((await call("remove",a)).published,false);
+  assert.deepEqual(writes.at(-1),["DELETE",target]);
+  assert.deepEqual(archive,[a.item]);
+  assert.deepEqual((await list())[1],saved);
+  assert.equal((await call("publish",a)).format,"standard");
+  assert.notEqual(a.post,target);
+  assert.equal((await list()).filter(x=>x.published).length,2);
+  assert.deepEqual((await list())[1],saved);
+  // Each remaining product requires its own explicit command and destination.
+  for (const row of rows.slice(2)) {
+    assert.equal((await call("publish",row)).itemId,row.item);
+    assert.ok(writes.at(-1)[1].link.endsWith("/shop/dinos/"+row.item));
+  }
+  const all=await list();
+  assert.equal(all.filter(r=>r.published).length,7);
+  assert.equal(new Set(all.map(r=>r.url)).size,7);
+  assert.deepEqual(all[1],saved);
+  assert.equal(writes.filter(([method])=>method==="DELETE").length,1);
+});
