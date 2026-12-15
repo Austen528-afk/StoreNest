@@ -25,6 +25,7 @@ with sync_playwright() as pw:
   p.set_default_timeout(3500)
   p.on('pageerror',lambda e:print('error',e))
   history=[]
+  reject=[]
   state=dict(format='standard',published=False)
   def route(r):
    if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
@@ -33,6 +34,13 @@ with sync_playwright() as pw:
    if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
    x=r.request.post_data_json
    action=x['action']
+   if action=='checkRemoval':
+    assert x['format']==state['format'] and x['version']==str(len(history))
+    return r.fulfill(json=dict(itemId=x['itemId'],pageId=x['pageId'],version=x['version'],
+        phase='published',removal='checked',**state))
+   if action=='remove' and reject:
+    reject.pop()
+    return r.fulfill(status=409,json=dict(error='post_unverified'))
    if action!='publications':
     assert x['version']==str(len(history))
     if action=='setFormat':
@@ -85,6 +93,19 @@ with sync_playwright() as pw:
   assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
   expect(card.locator('a').first).to_have_attribute('href',destination)
   # A legacy status cannot authorize a removal or imply a Premium post.
+  state.update(format='standard',published=True)
+  p.reload()
+  p.locator('[data-filter="published"]').click()
+  card.get_by_text('Check removal',exact=True).click()
+  expect(card).to_contain_text('Nothing was removed')
+  check(1)
+  reject.append(True)
+  card.locator('[data-kind="remove"]').click()
+  p.locator('#fpApprove').click()
+  expect(card).to_contain_text('Could not verify the saved Facebook post')
+  expect(p.locator('#fpNotice')).to_be_in_viewport()
+  check(1)
+  assert not reject and len(history)==9
   state.update(format=None,published=True)
   p.reload()
   check(1)
