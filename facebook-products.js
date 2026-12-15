@@ -23,6 +23,12 @@
   const confirmBox=byId("fpConfirm"), notice=byId("fpNotice");
   let busy=false, unavailable=false;
   const errors={
+    version_changed:"The saved publication version changed. Refresh products.",
+    phase_changed:"This post is no longer in the published state. Refresh products.",
+    format_changed:"The saved advertisement format changed. Refresh products.",
+    sign_in_required:"Sign in again to check this post.",
+    read_only:"Removal is unavailable on this read-only dashboard.",
+    invalid_request:"The publisher did not recognize this request. Reload the dashboard.",
     access_required:"Check permissions and Page access before continuing.",
     refresh_required:"The publication status or product changed. Refresh products and review the current post.",
     publisher_update_required:"This dashboard and Facebook publisher are out of sync. Open the latest StoreNest business dashboard before removing a post.",
@@ -60,13 +66,14 @@
     const version=revision, business=picker.value, owner=currentUser.id;
     const valid=()=>revision===version && business===picker.value && !signedOut &&
       currentUser?.id===owner && currentBusiness?.id===business;
+    const checking=action==="checkRemoval";
     const remove=action==="remove", selecting=action==="setFormat";
     const confirm=byId("fpApprove");
     const run=async()=>{
       if (!valid() || busy || !verifiedPage(record)) return;
       busy=true;
       if (confirmBox.open) confirmBox.close();
-      notice.textContent=selecting ? "Saving advertisement format…" : action==="verifyPost" ? "Checking Facebook…" :
+      notice.textContent=checking ? "Checking the saved post and Page access…" : selecting ? "Saving advertisement format…" : action==="verifyPost" ? "Checking Facebook…" :
         remove ? "Removing the Facebook post…" : "Publishing and verifying the Facebook post…";
       render();
       let message, result;
@@ -82,26 +89,32 @@
         if (result.itemId!==data.id || result.pageId!==record.pageId || !result.version ||
             typeof result.published!=="boolean") throw Error("refresh_required");
         if ((selecting || action==="publish") && result.format!==format) throw Error("refresh_required");
-        message=selecting ? formatNames[format]+" selected for "+data.name+"." : result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
+        if (checking && (result.removal!=="checked" || result.version!==record.version ||
+            result.format!==format || !result.published || result.phase!=="published")) throw Error("refresh_required");
+        message=checking ? "The saved post, format, version and Page access match. Nothing was removed." : selecting ? formatNames[format]+" selected for "+data.name+"." : result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
           result.phase==="published" ? data.name+" published and verified on "+page+"." :
           result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
           "Waiting for Facebook verification. Use Verify status to check again.";
       } catch (error) {
         result=null;
-        message=errors[error.message] || "Outcome unconfirmed. Check Facebook and refresh products. Do not repeat the action.";
+        message=errors[error.message] || (checking ? "Could not complete the check. Nothing was removed." : "Outcome unconfirmed. Check Facebook and refresh products. Do not repeat the action.");
       } finally {
-        if (valid() && result) {
+        if (valid() && checking) {
+          busy=false;
+          notice.textContent=message;
+          render();
+        } else if (valid() && result) {
           row.record=result;
           row.publication=result.published ? result : null;
           busy=false;
           notice.textContent=message;
           render();
         } else if (valid()) {
-          await load(message);
+          await load(message,remove ? data.id : null);
         }
       }
     };
-    if (selecting || action==="verifyPost") return run();
+    if (checking || selecting || action==="verifyPost") return run();
     byId("fpQuestion").textContent=remove ? "Remove Facebook post?" : "Publish to Facebook?";
     byId("fpDecision").textContent=remove ?
       "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
@@ -314,13 +327,25 @@
       if (pending && !verify) details.append(make("small","Refresh products and check the Page. Do not repeat this action."));
       action.setAttribute("aria-describedby","fpNote");
       action.title = byId("fpNote").textContent;
-      buttons.append(show,action);
+      buttons.append(show);
+      if (compatible && record.phase==="published") {
+        const check=make("button","Check removal");
+        check.type="button";
+        check.disabled=busy;
+        check.onclick=()=>prepare(row,"checkRemoval");
+        buttons.append(check);
+      }
+      buttons.append(action);
+      if (record && notice.textContent) {
+        const feedback=make("small",notice.textContent,"fp-feedback");
+        buttons.append(feedback);
+      }
       if (publication?.url && /^https:\/\/www\.facebook\.com\//.test(publication.url))
         buttons.append(purchase({link:publication.url},"View Facebook post ↗"));
     }
   }
 
-  async function load(message="") {
+  async function load(message="",failedItem=null) {
     clear();
     if (panel.hidden || signedOut) return;
     const id = picker.value;
@@ -373,9 +398,13 @@
       else if (status?.removal==="confirmed") notice.textContent="Facebook removal verified. The product can be published again.";
       else if (status?.removal==="unconfirmed") notice.textContent="Could not confirm the Facebook post status. The last saved status is shown.";
       render();
+      // A failed Remove reloads the catalogue. Bring the outcome back into
+      // view even when the active filter hides the refreshed card.
+      if (failedItem && notice.textContent) notice.scrollIntoView({block:"center"});
     } catch {
       if (valid()) {
         clear();
+        if (failedItem) notice.textContent=message;
         state.textContent="Could not load products. Check your connection and choose Refresh products.";
       }
     }

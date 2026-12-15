@@ -868,3 +868,25 @@ test("revoked authorization during a feed write returns a definite refusal",asyn
   assert.equal((await call("publications")).phase,"unpublished");
   assert.equal(writes.length,1);
 });
+
+test("Vercel removal check inspects the exact migrated Standard post without reserving it",async t=>{
+  const {call,calls,writes}=manualFixture(t,"legacy",true);
+  const saved=await call("publications");
+  assert.equal((await call("checkRemoval",{version:"stale"})).error,"version_changed");
+  assert.equal((await call("checkRemoval",{format:"premium"})).error,"format_changed");
+  assert.equal((await call("checkRemoval",{format:undefined})).error,"publisher_update_required");
+  assert.deepEqual(await call("checkRemoval"),{...saved,removal:"checked"});
+  assert.deepEqual(await call("publications"),saved);
+  assert.deepEqual(writes,[]);
+  assert.ok(calls.filter(c=>c.path==="facebook_manual_step").every(c=>c.params.p_action==="status"));
+  assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_absent"));
+});
+
+test("removal check never archives a post missing from Facebook",async t=>{
+  const {call,calls,writes,externalDelete}=manualFixture(t,"legacy");
+  externalDelete();
+  assert.equal((await call("checkRemoval")).error,"post_unverified");
+  assert.equal((await call("publications")).phase,"published");
+  assert.deepEqual(writes,[]);
+  assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_absent"));
+});

@@ -85,6 +85,8 @@ async function listedOnPage(token,id,edge) {
 
 module.exports = async function manual(body,owner,rpc,readOnly=false) {
   const action=body.action;
+  const checking=action==="checkRemoval";
+  const removing=checking || action==="remove";
   const listing=action==="publications";
   if (readOnly && !listing) return {error:"read_only"};
   if (body.businessId!==BUSINESS || (!listing && (body.itemId!==ITEM || body.pageId!==PAGE)))
@@ -118,11 +120,18 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
       !(body.reconcile===true && ["published","removing"].includes(row.phase))) return display(row);
   // Old photo dashboards omit the selected format. Never translate a legacy
   // request into a v2 reservation or retry it with the latest ledger version.
-  if (action==="remove" && (!formats.includes(row.format) || body.format===undefined))
+  if (removing && (!formats.includes(row.format) || body.format===undefined))
     return {error:"publisher_update_required"};
-  const allowed={setFormat:["unpublished"],publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
+  // Check the same snapshot as Remove without reserving, reconciling or acknowledging.
+  if (checking) {
+    if (row.version!==body.version) return {error:"version_changed"};
+    if (row.phase!=="published") return {error:"phase_changed"};
+    if (row.format!==body.format) return {error:"format_changed"};
+    if (!postId(row.post)) return {error:"post_unverified"};
+  }
+  const allowed={checkRemoval:["published"],setFormat:["unpublished"],publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
   if (!listing && (row.version!==body.version || !allowed[action]?.includes(row.phase))) return conflict;
-  if (["setFormat","publish","remove"].includes(action)) {
+  if (["setFormat","publish","remove","checkRemoval"].includes(action)) {
     if (!formats.includes(body.format) || !formats.includes(row.format)) return conflict;
     if (action==="setFormat") {
       // Same owner, current grant, product and version checks as publication.
@@ -164,9 +173,10 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
       if (!postId(id) || !await step("record",id)) return pending;
     }
     if (!postId(row.post)) return pending;
-    if (action==="remove") {
+    if (removing) {
       const before=await inspect(token,row.post);
       if (!matches(before.data,row.post)) return {error:"post_unverified"};
+      if (checking) return {...display(row),removal:"checked"};
       const target=row.post, version=row.version;
       if (!await step("remove_v2")) return conflict;
       // Delete only the Page post inspected for this confirmation, after an
