@@ -104,7 +104,7 @@ needed. To roll back, restore the previous public deployment.
 ## Facebook format acceptance (DINOS, PR #242)
 
 - [x] Confirm the original link removal and identify the older photo publisher.
-- [ ] Verify a recoverable production backup before the revised coordinated release.
+- [x] Test portable database recovery before the revised release (limits below).
 - [ ] Verify Standard on Facebook with the original photo, caption and product link.
 - [ ] Verify Premium on Facebook with the branded image and green Shop on StoreNest design.
 - [ ] Verify selection after removal, refresh and republication, history and a single active post.
@@ -127,3 +127,20 @@ After release verify the existing live post before any separately approved
 physical test. For each style confirm the destination, refresh counts, verify
 removal and Page absence, then republish once. Check that switching styles
 requires an explicit selection with no post active.
+
+### Removal across production hosts
+
+- [x] Restore portable backup and Facebook records in an isolated database.
+  Vault decryption, hosted services and role memberships remain outside this test.
+- [x] Confirm PR #242 on Netlify and the migrated Standard post with three history rows.
+- [x] Reproduce the stale Vercel handler sending the rejected legacy remove command.
+- [ ] After separate release approval, deploy the reviewed dashboard and handler
+  together to Vercel. Check both custom-domain aliases against the commit.
+  Keep automatic publishing off. Leave the database migration in place.
+- [ ] Verify removal and republication on Facebook only after live test approval.
+
+Refreshing a legacy deployment cannot change the command it sends. The current
+dashboard sends the selected format and version to /api/facebook/pages. Only
+the authenticated server may reserve remove_v2. Do not enable a database
+fallback for remove or replay a failed confirmation. If the deployment is
+behind, use the matching Netlify dashboard for status checks.

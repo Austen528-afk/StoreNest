@@ -35,7 +35,16 @@ begin
   assert r.phase='published' and r.ad_format='standard';
   assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove',r.version,null,stamp) is null;
   assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'select_premium_v2',r.version,null,stamp) is null;
-  result:=public.facebook_manual_confirm_absent(r.business_id,r.owner_id,r.page_id,r.item_id,r.version,r.post_id,stamp);
+  -- A migrated photo must use the current removal reservation and acknowledgement.
+  -- Hold the same post, version and grant as the rejected legacy call above.
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove_v2',r.version,null,stamp-interval '1 second') is null;
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove_v2',r.version,null,stamp);
+  assert result->>'phase'='removing' and result->>'format'='standard' and result->>'post'=r.post_id;
+  assert (result->>'version')::uuid<>r.version;
+  assert public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'remove_v2',r.version,null,stamp) is null;
+  result:=public.facebook_manual_step(r.business_id,r.owner_id,r.page_id,r.item_id,'ack',(result->>'version')::uuid,null,stamp);
+  assert result->>'phase'='deleted';
+  result:=public.facebook_manual_confirm_absent(r.business_id,r.owner_id,r.page_id,r.item_id,(result->>'version')::uuid,r.post_id,stamp);
   assert result->>'phase'='unpublished';
   assert (select ad_format='standard' from private.facebook_publication_history);
   first_version:=(result->>'version')::uuid;

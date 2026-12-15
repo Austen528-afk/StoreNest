@@ -494,7 +494,7 @@ for (const scenario of ["restore","tamper","lost","restore failure"]) test("perm
   }
 });
 
-function manualFixture(t,scenario="") {
+function manualFixture(t,scenario="",viaVercel=false) {
   const business="ffb63b63-ecd0-4c34-8136-50af201c1f68", pageId="1420850784453881";
   const itemId="8921b7dc-fa38-4a76-a2a9-ce12e2531bb9";
   let post=pageId+"_823", sequence=822;
@@ -526,6 +526,7 @@ function manualFixture(t,scenario="") {
         return Response.json(null);
       if (p.p_action==="status") return Response.json(row);
       if (p.p_version!==row.version) return Response.json(null);
+      if (p.p_action==="remove") return Response.json(null);
       if (p.p_action==="publish" || (scenario==="oldLedger" && p.p_action.startsWith("publish_"))) return Response.json(null);
       if (p.p_action.startsWith("select_")) row.format=p.p_action.split("_")[1];
       const transitions={["publish_"+row.format+"_v2"]:"publishing",select_standard_v2:"unpublished",
@@ -534,6 +535,8 @@ function manualFixture(t,scenario="") {
       row.phase=p.p_action==="cancel" && row.phase==="removing" ? "published" : transitions[p.p_action];
       if (p.p_post) row.post=p.p_post;
       if (row.phase==="unpublished") delete row.post;
+      if (p.p_action==="remove_v2" && scenario==="changedTarget")
+        return Response.json({...row,post:pageId+"_999"});
       return Response.json({...row,product:{name:"King Kota",price:25,description:"Chips",slug:"dinos",image}});
     }
     if (path==="facebook_page_server_context") return Response.json([{access_token:"private-user",selected_page_id:scenario==="switched"?"99":pageId}]);
@@ -594,8 +597,15 @@ function manualFixture(t,scenario="") {
   });
   async function call(action,extra={}) {
     const res=response();
-    await permissionApi({method:"POST",headers,body:{businessId:business,itemId,pageId,version:row.version,
-      action,format:row.format,digest:digestFor(row.format),postId:"forged",userId:"forged",...extra}},res);
+    const body={businessId:business,itemId,pageId,version:row.version,
+      action,format:row.format,digest:digestFor(row.format),postId:"forged",userId:"forged",...extra};
+    if (viaVercel) {
+      const route=require("../vercel.json").rewrites.find(r=>r.source==="/api/facebook/pages");
+      assert.equal(route.destination,"/api/paystack?operation=facebook-pages");
+      const req=require("node:stream").Readable.from([Buffer.from(JSON.stringify(body))]);
+      Object.assign(req,{method:"POST",headers,query:{operation:"facebook-pages"}});
+      await require("../api/paystack.js")(req,res);
+    } else await permissionApi({method:"POST",headers,body},res);
     assert.doesNotMatch(JSON.stringify(res.body),/private-|access_token|test-secret|test-key|forged/);
     return res.body;
   }
@@ -798,6 +808,42 @@ test("ambiguous photo ID prevents retries or switching to Premium",async t=>{
   assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("setFormat",{format:"premium"})).error,"refresh_required");
   assert.equal(writes.length,1);
+});
+test("migrated Standard removal requires a current dashboard, format and version",async t=>{
+  const {call,calls,writes,post}=manualFixture(t,"legacy");
+  const current=await call("publications");
+  assert.equal((await call("remove",{format:undefined})).error,"publisher_update_required");
+  for (const extra of [{format:"premium"},{version:"stale"}])
+    assert.equal((await call("remove",extra)).error,"refresh_required");
+  assert.equal(writes.length,0);
+  const removed=await call("remove",{version:current.version,format:"standard"});
+  assert.equal(removed.published,false);
+  assert.equal(removed.format,"standard");
+  assert.deepEqual(calls.filter(c=>c.path==="facebook_manual_step" && c.params.p_action!=="status")
+    .map(c=>c.params.p_action),["remove_v2","ack"]);
+  assert.deepEqual(writes,[["DELETE",post]]);
+  assert.equal((await call("remove",{version:current.version})).error,"refresh_required");
+  assert.equal((await call("publish")).format,"standard");
+  assert.equal((await call("publications")).published,true);
+  assert.deepEqual(writes.map(w=>w[0]),["DELETE","POST"]);
+});
+test("Vercel raw requests use the same guarded removal for migrated photos",async t=>{
+  const {call,calls,writes,post}=manualFixture(t,"legacy",true);
+  const saved=await call("publications");
+  assert.equal(saved.format,"standard");
+  const result=await call("remove",{version:saved.version,format:saved.format});
+  assert.equal(result.phase,"unpublished");
+  assert.equal(result.format,"standard");
+  assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
+  assert.deepEqual(writes,[["DELETE",post]]);
+  assert.equal(calls.filter(c=>c.params.p_action==="remove_v2").length,1);
+  assert.equal(calls.some(c=>c.params.p_action==="remove"),false);
+});
+test("a mismatched removal reservation cannot delete a different post",async t=>{
+  const {call,writes}=manualFixture(t,"changedTarget");
+  await call("publish");
+  assert.equal((await call("remove")).error,"outcome_unknown");
+  assert.deepEqual(writes.map(w=>w[0]),["POST"]);
 });
 require("./facebook/product-share.cjs");
 

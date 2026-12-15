@@ -84,5 +84,12 @@ with sync_playwright() as pw:
    assert history[-4]['digest']==history[-2]['digest']
   assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
   expect(card.locator('a').first).to_have_attribute('href',destination)
+  # A legacy status cannot authorize a removal or imply a Premium post.
+  state.update(format=None,published=True)
+  p.reload()
+  check(1)
+  expect(card.locator('[data-kind="remove"]')).to_be_disabled()
+  expect(card).to_contain_text('out of sync')
+  assert len(history)==9
   print(width,'PASS both formats, confirmation, selection persistence, shopping link and refreshed counters')
   p.close()

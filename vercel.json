@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
+      "fix/facebook-vercel-removal": false,
       "fix/facebook-feed-reservation": false,
       "feat/netlify-facebook-compat": false,
       "feat/facebook-product-shopping-links": false,
