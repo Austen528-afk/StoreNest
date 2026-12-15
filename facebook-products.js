@@ -21,7 +21,7 @@
   }
 
   const confirmBox=byId("fpConfirm"), notice=byId("fpNotice");
-  let busy=false, unavailable=false;
+  let busy=false, unavailable=false, feedbackItem=null;
   const errors={
     version_changed:"The saved publication version changed. Refresh products.",
     phase_changed:"This post is no longer in the published state. Refresh products.",
@@ -35,7 +35,7 @@
     product_changed:"Product details changed or the photo is unavailable. Refresh and preview again.",
     meta_rejected:"Facebook rejected the request. Check permissions and review the product.",
     post_unverified:"Could not verify the saved Facebook post. Nothing was removed.",
-    outside_pilot:"This business, Page or product is outside the owner test."
+    outside_pilot:"This business, Page or product is outside the approved DINOS catalogue."
   };
   async function manual(action,extra={},valid) {
     const businessId=picker.value;
@@ -58,6 +58,7 @@
   const formatNames={standard:"Standard",premium:"Premium"};
   function prepare(row,action,format=row.record?.format) {
     const {data,record}=row;
+    feedbackItem=data.id;
     const page=verifiedPage(record);
     if (!page || busy) {
       notice.textContent="Verify the saved Facebook Page above, then try again.";
@@ -154,9 +155,9 @@
   }
 
   function content(item) {
-    const media = catalogMediaEntries(item).find(entry=>!isProductVideo(entry.url)) ||
+    const media = catalogMediaEntries(item).find(entry=>!isProductVideo(entry.url) && !/\.mov([?#]|$)/i.test(entry.url)) ||
       (!isProductVideo(item.image_url) && normalizeCatalogMedia(item.image_url));
-    const price = ownerItemPriceLabel(item);
+    const price = typeof item.price==="number" ? "R"+item.price.toFixed(2) : ownerItemPriceLabel(item);
     const url = new URL("/storefront.html",location.origin);
     url.searchParams.set("slug",store.slug);
     url.searchParams.set("item",item.id);
@@ -336,7 +337,7 @@
         buttons.append(check);
       }
       buttons.append(action);
-      if (record && notice.textContent) {
+      if (record && data.id===feedbackItem && notice.textContent) {
         const feedback=make("small",notice.textContent,"fp-feedback");
         buttons.append(feedback);
       }
@@ -347,6 +348,7 @@
 
   async function load(message="",failedItem=null) {
     clear();
+    feedbackItem=failedItem;
     if (panel.hidden || signedOut) return;
     const id = picker.value;
     const owner = currentUser?.id;
@@ -380,23 +382,45 @@
         offset+=data.length;
       }
       store=result.data;
-      let status;
+      const records=new Map();
+      let confirmed=0, unconfirmed=0;
       try {
-        status=await manual("publications",{reconcile:typeof message!=="string" || !message},valid);
-        if (status.eligible!==false && !status.version) throw Error();
+        const status=await manual("publications",{catalogue:true},valid);
+        if (status.eligible!==false && !Array.isArray(status.records)) throw Error();
+        for (const record of status.records || []) {
+          if (!record.version || !record.pageId || records.has(record.itemId) ||
+              typeof record.published!=="boolean") throw Error();
+          if (rows.has(record.itemId)) records.set(record.itemId,record);
+        }
+        // Reconcile existing posts independently. Never publish or DELETE from a list request.
+        if (typeof message!=="string" || !message) {
+          for (const [itemId,record] of records) {
+            if (!valid()) return;
+            if (!record.published) continue;
+            try {
+              const next=await manual("publications",{itemId,reconcile:true},valid);
+              if (next.itemId!==itemId || next.pageId!==record.pageId || !next.version ||
+                  typeof next.published!=="boolean") throw Error();
+              records.set(itemId,next);
+              if (next.removal==="confirmed") confirmed++;
+              if (next.removal==="unconfirmed") unconfirmed++;
+            } catch { unconfirmed++; }
+          }
+        }
       } catch {
         if (!valid()) return;
+        records.clear();
         unavailable=true;
         filter="all";
       }
       if (!valid()) return;
       products=Array.from(rows.values(),item=>{
-        const record=status?.itemId===item.id ? status : null;
+        const record=records.get(item.id) || null;
         return {data:content(item),record,publication:record?.published ? record : null};
       });
       if (typeof message==="string" && message) notice.textContent=message;
-      else if (status?.removal==="confirmed") notice.textContent="Facebook removal verified. The product can be published again.";
-      else if (status?.removal==="unconfirmed") notice.textContent="Could not confirm the Facebook post status. The last saved status is shown.";
+      else if (unconfirmed) notice.textContent="Some posts could not be verified. Their last saved status is shown.";
+      else if (confirmed) notice.textContent="Facebook removal verified. The affected products can be published again.";
       render();
       // A failed Remove reloads the catalogue. Bring the outcome back into
       // view even when the active filter hides the refreshed card.

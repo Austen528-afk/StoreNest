@@ -2,37 +2,39 @@
 const {createHash} = require("node:crypto");
 const permissions = require("./permissions.cjs");
 
-// Initial acceptance only. The private ledger independently pins the owner and account.
+// Only DINOS. The database independently pins owner, account and Page.
 const BUSINESS = "ffb63b63-ecd0-4c34-8136-50af201c1f68";
-const ITEM = "8921b7dc-fa38-4a76-a2a9-ce12e2531bb9";
+const LEGACY_ITEM = "8921b7dc-fa38-4a76-a2a9-ce12e2531bb9";
 const PAGE = "1420850784453881";
 const postId = value => typeof value==="string" && /^1420850784453881_[0-9]{1,40}$/.test(value);
 const first = data => Array.isArray(data) ? data[0] : data;
 const conflict = {error:"refresh_required"};
 const pending = {error:"outcome_unknown"};
 
-function display(row) {
+function describe(row,itemId) {
   const published = ["published","removing","deleted"].includes(row.phase);
-  return {itemId:ITEM,pageId:PAGE,version:row.version,format:row.format,phase:row.phase,published,
+  return {itemId,pageId:PAGE,version:row.version,format:row.format,phase:row.phase,published,
     url:published && postId(row.post) ? "https://www.facebook.com/"+PAGE+"/posts/"+row.post.split("_")[1] : null};
 }
 
 const formats=["standard","premium"];
-function content(item,owner,format) {
-  if (item?.slug!=="dinos" || item.name!=="King Kota" || Number(item.price)!==25) return;
-  const media = item.media?.[0];
-  const url = (typeof media==="string" ? media : media?.url) || item.image;
+function content(item,owner,format,itemId) {
+  if (item?.slug!=="dinos" || typeof item.name!=="string" || !item.name.trim() ||
+      item.price==null || !Number.isFinite(Number(item.price)) || Number(item.price)<0) return;
+  const media=Array.isArray(item.media) ? item.media : [];
+  const url=media.map(m=>typeof m==="string" ? m : m?.url)
+    .find(u=>typeof u==="string" && !/\.(mp4|mov|webm)([?#]|$)/i.test(u)) || item.image;
   const prefix = "https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+owner+"/"+BUSINESS+"/";
   if (typeof url!=="string" || !url.startsWith(prefix) ||
-      !/^[\w-]+\.(?:jpe?g|png)$/i.test(url.slice(prefix.length))) return;
+      !/^[\w-]{1,200}\.(?:jpe?g|png)$/i.test(url.slice(prefix.length))) return;
   // Bind confirmation to the current catalogue values and the link-post format.
   // Neither the destination nor any Open Graph overrides come from the browser.
-  const path="/shop/"+item.slug+"/"+ITEM;
+  const path="/shop/"+item.slug+"/"+itemId;
   const price="R"+Number(item.price).toFixed(2);
   const description=item.description?.trim() || "";
   const details=[format,path,item.name,price,description,url];
   const {origin}=require("./origin.cjs");
-  const destination=origin+"/storefront.html?"+new URLSearchParams({slug:item.slug,item:ITEM});
+  const destination=origin+"/storefront.html?"+new URLSearchParams({slug:item.slug,item:itemId});
   const caption=[item.name+" · "+price,description,destination].filter(Boolean).join("\n\n");
   return {link:origin+path,photo:{url,caption},
     digest:createHash("sha256").update(JSON.stringify(details)).digest("hex")};
@@ -89,9 +91,19 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
   const removing=checking || action==="remove";
   const listing=action==="publications";
   if (readOnly && !listing) return {error:"read_only"};
-  if (body.businessId!==BUSINESS || (!listing && (body.itemId!==ITEM || body.pageId!==PAGE)))
+  if (listing && body.catalogue===true && body.businessId===BUSINESS) {
+    const rows=await rpc("facebook_dinos_status",{p_business:BUSINESS,p_owner:owner,p_page:PAGE});
+    if (!Array.isArray(rows)) return {error:"status_unavailable"};
+    return {records:rows.map(r=>({...describe(r,r.item),eligible:r.eligible===true}))};
+  }
+  // Pre-upgrade list requests have no item. Never default a write.
+  const itemId=listing && body.itemId===undefined ? LEGACY_ITEM : body.itemId;
+  const display=row=>describe(row,itemId);
+  if (body.businessId!==BUSINESS || typeof itemId!=="string" ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(itemId) ||
+      (!listing && body.pageId!==PAGE))
     return listing ? {eligible:false} : {error:"outside_pilot"};
-  const params={p_business:BUSINESS,p_owner:owner,p_item:ITEM,p_page:PAGE};
+  const params={p_business:BUSINESS,p_owner:owner,p_item:itemId,p_page:PAGE};
   let row;
   async function step(action,post=null) {
     const next=await rpc("facebook_manual_step",{...params,p_action:action,p_post:post,
@@ -154,7 +166,7 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
     if (action==="publish") {
       const format=body.format;
       if (!await step("publish_"+format+"_v2")) return conflict;
-      const product=row.format===format && content(row.product,owner,format);
+      const product=row.format===format && content(row.product,owner,format,itemId);
       if (!product || product.digest!==body.digest) {
         await step("cancel");
         return {error:"product_changed"};

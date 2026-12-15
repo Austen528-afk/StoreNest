@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
+      "feat/facebook-dinos-products": false,
       "fix/facebook-removal-feedback": false,
       "fix/facebook-vercel-removal": false,
       "fix/facebook-feed-reservation": false,

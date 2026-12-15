@@ -27,6 +27,12 @@ with sync_playwright() as pw:
   history=[]
   reject=[]
   state=dict(format='standard',published=False)
+  king='8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
+  others={'other'+str(i):dict(format='premium',published=False) for i in range(1,7)}
+  def entry(item):
+   current=state if item==king else others[item]
+   return dict(itemId=item,pageId='1420850784453881',version=str(len(history)) if item==king else str(current['published']),
+       phase='published' if current['published'] else 'unpublished',**current)
   def route(r):
    if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
    if r.request.url.startswith('https://fixture.invalid/advert/dinos/8921b7dc-fa38-4a76-a2a9-ce12e2531bb9/preview?business=b'):
@@ -34,6 +40,15 @@ with sync_playwright() as pw:
    if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
    x=r.request.post_data_json
    action=x['action']
+   if x.get('catalogue'):
+    return r.fulfill(json=dict(records=[entry(i) for i in [king,*others]]))
+   if x['itemId']!=king:
+    item=x['itemId']
+    if action!='publications':
+     assert x['version']==entry(item)['version'] and x['format']=='premium'
+     assert action==('remove' if others[item]['published'] else 'publish')
+     others[item]['published']=action=='publish'
+    return r.fulfill(json=entry(item))
    if action=='checkRemoval':
     assert x['format']==state['format'] and x['version']==str(len(history))
     return r.fulfill(json=dict(itemId=x['itemId'],pageId=x['pageId'],version=x['version'],
@@ -106,6 +121,19 @@ with sync_playwright() as pw:
   expect(p.locator('#fpNotice')).to_be_in_viewport()
   check(1)
   assert not reject and len(history)==9
+  p.locator('[data-filter="all"]').click()
+  expect(p.locator('#fpList select')).to_have_count(7)
+  other=p.locator('#fpList article').nth(1)
+  for operation,count in [('publish',2),('remove',1)]:
+   other.locator('[data-kind="'+operation+'"]').click()
+   p.locator('#fpApprove').click()
+   check(count)
+   expect(card.locator('.fp-feedback')).to_have_count(0)
+   p.reload()
+   check(count)
+   expect(selector).to_have_value('standard')
+   expect(other.locator('select')).to_have_value('premium')
+   expect(card.locator('[data-kind="remove"]')).to_be_enabled()
   state.update(format=None,published=True)
   p.reload()
   check(1)
