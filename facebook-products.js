@@ -48,7 +48,8 @@
     return !selected.hidden && selected.textContent.endsWith("· "+row.pageId) &&
       selected.querySelector("strong")?.textContent;
   }
-  function prepare(row,action) {
+  const formatNames={standard:"Standard",premium:"Premium"};
+  function prepare(row,action,format=row.record?.format) {
     const {data,record}=row;
     const page=verifiedPage(record);
     if (!page || busy) {
@@ -58,28 +59,29 @@
     const version=revision, business=picker.value, owner=currentUser.id;
     const valid=()=>revision===version && business===picker.value && !signedOut &&
       currentUser?.id===owner && currentBusiness?.id===business;
-    const remove=action==="remove";
+    const remove=action==="remove", selecting=action==="setFormat";
     const confirm=byId("fpApprove");
     const run=async()=>{
       if (!valid() || busy || !verifiedPage(record)) return;
       busy=true;
-      confirmBox.close();
-      notice.textContent=action==="verifyPost" ? "Checking Facebook…" :
+      if (confirmBox.open) confirmBox.close();
+      notice.textContent=selecting ? "Saving advertisement format…" : action==="verifyPost" ? "Checking Facebook…" :
         remove ? "Removing the Facebook post…" : "Publishing and verifying the Facebook post…";
       render();
       let message, result;
       try {
-        const extra={itemId:data.id,pageId:record.pageId,version:record.version};
+        const extra={itemId:data.id,pageId:record.pageId,version:record.version,format};
         if (action==="publish") {
           const bytes=new TextEncoder().encode(JSON.stringify(
-            ["feed",data.shopPath,data.name,data.price,data.description,data.media.url]));
+            [format,data.shopPath,data.name,data.price,data.description,data.media.url]));
           const hash=await crypto.subtle.digest("SHA-256",bytes);
           extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
         }
         result=await manual(action,extra,valid);
         if (result.itemId!==data.id || result.pageId!==record.pageId || !result.version ||
             typeof result.published!=="boolean") throw Error("refresh_required");
-        message=result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
+        if ((selecting || action==="publish") && result.format!==format) throw Error("refresh_required");
+        message=selecting ? formatNames[format]+" selected for "+data.name+"." : result.removal==="unconfirmed" ? "Removal remains unconfirmed. Check the Facebook post and Page permissions. Publishing and removal stay locked." :
           result.phase==="published" ? data.name+" published and verified on "+page+"." :
           result.phase==="unpublished" ? "Removal verified. "+data.name+" remains in your StoreNest catalogue." :
           "Waiting for Facebook verification. Use Verify status to check again.";
@@ -98,11 +100,13 @@
         }
       }
     };
-    if (action==="verifyPost") return run();
+    if (selecting || action==="verifyPost") return run();
     byId("fpQuestion").textContent=remove ? "Remove Facebook post?" : "Publish to Facebook?";
     byId("fpDecision").textContent=remove ?
       "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
-      "Share "+data.name+" · "+data.price+" publicly on "+page+" as a StoreNest shopping link? Facebook controls the final preview.";
+      "Publish "+data.name+" · "+data.price+" to "+page+" using "+formatNames[format]+"? "+
+      (format==="standard" ? "Original photo with description and shopping link." :
+        "Branded shopping link with the green Shop on StoreNest design. Facebook controls the final preview.");
     confirm.textContent=remove?"Remove post":"Publish now";
     confirm.dataset.kind=action;
     confirm.onclick=run;
@@ -173,7 +177,7 @@
     return anchor;
   }
 
-  async function preview(data) {
+  async function preview(data,format) {
     releasePreview();
     const business=store.id, owner=currentUser.id, version=revision;
     const controller=request=new AbortController();
@@ -190,10 +194,20 @@
     const status=make("p","Preparing advertisement…");
     status.setAttribute("role","status");
     post.append(header,status);
+    byId("fpPreviewTitle").textContent=formatNames[format]+" preview";
+    dialog.querySelector("p").textContent=format==="standard" ?
+      "Original photograph with a shopping link in the caption." :
+      "Branded shopping link. Facebook controls the final appearance and crop.";
     dialog.showModal();
     dialog.scrollTop=0;
     if (!data.link || !data.media || isPrivateR2Uri(data.media.url)) {
       status.textContent="An advertisement needs a public store, available product and public photo.";
+      photo(post,data);
+      return;
+    }
+    if (format==="standard") {
+      status.textContent=[data.name+" · "+data.price,data.description].filter(Boolean).join("\n\n");
+      post.append(purchase(data));
       photo(post,data);
       return;
     }
@@ -263,16 +277,35 @@
         make("span",unavailable ? "Unverified" : ["deleted","removing"].includes(record?.phase) ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
         make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
+      const format=record?.format || "premium";
+      if (record) {
+        const label=make("label","Advertisement format","fp-format");
+        const select=make("select");
+        select.setAttribute("aria-label","Advertisement format for "+data.name);
+        select.append(new Option("Standard","standard"),new Option("Premium","premium"));
+        select.value=format;
+        select.disabled=busy || pending || Boolean(publication) || !record.format;
+        select.onchange=()=>{
+          const next=select.value;
+          select.value=format;
+          if (next!==format && !select.disabled) prepare(row,"setFormat",next);
+        };
+        label.append(select,make("span",format==="standard" ?
+          "Original photo and caption" : "Branded Shop on StoreNest image"));
+        details.append(label);
+        if (publication) details.append(make("small","Remove this post before changing its format."));
+      }
       const show = make("button","Preview");
+      show.disabled=busy;
       show.type = "button";
-      show.onclick = ()=>preview(data);
+      show.onclick = ()=>preview(data,format);
       const action = make("button",publication ? "Remove from Facebook" : "Publish to Facebook");
       action.type = "button";
       const operation=verify ? "verifyPost" : publication ? "remove" : "publish";
       action.dataset.kind=operation;
       if (verify) action.textContent="Verify status";
       else if (pending) action.textContent="Action locked";
-      action.disabled = busy || !record || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
+      action.disabled = busy || !record || !record.format || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
       action.onclick=()=>prepare(row,operation);
       if (pending && !verify) details.append(make("small","Refresh products and check the Page. Do not repeat this action."));
       action.setAttribute("aria-describedby","fpNote");

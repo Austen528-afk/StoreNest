@@ -100,3 +100,30 @@ The only Netlify function handles public shopping and product images. Use
 STORENEST_PUBLIC_ORIGIN for that function as in the original public pilot.
 No login callback, database change, Facebook API route or payment route is
 needed. To roll back, restore the previous public deployment.
+
+## Facebook format acceptance (DINOS, PR #242)
+
+- [x] Confirm the original link removal and identify the older photo publisher.
+- [ ] Verify a recoverable production backup before the revised coordinated release.
+- [ ] Verify Standard on Facebook with the original photo, caption and product link.
+- [ ] Verify Premium on Facebook with the branded image and green Shop on StoreNest design.
+- [ ] Verify selection after removal, refresh and republication, history and a single active post.
+- [ ] Confirm final owner acceptance.
+
+The original Netlify owner dashboard saves the choice per product and Page.
+The current verified King Kota photo is Standard. Unpublished items without
+a prior selection default to Premium. Earlier archived posts remain unclassified.
+Neither option requires billing. The King Kota owner pilot remains manual.
+
+Do not apply the superseded feed-only script. After new release approval,
+pause manual operations, confirm the approved head, migration checksums,
+active post, backup and idle ledger. Apply the revised feed-reservation.sql
+once, then release the matching Netlify handler. Do not rerun manual.sql.
+The old dashboards will see conflicts when attempting to publish or remove.
+If a step fails, keep writes paused and investigate without retrying uncertain
+Graph writes. The migration does not publish or remove a Facebook post.
+
+After release verify the existing live post before any separately approved
+physical test. For each style confirm the destination, refresh counts, verify
+removal and Page absence, then republish once. Check that switching styles
+requires an explicit selection with no post active.

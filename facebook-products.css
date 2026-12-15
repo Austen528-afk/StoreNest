@@ -92,3 +92,9 @@ html[data-theme="dark"] #fbChecks dd[data-kind=warn]{color:#ffbc93}
 #fbProducts [data-kind=remove]:enabled{color:#a22f32;border-color:currentColor}
 html[data-theme=dark] #fbProducts [data-kind=remove]:enabled{color:#ffb8af}
 #fpList .fp-buttons a{display:grid;place-items:center}
+
+#fpList .fp-format{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;overflow-wrap:anywhere;gap:5px;margin:12px 0 5px;font-size:13px;font-weight:700}
+#fpList .fp-format select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:6px 8px;background:var(--fp-bg);color:var(--fp-ink);border:1px solid var(--fp-line);border-radius:9px;font:inherit}
+#fpList .fp-format select:disabled{opacity:1;background:var(--fp-tint)}
+#fpPost .fp-account+p+a{display:block;margin:0 14px;overflow-wrap:anywhere}
+#fpList .fp-format span{font-weight:400;color:var(--fp-muted)}

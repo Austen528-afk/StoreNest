@@ -1,0 +1,88 @@
+"""Exercise the original management panel with isolated catalogue and Graph responses."""
+import shutil, subprocess
+from playwright.sync_api import sync_playwright,expect
+from pathlib import Path
+owner=Path("business-owner.html").read_text()
+start=owner.index('<article id="fbProducts"')
+panel=owner[start:owner.index('</article>',start)+10]
+html="""<section id="socialMediaPlatformsDashboard"><select id="businessSelect"><option value="b">DINOS</option></select><div id="fbSelected"><strong>StoreNest</strong> · 1420850784453881</div>"""+panel+"""</section><script>
+const currentUser={id:'o'},currentBusiness={id:'b'};
+const catalogMediaEntries=x=>[{url:'https://fixture.invalid/photo.jpg'}], isProductVideo=()=>false,isPrivateR2Uri=()=>false,ownerItemPriceLabel=x=>'R25.00';
+window.StoreNestBusinessClient={auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}}),onAuthStateChange:()=>({data:{subscription:{}}})},from(){return {select(){return this},eq(){return this},order(){return this},single(){return {data:{id:'b',slug:'dinos',is_published:true}}},range(){return {data:Array.from({length:7},(_,i)=>({id:i?'other'+i:'8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',name:i?'Other':'King Kota',description:'Chips',item_type:'product',business_id:'b',is_available:true}))}}}}};
+</script><script>"""+Path('facebook-products.js').read_text()+"</script>"
+html='<!doctype html><meta charset="utf-8"><style>'+Path('facebook-products.css').read_text()+'</style>'+html
+art=subprocess.check_output(['node','-e',"""
+const sharp=require('sharp');
+const {render}=require('./server/facebook/advertisement.cjs');
+sharp({create:{width:480,height:640,channels:3,background:'#edb431'}}).jpeg().toBuffer()
+  .then(bytes=>render({name:'King Kota',description:'Chips',price:25},bytes))
+  .then(bytes=>process.stdout.write(bytes));
+"""])
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+ for width in [375,1363]:
+  p=b.new_page(viewport={'width':width,'height':800})
+  p.set_default_timeout(3500)
+  p.on('pageerror',lambda e:print('error',e))
+  history=[]
+  state=dict(format='standard',published=False)
+  def route(r):
+   if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
+   if r.request.url.startswith('https://fixture.invalid/advert/dinos/8921b7dc-fa38-4a76-a2a9-ce12e2531bb9/preview?business=b'):
+    return r.fulfill(content_type='image/jpeg',body=art)
+   if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
+   x=r.request.post_data_json
+   action=x['action']
+   if action!='publications':
+    assert x['version']==str(len(history))
+    if action=='setFormat':
+     assert not state['published']
+     state['format']=x['format']
+    else:
+     assert action==('remove' if state['published'] else 'publish')
+     assert x['format']==state['format']
+     state['published']=action=='publish'
+    history.append(x)
+   r.fulfill(json=dict(itemId='8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',pageId='1420850784453881',
+      version=str(len(history)),phase='published' if state['published'] else 'unpublished',**state))
+  p.route('**/*',route)
+  p.goto('https://fixture.invalid/')
+  card=p.locator('#fpList article').filter(has_text='King Kota')
+  selector=card.locator('select')
+  def check(k):
+   for id,value in [('Total',7),('Published',k),('Unpublished',7-k)]:
+    expect(p.locator('#fp'+id)).to_have_text(str(value))
+  check(0)
+  destination='https://fixture.invalid/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
+  expect(selector).to_have_value('standard')
+  assert selector.evaluate('(s)=>s.getBoundingClientRect().right <= s.closest("article").getBoundingClientRect().right')
+  card.get_by_text('Preview',exact=True).click()
+  expect(p.locator('#fpPost p')).to_contain_text('King Kota · R25.00')
+  expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
+  p.locator('#fpClose').click()
+  for style in ['standard','premium']:
+   if style=='premium':
+    selector.select_option(style)
+    expect(p.locator('#fpNotice')).to_contain_text('Premium selected')
+    p.reload()
+   expect(selector).to_have_value(style)
+   if style=='premium':
+    card.get_by_text('Preview',exact=True).click()
+    expect(p.locator('#fpPost .fp-ad')).to_be_visible()
+    expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
+    p.locator('#fpClose').click()
+   for action,k in [('publish',1),('remove',0),('publish',1),('remove',0)]:
+    card.locator('[data-kind="'+action+'"]').click()
+    if k: expect(p.locator('#fpDecision')).to_contain_text(style.title())
+    p.locator('#fpApprove').click()
+    check(k)
+    p.reload()
+    check(k)
+    expect(selector).to_have_value(style)
+    if k: expect(selector).to_be_disabled()
+    else: expect(selector).to_be_enabled()
+   assert history[-4]['digest']==history[-2]['digest']
+  assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
+  expect(card.locator('a').first).to_have_attribute('href',destination)
+  print(width,'PASS both formats, confirmation, selection persistence, shopping link and refreshed counters')
+  p.close()

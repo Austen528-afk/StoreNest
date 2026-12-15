@@ -49,3 +49,9 @@ jobs:
           node --check tests/facebook-oauth.test.cjs
       - name: Facebook and hosting regression tests
         run: node --test tests/*.test.cjs tests/facebook/advertisement.test.cjs payments/*.test.cjs
+      - name: Test Facebook reservations in a disposable PostgreSQL cluster
+        run: pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f tests/facebook/feed-reservation.sql
+      - name: Exercise the original dashboard with offline Facebook responses
+        run: |
+          python -m pip install playwright==1.56.0
+          python tests/facebook/republication.py

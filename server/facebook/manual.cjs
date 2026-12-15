@@ -13,11 +13,12 @@ const pending = {error:"outcome_unknown"};
 
 function display(row) {
   const published = ["published","removing","deleted"].includes(row.phase);
-  return {itemId:ITEM,pageId:PAGE,version:row.version,phase:row.phase,published,
+  return {itemId:ITEM,pageId:PAGE,version:row.version,format:row.format,phase:row.phase,published,
     url:published && postId(row.post) ? "https://www.facebook.com/"+PAGE+"/posts/"+row.post.split("_")[1] : null};
 }
 
-function content(item,owner) {
+const formats=["standard","premium"];
+function content(item,owner,format) {
   if (item?.slug!=="dinos" || item.name!=="King Kota" || Number(item.price)!==25) return;
   const media = item.media?.[0];
   const url = (typeof media==="string" ? media : media?.url) || item.image;
@@ -27,8 +28,13 @@ function content(item,owner) {
   // Bind confirmation to the current catalogue values and the link-post format.
   // Neither the destination nor any Open Graph overrides come from the browser.
   const path="/shop/"+item.slug+"/"+ITEM;
-  const details=["feed",path,item.name,"R"+Number(item.price).toFixed(2),item.description?.trim() || "",url];
-  return {link:require("./origin.cjs").origin+path,
+  const price="R"+Number(item.price).toFixed(2);
+  const description=item.description?.trim() || "";
+  const details=[format,path,item.name,price,description,url];
+  const {origin}=require("./origin.cjs");
+  const destination=origin+"/storefront.html?"+new URLSearchParams({slug:item.slug,item:ITEM});
+  const caption=[item.name+" · "+price,description,destination].filter(Boolean).join("\n\n");
+  return {link:origin+path,photo:{url,caption},
     digest:createHash("sha256").update(JSON.stringify(details)).digest("hex")};
 }
 
@@ -106,12 +112,21 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
       return conflict;
     }
     if (cleared.phase!=="unpublished" || cleared.post!==null || !cleared.version) return conflict;
-    return {...display(cleared),removal:"confirmed"};
+    return {...display({...cleared,format:row.format}),removal:"confirmed"};
   }
   if (listing && row.phase!=="deleted" &&
       !(body.reconcile===true && ["published","removing"].includes(row.phase))) return display(row);
-  const allowed={publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
+  const allowed={setFormat:["unpublished"],publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
   if (!listing && (row.version!==body.version || !allowed[action]?.includes(row.phase))) return conflict;
+  if (["setFormat","publish","remove"].includes(action)) {
+    if (!formats.includes(body.format) || !formats.includes(row.format)) return conflict;
+    if (action==="setFormat") {
+      // Same owner, current grant, product and version checks as publication.
+      if (!await step("select_"+body.format+"_v2") || row.format!==body.format) return conflict;
+      return display(row);
+    }
+    if (row.format!==body.format) return conflict;
+  }
   const unconfirmed=()=>({...display(row),removal:"unconfirmed"});
   const denied=()=>listing ? unconfirmed() : {error:"access_required"};
   try {
@@ -124,27 +139,31 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
     if (!check.ready || !token) return denied();
 
     if (action==="publish") {
-      if (!await step("publish")) return conflict;
-      const product=content(row.product,owner);
+      const format=body.format;
+      if (!await step("publish_"+format+"_v2")) return conflict;
+      const product=row.format===format && content(row.product,owner,format);
       if (!product || product.digest!==body.digest) {
         await step("cancel");
         return {error:"product_changed"};
       }
-      const response=await graph(token,PAGE+"/feed","POST",new URLSearchParams({link:product.link,published:"true"}));
+      const standard=format==="standard";
+      const payload=standard ? product.photo : {link:product.link};
+      const response=await graph(token,PAGE+(standard?"/photos":"/feed"),"POST",
+        new URLSearchParams({...payload,published:"true"}));
       if (response.rejected) {
         if (!await step("cancel")) return pending;
         return {error:response.code===190?"access_required":"meta_rejected"};
       }
-      // Feed returns a Page-scoped id. Never substitute a photo or conflicting ID.
-      const id=response.data?.id;
-      if (response.data?.post_id!=null || response.data?.success===false) return pending;
+      // The photo ID is not the Page post ID. An ambiguous reply locks both formats.
+      const id=standard ? response.data?.post_id : response.data?.id;
+      if ((!standard && response.data?.post_id!=null) || response.data?.success===false) return pending;
       if (!postId(id) || !await step("record",id)) return pending;
     }
     if (!postId(row.post)) return pending;
     if (action==="remove") {
       const before=await inspect(token,row.post);
       if (!matches(before.data,row.post)) return {error:"post_unverified"};
-      if (!await step("remove")) return conflict;
+      if (!await step("remove_v2")) return conflict;
       const response=await graph(token,row.post,"DELETE");
       if (response.rejected) {
         if (!await step("cancel")) return pending;

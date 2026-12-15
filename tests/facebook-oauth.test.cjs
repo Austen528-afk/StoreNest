@@ -501,9 +501,9 @@ function manualFixture(t,scenario="") {
   const image="https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/photo.jpg";
   const path="/shop/dinos/"+itemId;
   const link="https://storenest-eight.vercel.app"+path;
-  const digest=require("node:crypto").createHash("sha256")
-    .update(JSON.stringify(["feed",path,"King Kota","R25.00","Chips",image])).digest("hex");
-  const row={phase:"unpublished",version:"0",stamp:"now"};
+  const digestFor=format=>require("node:crypto").createHash("sha256")
+    .update(JSON.stringify([format,path,"King Kota","R25.00","Chips",image])).digest("hex");
+  const row={phase:"unpublished",version:"0",stamp:"now",format:scenario==="legacy"?"standard":"premium"};
   if (scenario==="legacy") {
     row.phase="published";
     row.post=post;
@@ -526,7 +526,10 @@ function manualFixture(t,scenario="") {
         return Response.json(null);
       if (p.p_action==="status") return Response.json(row);
       if (p.p_version!==row.version) return Response.json(null);
-      const transitions={publish:"publishing",record:"checking",verified:"published",remove:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
+      if (p.p_action==="publish" || (scenario==="oldLedger" && p.p_action.startsWith("publish_"))) return Response.json(null);
+      if (p.p_action.startsWith("select_")) row.format=p.p_action.split("_")[1];
+      const transitions={["publish_"+row.format+"_v2"]:"publishing",select_standard_v2:"unpublished",
+        select_premium_v2:"unpublished",record:"checking",verified:"published",remove_v2:"removing",ack:"deleted",absent:"unpublished",cancel:"unpublished"};
       row.version=String(+row.version+1);
       row.phase=p.p_action==="cancel" && row.phase==="removing" ? "published" : transitions[p.p_action];
       if (p.p_post) row.post=p.p_post;
@@ -538,6 +541,12 @@ function manualFixture(t,scenario="") {
     if (path==="me") b.id=pageId;
     if (path==="permissions" && scenario==="missing") b.data[1].status="declined";
     if (path==="debug_token" && scenario==="expired") b.data.expires_at=1;
+    if (path==="photos") {
+      writes.push([o.method,[...o.body],o.headers.Authorization]);
+      removed=false;
+      post=pageId+"_"+(++sequence);
+      return Response.json(scenario==="missingPhotoPost"?{id:"91"}:{id:"91",post_id:post});
+    }
     if (path==="feed") {
       writes.push([o.method,[...o.body],o.headers.Authorization]);
       removed=false;
@@ -586,11 +595,11 @@ function manualFixture(t,scenario="") {
   async function call(action,extra={}) {
     const res=response();
     await permissionApi({method:"POST",headers,body:{businessId:business,itemId,pageId,version:row.version,
-      action,digest,postId:"forged",userId:"forged",...extra}},res);
+      action,format:row.format,digest:digestFor(row.format),postId:"forged",userId:"forged",...extra}},res);
     assert.doesNotMatch(JSON.stringify(res.body),/private-|access_token|test-secret|test-key|forged/);
     return res.body;
   }
-  return {call,calls,writes,link,post,externalDelete:()=>{removed=true;}};
+  return {call,calls,writes,link,post,image,digestFor,externalDelete:()=>{removed=true;}};
 }
 
 test("manual publish, verified link, persistence, exact stored deletion, stale replay and republish",async t=>{
@@ -612,11 +621,27 @@ test("manual publish, verified link, persistence, exact stored deletion, stale r
   const second=await call("publish");
   assert.equal(second.published,true);
   assert.ok(second.url.endsWith("/posts/824"));
+  assert.deepEqual(writes[2],writes[0]);
+  assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
+    Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/feed"));
+  // Both concurrent requests may ask for the first reservation. Only the
+  // winner and the later republication may record a Graph write.
+  assert.equal(calls.filter(c=>c.params.p_action==="record").length,2);
+  assert.equal(calls.some(c=>c.params.p_action==="publish"),false);
+  assert.equal((await call("publications")).url,second.url);
+  assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
   assert.equal((await call("remove")).phase,"unpublished");
   assert.equal((await call("publications")).url,null);
   assert.equal(writes.length,4);
   assert.deepEqual(writes[3],["DELETE",saved.pageId+"_824"]);
+});
+test("older ledger cannot cause a fallback to photo publishing",async t=>{
+  const {call,calls,writes}=manualFixture(t,"oldLedger");
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("publications")).published,false);
+  assert.equal(calls.some(c=>c.params.p_action==="publish"),false);
+  assert.deepEqual(writes,[]);
 });
 test("manual requests reject substituted business, item, Page or changed preview",async t=>{
   const {call,writes}=manualFixture(t);
@@ -742,6 +767,38 @@ test("external removal still checks all pages before clearing",async t=>{
 });
 
 // Include the anonymous product page in the existing Facebook CI job.
+test("Standard sends one original photo and trusted caption, and survives removal and reload",async t=>{
+  const {call,calls,writes,image,digestFor}=manualFixture(t);
+  for (const format of [undefined,"invalid",["standard"]])
+    assert.equal((await call("setFormat",{format})).error,"refresh_required");
+  assert.equal((await call("publish",{format:undefined})).error,"refresh_required");
+  const prior=await call("publications");
+  const selected=await call("setFormat",{format:"standard"});
+  assert.equal(selected.format,"standard");
+  assert.equal((await call("publish",{version:prior.version})).error,"refresh_required");
+  assert.equal((await call("publish",{digest:digestFor("premium")})).error,"product_changed");
+  assert.equal(writes.length,0);
+  const first=await call("publish",{caption:"forged",url:"https://example.invalid"});
+  assert.ok(first.url.endsWith("/posts/823"));
+  assert.equal((await call("setFormat",{format:"premium"})).error,"refresh_required");
+  assert.equal((await call("publish",{format:"premium"})).error,"refresh_required");
+  assert.equal((await call("remove")).format,"standard");
+  assert.equal((await call("publications")).format,"standard");
+  assert.ok((await call("publish")).url.endsWith("/posts/824"));
+  assert.deepEqual(writes[0],["POST",[["url",image],["caption",
+    "King Kota · R25.00\n\nChips\n\nhttps://storenest-eight.vercel.app/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9"],["published","true"]],"Bearer private-page"]);
+  assert.deepEqual(writes[2],writes[0]);
+  assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
+    Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/photos"));
+});
+test("ambiguous photo ID prevents retries or switching to Premium",async t=>{
+  const {call,writes}=manualFixture(t,"missingPhotoPost");
+  await call("setFormat",{format:"standard"});
+  assert.equal((await call("publish")).error,"outcome_unknown");
+  assert.equal((await call("publish")).error,"refresh_required");
+  assert.equal((await call("setFormat",{format:"premium"})).error,"refresh_required");
+  assert.equal(writes.length,1);
+});
 require("./facebook/product-share.cjs");
 
 test("existing photo Page post survives refresh, archives by post ID and can republish as a link",async t=>{
@@ -752,6 +809,8 @@ test("existing photo Page post survives refresh, archives by post ID and can rep
   assert.equal((await call("publish")).error,"refresh_required");
   assert.equal((await call("remove")).phase,"unpublished");
   assert.equal(calls.find(c=>c.path==="facebook_manual_confirm_absent").params.p_post,post);
+  assert.equal((await call("publications")).format,"standard");
+  assert.equal((await call("setFormat",{format:"premium"})).format,"premium");
   assert.ok((await call("publish",{link:"https://example.invalid",message:"forged"})).url.endsWith("/posts/824"));
   assert.deepEqual(writes,[["DELETE",post],["POST",[["link",link],["published","true"]],"Bearer private-page"]]);
   assert.equal((await call("remove",{version:saved.version})).error,"refresh_required");
