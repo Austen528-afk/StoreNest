@@ -2,7 +2,7 @@
 const { randomBytes, createHash } = require("node:crypto");
 const BASE = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
 const PUBLIC_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
-const {redirect:REDIRECT, acceptsRedirect} = require("./origin.cjs");
+const {loginOrigin, acceptsRedirect} = require("./origin.cjs");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function reply(res,code,body){
@@ -11,6 +11,8 @@ function reply(res,code,body){
  return res.status(code).json(body);
 }
 module.exports = async function facebookStart(req,res) {
+ const site=loginOrigin(req.headers);
+ if (!site) return reply(res,403,{error:"unapproved_origin"});
  if (req.method==="GET") return reply(res,200,{available:Boolean(process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY && /^[0-9]{5,30}$/.test(process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID||""))});
  if (req.method!=="POST") return reply(res,405,{error:"method_not_allowed"});
  if(!process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY || !/^[0-9]{5,30}$/.test(process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID||""))
@@ -26,6 +28,11 @@ module.exports = async function facebookStart(req,res) {
  const state=randomBytes(32).toString("hex");
  try{
    let cookie=state;
+   if (body.addAccount===true) {
+     if (body.reauthorize===true) return reply(res,400,{error:"conflicting_intent"});
+     // Binding intent into the hashed nonce prevents conversion to a primary login.
+     cookie+=".add";
+   }
    if(body.reauthorize===true){
      const pages=require("./pages.cjs");
      const key=process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY;
@@ -49,7 +56,7 @@ module.exports = async function facebookStart(req,res) {
      return reply(res,503,{error:"facebook_configuration_invalid"});
    const url=new URL("https://www.facebook.com/v23.0/dialog/oauth");
    url.searchParams.set("client_id",config.meta_app_id);
-   url.searchParams.set("redirect_uri",REDIRECT);
+   url.searchParams.set("redirect_uri",site+"/api/facebook/oauth/callback");
    url.searchParams.set("response_type","code");
    url.searchParams.set("state",state);
    url.searchParams.set("config_id", process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID);

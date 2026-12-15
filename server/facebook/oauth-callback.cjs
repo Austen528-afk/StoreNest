@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const SUPABASE_URL = process.env.STORENEST_SUPABASE_URL || "https://cypbjzbagezdelmemuhb.supabase.co";
 const PUBLISHABLE_KEY = process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_8W8zyYtggQMWoFlnxrzoVA_BUKjQ9va";
-const {redirect:REDIRECT, acceptsRedirect} = require("./origin.cjs");
+const {loginOrigin, acceptsRedirect} = require("./origin.cjs");
 
 function respond(res, code, message, failure="authorization") {
   res.setHeader("Referrer-Policy","no-referrer");
@@ -27,8 +27,10 @@ module.exports = async function facebookCallback(req,res) {
   if(!process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY) {
     return respond(res,503,"Facebook authorization is not enabled yet.");
   }
+  const site = loginOrigin(req.headers);
+  if (!site) return respond(res,403,"Unapproved StoreNest domain.");
   const state = req.query?.state;
-  const cookieMatch = /(?:^|;\s*)storenest_fb_oauth=([a-f0-9]{64})(?:\.([a-f0-9-]{36})\.([a-f0-9-]{36})\.([0-9]{1,40}))?(?:;|$)/.exec(req.headers?.cookie || "");
+  const cookieMatch = /(?:^|;\s*)storenest_fb_oauth=([a-f0-9]{64})(?:\.(add)|\.([a-f0-9-]{36})\.([a-f0-9-]{36})\.([0-9]{1,40}))?(?:;|$)/.exec(req.headers?.cookie || "");
   res.setHeader("Set-Cookie","storenest_fb_oauth=; Path=/api/facebook/oauth; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
   const code = req.query?.code;
   if(typeof state!=="string" || !/^[a-f0-9]{64}$/.test(state) || !cookieMatch || cookieMatch[1]!==state ||
@@ -55,7 +57,7 @@ module.exports = async function facebookCallback(req,res) {
       body:new URLSearchParams({
         client_id:config.meta_app_id,
         client_secret:config.meta_app_secret,
-        redirect_uri:REDIRECT,
+        redirect_uri:site+"/api/facebook/oauth/callback",
         code
       }).toString()
     });
@@ -69,7 +71,7 @@ module.exports = async function facebookCallback(req,res) {
     if(!me.ok) return respond(res,400,"Facebook could not verify the account.");
     const account = await me.json();
     if (!/^[0-9]{1,40}$/.test(account?.id || "")) return respond(res,400,"Facebook returned an invalid account.");
-    const [,,business,user,pageId] = cookieMatch;
+    const [,,adding,business,user,pageId] = cookieMatch;
     const owner = {p_business_id:business,p_user_id:user};
     let selected;
     if (business) {
@@ -84,10 +86,14 @@ module.exports = async function facebookCallback(req,res) {
       }
     }
     stage = "saving the connection";
-    const saved = await rpc("facebook_oauth_finish",{
+    const saved = await rpc(adding ? "facebook_owner_add" : "facebook_oauth_finish",{
       p_state_hash:hash,p_fb_user_id:String(account.id),p_access_token:token.access_token
     },key);
-    if (saved !== true) throw Error("Save not confirmed");
+    if (adding && saved==="duplicate") {
+      res.setHeader("Location","/business-owner.html?fb_error=duplicate#facebook");
+      return res.status(303).send("");
+    }
+    if (adding ? saved !== "added" : saved !== true) throw Error("Save not confirmed");
     // The existing reauthorization trigger clears the selection. Restore only a verified Page.
     if (selected) {
       stage = "restoring the Page";
