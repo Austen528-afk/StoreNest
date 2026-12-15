@@ -24,7 +24,8 @@
   let busy=false, unavailable=false;
   const errors={
     access_required:"Check permissions and Page access before continuing.",
-    refresh_required:"This product changed in another session. Refresh products.",
+    refresh_required:"The publication status or product changed. Refresh products and review the current post.",
+    publisher_update_required:"This dashboard and Facebook publisher are out of sync. Open the latest StoreNest business dashboard before removing a post.",
     product_changed:"Product details changed or the photo is unavailable. Refresh and preview again.",
     meta_rejected:"Facebook rejected the request. Check permissions and review the product.",
     post_unverified:"Could not verify the saved Facebook post. Nothing was removed.",
@@ -277,8 +278,11 @@
         make("span",unavailable ? "Unverified" : ["deleted","removing"].includes(record?.phase) ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
         make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
-      const format=record?.format || "premium";
-      if (record) {
+      const compatible=record && ["standard","premium"].includes(record.format);
+      const format=compatible ? record.format : "premium";
+      if (record && !compatible) {
+        details.append(make("small",errors.publisher_update_required));
+      } else if (record) {
         const label=make("label","Advertisement format","fp-format");
         const select=make("select");
         select.setAttribute("aria-label","Advertisement format for "+data.name);
@@ -296,7 +300,7 @@
         if (publication) details.append(make("small","Remove this post before changing its format."));
       }
       const show = make("button","Preview");
-      show.disabled=busy;
+      show.disabled=busy || Boolean(record && !compatible);
       show.type = "button";
       show.onclick = ()=>preview(data,format);
       const action = make("button",publication ? "Remove from Facebook" : "Publish to Facebook");
@@ -305,7 +309,7 @@
       action.dataset.kind=operation;
       if (verify) action.textContent="Verify status";
       else if (pending) action.textContent="Action locked";
-      action.disabled = busy || !record || !record.format || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
+      action.disabled = busy || !record || !compatible || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
       action.onclick=()=>prepare(row,operation);
       if (pending && !verify) details.append(make("small","Refresh products and check the Page. Do not repeat this action."));
       action.setAttribute("aria-describedby","fpNote");

@@ -116,6 +116,10 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
   }
   if (listing && row.phase!=="deleted" &&
       !(body.reconcile===true && ["published","removing"].includes(row.phase))) return display(row);
+  // Old photo dashboards omit the selected format. Never translate a legacy
+  // request into a v2 reservation or retry it with the latest ledger version.
+  if (action==="remove" && (!formats.includes(row.format) || body.format===undefined))
+    return {error:"publisher_update_required"};
   const allowed={setFormat:["unpublished"],publish:["unpublished"],remove:["published"],verifyPost:["checking","deleted","removing"]};
   if (!listing && (row.version!==body.version || !allowed[action]?.includes(row.phase))) return conflict;
   if (["setFormat","publish","remove"].includes(action)) {
@@ -163,7 +167,12 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
     if (action==="remove") {
       const before=await inspect(token,row.post);
       if (!matches(before.data,row.post)) return {error:"post_unverified"};
+      const target=row.post, version=row.version;
       if (!await step("remove_v2")) return conflict;
+      // Delete only the Page post inspected for this confirmation, after an
+      // exclusive version change. A malformed success must never cause a write.
+      if (row.phase!=="removing" || row.post!==target || row.version===version ||
+          row.format!==body.format) return pending;
       const response=await graph(token,row.post,"DELETE");
       if (response.rejected) {
         if (!await step("cancel")) return pending;
