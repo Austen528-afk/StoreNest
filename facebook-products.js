@@ -154,10 +154,11 @@
     for (const button of filters) button.disabled = true;
   }
 
-  function content(item) {
-    const media = catalogMediaEntries(item).find(entry=>!isProductVideo(entry.url) && !/\.mov([?#]|$)/i.test(entry.url)) ||
+  function content(item,record) {
+    const media = catalogMediaEntries(item).find(entry=>!isProductVideo(entry.url) &&
+      (!record || !/\.mov([?#]|$)/i.test(entry.url))) ||
       (!isProductVideo(item.image_url) && normalizeCatalogMedia(item.image_url));
-    const price = typeof item.price==="number" ? "R"+item.price.toFixed(2) : ownerItemPriceLabel(item);
+    const price = record && typeof item.price==="number" ? "R"+item.price.toFixed(2) : ownerItemPriceLabel(item);
     const url = new URL("/storefront.html",location.origin);
     url.searchParams.set("slug",store.slug);
     url.searchParams.set("item",item.id);
@@ -416,7 +417,7 @@
       if (!valid()) return;
       products=Array.from(rows.values(),item=>{
         const record=records.get(item.id) || null;
-        return {data:content(item),record,publication:record?.published ? record : null};
+        return {data:content(item,record),record,publication:record?.published ? record : null};
       });
       if (typeof message==="string" && message) notice.textContent=message;
       else if (unconfirmed) notice.textContent="Some posts could not be verified. Their last saved status is shown.";

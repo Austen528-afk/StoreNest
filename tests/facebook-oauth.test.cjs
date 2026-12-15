@@ -965,4 +965,14 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   assert.notEqual(a.post,target);
   assert.equal((await list()).filter(x=>x.published).length,2);
   assert.deepEqual((await list())[1],saved);
+  // Each remaining product requires its own explicit command and destination.
+  for (const row of rows.slice(2)) {
+    assert.equal((await call("publish",row)).itemId,row.item);
+    assert.ok(writes.at(-1)[1].link.endsWith("/shop/dinos/"+row.item));
+  }
+  const all=await list();
+  assert.equal(all.filter(r=>r.published).length,7);
+  assert.equal(new Set(all.map(r=>r.url)).size,7);
+  assert.deepEqual(all[1],saved);
+  assert.equal(writes.filter(([method])=>method==="DELETE").length,1);
 });
