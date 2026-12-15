@@ -1,0 +1,23 @@
+"use strict";
+const host="storenest-git-fb246-emmanuelmatome528-3754.vercel.app";
+const url="https://dkslrhxristaoenngegx.supabase.co";
+const publishableKey="sb_publishable_Z-XoBUwjO1pwhsx11TUo2A_e_CZBsJD";
+const enabled=process.env.VERCEL_ENV==="preview" && process.env.VERCEL_GIT_COMMIT_REF==="fb246";
+process.env.STORENEST_PUBLIC_ORIGIN="https://"+host;
+process.env.STORENEST_SUPABASE_URL=url;
+process.env.STORENEST_SUPABASE_PUBLISHABLE_KEY=publishableKey;
+process.env.STORENEST_FACEBOOK_LOGIN_CONFIG_ID="1009209685590003";
+process.env.STORENEST_FACEBOOK_SUPABASE_SERVICE_ROLE_KEY=enabled ? process.env.DEMO_S_FB246_SERVICE_KEY||"" : "";
+const start=require("../server/facebook/oauth-start.cjs");
+const callback=require("../server/facebook/oauth-callback.cjs");
+const pages=require("../server/facebook/pages.cjs");
+module.exports=async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");
+ if(!enabled || req.headers.host!==host || (req.headers.origin && req.headers.origin!=="https://"+host))return res.status(403).end();
+ const op=req.query?.operation;
+ if(op==="storefront-config" && req.method==="GET")return res.status(200).json({url,publishableKey,environment:"payment-preview",paystackEnabled:false});
+ if(op==="facebook-start" && !req.body?.reauthorize)return start(req,res);
+ if(op==="facebook-callback")return callback(req,res);
+ if(op==="facebook-pages" && ["accounts","accountPages","profile","list"].includes(req.body?.action))return pages(req,res);
+ return res.status(403).end();
+};

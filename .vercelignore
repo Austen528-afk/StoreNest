@@ -1,6 +1,4 @@
-acceptance/payshap/
-
+api/*
+!api/fb246.js
 netlify-public/
-.netlify/
 netlify/
-netlify.toml

@@ -1,85 +1,47 @@
 {
   "git": {
     "deploymentEnabled": {
-      "main": false,
-      "feat/facebook-owner-accounts": false,
-      "feat/facebook-dinos-products": false,
-      "fix/facebook-removal-feedback": false,
-      "fix/facebook-vercel-removal": false,
-      "fix/facebook-feed-reservation": false,
-      "feat/netlify-facebook-compat": false,
-      "feat/facebook-product-shopping-links": false,
-      "fix/facebook-delete-ack": false,
-      "fix/facebook-republish-lifecycle": false,
-      "fix/facebook-removal-verification": false,
-      "feat/facebook-manual-publishing": false,
-      "feat/facebook-permission-checks": false,
-      "feat/facebook-connection-row": false,
-      "feat/facebook-product-grid": false,
-      "feat/facebook-product-management": false,
-      "fix/facebook-account-panel": false,
-      "feat/payshap-ui-acceptance": false,
-      "feat/social-media-platforms": false,
-      "feat/paystack-main-integration": false
+      "fb246": false,
+      "main": false
     }
   },
-  "functions": {
-    "api/r2-media-migration.js": {
-      "maxDuration": 60
-    }
-  },
+  "buildCommand": "node demo246.cjs",
+  "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/advert/:slug/:item/:art",
-      "destination": "/api/paystack?operation=product-share&slug=:slug&item=:item&art=:art"
-    },
-    {
-      "source": "/shop/:slug/:item",
-      "destination": "/api/paystack?operation=product-share&slug=:slug&item=:item"
-    },
-    {
-      "source": "/api/paystack/initialize",
-      "destination": "/api/paystack?operation=initialize"
-    },
-    {
-      "source": "/api/paystack/callback",
-      "destination": "/api/paystack?operation=callback"
-    },
-    {
-      "source": "/api/paystack/webhook",
-      "destination": "/api/paystack?operation=webhook"
-    },
-    {
-      "source": "/api/paystack/capture",
-      "destination": "/api/paystack?operation=capture"
-    },
-    {
-      "source": "/api/paystack/release",
-      "destination": "/api/paystack?operation=release"
-    },
-    {
-      "source": "/api/paystack/status",
-      "destination": "/api/paystack?operation=status"
-    },
-    {
-      "source": "/api/paystack/reconcile",
-      "destination": "/api/paystack?operation=reconcile"
-    },
-    {
       "source": "/api/storefront-config",
-      "destination": "/api/paystack?operation=storefront-config"
+      "destination": "/api/fb246?operation=storefront-config"
     },
     {
       "source": "/api/facebook/oauth/start",
-      "destination": "/api/paystack?operation=facebook-start"
+      "destination": "/api/fb246?operation=facebook-start"
     },
     {
       "source": "/api/facebook/oauth/callback",
-      "destination": "/api/paystack?operation=facebook-callback"
+      "destination": "/api/fb246?operation=facebook-callback"
     },
     {
       "source": "/api/facebook/pages",
-      "destination": "/api/paystack?operation=facebook-pages"
+      "destination": "/api/fb246?operation=facebook-pages"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "connect-src 'self' https://dkslrhxristaoenngegx.supabase.co wss://dkslrhxristaoenngegx.supabase.co https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        }
+      ]
     }
   ]
 }
