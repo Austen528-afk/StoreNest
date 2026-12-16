@@ -3254,7 +3254,12 @@ function mapPublishedR2Media(item){
  const sets=x=>(Array.isArray(x)?x:[]).map(s=>({...s,media_urls:(s.media_urls||[]).map(map)}));
  return {...item,image_url:map(item.image_url),media_urls:media,fashion_color_sets:sets(item.fashion_color_sets),decor_color_sets:sets(item.decor_color_sets)};
 }
-function renderPublishedStorefront(root,client,business,items,storefrontSections,readOnly=false){
+// Reorder only the cards being drawn. Basket, hero and cached catalogue keep owner order.
+function advertisedFirst(rows,product){
+ const index=product ? rows.indexOf(product) : -1;
+ return index>0 ? [product,...rows.slice(0,index),...rows.slice(index+1)] : rows;
+}
+function renderPublishedStorefront(root,client,business,items,storefrontSections,readOnly=false,adItem=null){
    activePublicBusiness=business;activePublicSections=storefrontSections||[];
    availableItems=items.filter(item=>item?.is_available!==false).map(item=>readOnly?item:mapPublishedR2Media(item));
    if(!readOnly)restoreCurrentStoreBasket(business);
@@ -3368,6 +3373,8 @@ const cardForItem=item=>{
      description:"",style:"auto",items:independent
    });
 
+   const advertised=adItem && availableItems.find(row=>
+     row.id===adItem && row.item_type==="product" && row.is_available===true);
    let catalogueMarkup;
    if(!storefrontSections.length){
      // Show a simple product/service catalogue until the owner actually
@@ -3375,12 +3382,14 @@ const cardForItem=item=>{
      catalogueMarkup='<section class="offering-section storefront-uncategorized">'+
        '<div class="offering-heading"><span class="offering-label">OUR OFFERINGS</span><h2>'+esc(catalogueLabel)+'</h2></div>'+
        (availableItems.length?
-         '<div class="'+cardGridClass(availableItems)+'">'+availableItems.map(cardForItem).join("")+'</div>':
+         '<div class="'+cardGridClass(availableItems)+'">'+advertisedFirst(availableItems,advertised).map(cardForItem).join("")+'</div>':
          '<div class="empty"><strong>No offerings yet</strong>This store has not added any offerings yet.</div>')+
        '</section>';
    }else{
      const requestedCategory=new URLSearchParams(location.search).get("category");
-     const selectedCategory=groups.some(group=>group.id===requestedCategory)?requestedCategory:groups[0]?.id;
+     const advertisedGroup=advertised && groups.find(group=>group.items.includes(advertised));
+     const selectedCategory=groups.some(group=>group.id===requestedCategory)
+       ? requestedCategory : advertisedGroup?.id ?? groups[0]?.id;
      catalogueMarkup=
        '<div class="category-browser-head"><span class="category-eyebrow">EXPLORE '+esc(business.name)+'</span>'+
        '<h2>Browse by category</h2><p>Select a category to explore its offerings separately.</p></div>'+
@@ -3396,7 +3405,7 @@ const cardForItem=item=>{
        }).join('')+'</div>'+
        '<div class="category-content">'+groups.map(group=>{
          const selected=group.id===selectedCategory;
-         const cards=group.items.map(cardForItem).join("");
+         const cards=advertisedFirst(group.items,advertised).map(cardForItem).join("");
          return '<section class="offering-section section-style-'+esc(group.style)+'" role="tabpanel" id="category-panel-'+esc(group.id)+'" data-category-panel="'+esc(group.id)+'" aria-labelledby="category-tab-'+esc(group.id)+'"'+(selected?'':' hidden')+'>'+
            '<div class="offering-heading"><span class="offering-label">OUR OFFERINGS</span><h2>'+esc(group.name)+'</h2>'+
            (group.description?'<p>'+esc(group.description)+'</p>':'')+'</div>'+
@@ -3538,7 +3547,11 @@ async function load(){
  };
  try{
     // Paint a recently prefetched storefront before auth and fresh data finish loading.
-    const cached=readStorefrontSnapshot(slug);
+    // Ad visits need the current public catalogue before highlighting a product.
+    const ids=search.getAll("adItem");
+    const adItem=ids.length===1 && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(ids[0])
+      ? ids[0].toLowerCase() : null;
+    const cached=adItem ? null : readStorefrontSnapshot(slug);
     if(cached){renderPublishedStorefront(root,null,cached.business,cached.items,cached.sections);renderedCache=true;recordStorefrontVisit(cached.business)}
     if(!window.supabase)await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0";s.onload=resolve;s.onerror=reject;document.head.append(s)});
     const client=storefrontClient=await window.StoreNestCustomerAuth.getClient();
@@ -3563,7 +3576,7 @@ async function load(){
    storeStorefrontSnapshot(slug,business,items,sections);
    // Avoid destroying the visitor's current UI if the background result is unchanged.
    if(!cached||JSON.stringify(cached.business)!==JSON.stringify(business)||JSON.stringify(cached.items)!==JSON.stringify(items)||JSON.stringify(cached.sections)!==JSON.stringify(sections)){
-     renderPublishedStorefront(root,client,business,items,sections);
+     renderPublishedStorefront(root,client,business,items,sections,false,adItem);
    }
    watchShopStatus(root,client,business.id);
    if(basketEditCartKey)openBasketItemEditorFromUrl();
