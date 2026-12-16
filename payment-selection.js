@@ -16,7 +16,7 @@ class StoreNestPaymentSelection extends HTMLElement {
     this.innerHTML = `<fieldset class="checkout-payments">
       <legend>Payment method</legend>
       ${option(name, offline, label, hint, !booking || this.hasAttribute("confirmed"))}
-      ${option(name, "online", "Pay online", "Pay StoreNest using EFT, PayShap or Ozow.")}
+      ${option(name, "online", "Pay online", booking ? "Pay StoreNest using EFT, PayShap or Ozow." : "Choose a bank payment method.")}
     </fieldset>
     <fieldset class="checkout-payments payment-online-section" hidden disabled>
       <legend>Choose Payment Method</legend>
@@ -25,8 +25,21 @@ class StoreNestPaymentSelection extends HTMLElement {
 
       <button type="button" class="payment-method-button payment-ozow-button"><span><strong>Ozow</strong><small>${booking ? "Secure online bank payment (coming soon)" : "Simulate a bank payment"}</small></span><span aria-hidden="true">›</span></button>
 
+      ${booking ? "" : `<div class="callpay-option">
+        <button type="button" class="payment-method-button payment-callpay-button" aria-expanded="false">
+          <span><strong>Callpay EFTsecure</strong><small>Online bank transfer · Coming soon</small></span>
+          <span aria-hidden="true">⌄</span>
+        </button>
+        <div class="callpay-details" hidden>
+          <div>Order total <strong></strong></div>
+          <p>Pay from your bank account using online banking. This method is currently unavailable.</p>
+          <button type="button" class="payment-online-continue" disabled>Continue with Callpay</button>
+          <small aria-live="polite"></small>
+        </div>
+      </div>`}
       <p class="payment-online-notice" role="status" hidden></p>
     </fieldset>`;
+    if (!booking) this.setupCallpay();
     if (demo) this.addEventListener("click", event => {
       const next = event.target.closest(".payment-eft-button,.payment-ozow-button,input[type=radio]:not([value=online])");
       if (!next || (!this.pendingDemo && !this.demoBusy)) return;
@@ -67,6 +80,70 @@ class StoreNestPaymentSelection extends HTMLElement {
     });
 
   }
+  setupCallpay() {
+    const form = this.closest("#checkoutForm");
+    const option = this.querySelector(".payment-callpay-button");
+    const panel = this.querySelector(".callpay-details");
+    const start = panel.querySelector("button");
+    const status = panel.querySelector("small");
+    // Only the intercepted Playwright fixture supplies an in-memory receiver.
+    // No live payment action, request, redirect or order submission exists here.
+    const fixture = location.origin === "http://127.0.0.1:8400" &&
+      location.pathname === "/__tests__/callpay-checkout.html" &&
+      form?.hasAttribute("data-synthetic-checkout");
+    const amount = () => {
+      const total = form?.querySelector("#checkoutTotal")?.textContent;
+      return form && !form.hidden && form.querySelector("#checkoutSummary .checkout-summary-row") &&
+        /^R[0-9]+[.][0-9]{2}$/.test(total) && total !== "R0.00" &&
+        total === form.querySelector("#checkoutSubmitTotal")?.textContent ? total : null;
+    };
+    let revision = 0;
+    const observer = new MutationObserver(() => close());
+    const close = () => {
+      observer.disconnect();
+      revision++;
+      option.setAttribute("aria-expanded", "false");
+      panel.hidden = true;
+      start.disabled = true;
+      status.textContent = "";
+    };
+    this.closeCallpay = close;
+    this.addEventListener("click", event => {
+      if (event.target.closest(".payment-method-button:not(.payment-callpay-button)")) close();
+    }, true);
+    option.onclick = () => {
+      if (!panel.hidden) return close();
+      this.querySelector(".payment-online-notice").hidden = true;
+      const total = amount();
+      panel.querySelector("strong").textContent = total || "Unavailable";
+      option.setAttribute("aria-expanded", "true");
+      panel.hidden = false;
+      if (form) {
+        observer.observe(form, {attributes:true, attributeFilter:["hidden"]});
+        for (const node of form.querySelectorAll("#checkoutSummary,#checkoutTotal,#checkoutSubmitTotal"))
+          observer.observe(node, {childList:true, characterData:true, subtree:true});
+      }
+      if (fixture && typeof window.simulateCallpay === "function" && total) {
+        start.textContent = "Simulate payment";
+        start.disabled = false;
+      }
+      panel.scrollIntoView({block:"nearest"});
+    };
+    if (fixture) start.onclick = async () => {
+      const total = amount();
+      if (!total || panel.hidden || start.disabled || !this.querySelector('[value="online"]').checked ||
+          total !== panel.querySelector("strong").textContent) return;
+      start.disabled = true;
+      const current = revision;
+      status.textContent = "Running simulation…";
+      let result;
+      try { result = await window.simulateCallpay(total); } catch { result = "rejected"; }
+      if (current === revision) status.textContent = result === "recorded"
+        ? "Simulation complete. No money moved or order placed."
+        : "Simulation failed. No payment was made.";
+    };
+  }
+
   // Only the intercepted loopback fixture supplies this page and synthetic order.
   // Never derive eligibility from a query parameter, storage or customer input.
   isPayShapFixture() {
@@ -266,6 +343,7 @@ class StoreNestPaymentSelection extends HTMLElement {
   }
 
   refresh() {
+    this.closeCallpay?.();
     const panel = this.querySelector(".payment-online-section");
     const online = this.querySelector('[value="online"]').checked;
     panel.hidden = panel.disabled = !online;

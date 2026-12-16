@@ -59,3 +59,16 @@ dialog.sn-payshap {
 .sn-payshap [data-state="verified"] strong::before { content:"✓ "; font-weight:800 }
 .sn-payshap [data-state="verifying"] { background:#e5f1fc; color:#16476c }
 .sn-payshap :is([data-state="review"],[data-state="unavailable"]) { background:#fce9df; color:#87351e }
+
+.callpay-option { border:1px solid #dfe7e2; border-radius:11px; overflow-wrap:anywhere }
+.callpay-option:has([aria-expanded="true"]) { border-color:#36ad8b }
+.callpay-option .payment-callpay-button { border:0 }
+.payment-callpay-button[aria-expanded="true"] > span:last-child { transform:rotate(180deg) }
+.callpay-details { padding:0 12px 12px; font-size:12px; line-height:1.5 }
+.callpay-details div { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px; border-top:1px solid #dfe7e2; padding-top:10px }
+.callpay-details strong { font-size:18px }
+.callpay-details p { margin:6px 0 12px }
+.callpay-details button:disabled { background:#e3ebe6; color:#43564d; cursor:not-allowed }
+.callpay-details small:not(:empty) { display:block; margin-top:8px; font-size:12px }
+html[data-theme="dark"] .payment-callpay-button small { color:#c5d4cb }
+html[data-theme="dark"] .payment-callpay-button:hover { background:#264237 }
