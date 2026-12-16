@@ -7,6 +7,10 @@ function inspectMerchantConfig(env = process.env) {
   const issues = [];
   let accountKey;
   if (mode === "sandbox") {
+    if (env.VERCEL_ENV === "production") issues.push("production_forbidden");
+    if (Object.keys(env).some(name =>
+      /^(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC)_.*(CALLPAY|EFTSECURE).*_(USERNAME|PASSWORD|SECRET|TOKEN|API_KEY)$/i.test(name)
+    )) issues.push("public_credentials_forbidden");
     if (env.STORENEST_CALLPAY_ACQUIRING !== "own") issues.push("own_acquiring_required");
     const key = env.STORENEST_CALLPAY_SANDBOX_ACCOUNT_KEY;
     if (typeof key !== "string" || !/^sandbox_[A-Za-z0-9_-]{1,120}$/.test(key)) {
@@ -14,7 +18,8 @@ function inspectMerchantConfig(env = process.env) {
     }
     for (const field of ["USERNAME", "PASSWORD"]) {
       const value = env["STORENEST_CALLPAY_SANDBOX_API_" + field];
-      if (typeof value !== "string" || !value.trim() || /[\x00-\x1f\x7f]/.test(value)) {
+      if (typeof value !== "string" || !value.trim() ||
+          (field === "USERNAME" && value.includes(":")) || /[\x00-\x1f\x7f]/.test(value)) {
         issues.push("invalid_api_" + field.toLowerCase());
       }
     }
