@@ -48,23 +48,30 @@ async function graphError(response,fallback) {
   const payload = await response.json().catch(()=>null);
   return new Error(payload?.error?.code === 190 ? "authorization_expired" : fallback);
 }
-async function managedPages(userToken) {
-  const response = await fetch("https://graph.facebook.com/v23.0/me/accounts?fields=id,name,picture.type(small)&limit=100", {
-    headers: {"Authorization": "Bearer " + userToken},
-    redirect: "error", signal: AbortSignal.timeout(10000)
-  });
-  if (!response.ok) {
-    const error = await graphError(response,"facebook_pages_unavailable");
-    error.status = response.status;
-    throw error;
-  }
-  const payload = await response.json();
-  // Fail closed instead of presenting an incomplete list as authoritative.
-  if (!Array.isArray(payload?.data) || payload?.paging?.next) {
-    throw new Error("facebook_page_list_incomplete");
+async function managedPages(userToken, paginate=false) {
+  const data=[];
+  let after="";
+  for (let i=0;i<10;i++) {
+    const response = await fetch("https://graph.facebook.com/v23.0/me/accounts?fields=id,name,picture.type(small)&limit=100"+after, {
+      headers: {"Authorization": "Bearer " + userToken},
+      redirect: "error", signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      const error = await graphError(response,"facebook_pages_unavailable");
+      error.status = response.status;
+      throw error;
+    }
+    const payload = await response.json();
+    if (!Array.isArray(payload?.data)) throw new Error("facebook_page_list_incomplete");
+    data.push(...payload.data);
+    if (!payload.paging?.next) break;
+    const cursor=payload.paging.cursors?.after;
+    if (!paginate || !cursor || i===9) throw new Error("facebook_page_list_incomplete");
+    // Keep the Graph origin fixed, even when the provider supplies a next URL.
+    after="&after="+encodeURIComponent(cursor);
   }
   const unique = new Set();
-  return payload.data.filter(page => {
+  return data.filter(page => {
     if (!ID.test(page?.id || "") || typeof page?.name !== "string" ||
         page.name.trim().length < 1 || page.name.length > 200 || unique.has(page.id)) return false;
     unique.add(page.id);
@@ -82,7 +89,7 @@ module.exports = async function facebookPages(req, res, readOnlyPage = null) {
   const bearer = /^Bearer ([a-zA-Z0-9._~+/=-]{20,16384})$/.exec(header);
   if (!bearer) return reply(res,401,{error:"sign_in_required"});
   const body = req.body;
-  if (!body || !UUID.test(body.businessId || "") || !["list","select","profile","disconnect","permissions","publications","setFormat","publish","remove","checkRemoval","verifyPost"].includes(body.action)) {
+  if (!body || !UUID.test(body.businessId || "") || !["accounts","accountPages","list","select","profile","disconnect","permissions","publications","setFormat","publish","remove","checkRemoval","verifyPost"].includes(body.action)) {
     return reply(res,400,{error:"invalid_request"});
   }
   if (body.action === "select" && !ID.test(body.pageId || "")) {
@@ -93,6 +100,26 @@ module.exports = async function facebookPages(req, res, readOnlyPage = null) {
     if (!userId) return reply(res,401,{error:"sign_in_required"});
     if (readOnlyPage && !["profile","list","permissions","publications"].includes(body.action))
       return reply(res,403,{error:"read_only"});
+    if (body.action==="accounts" || body.action==="accountPages") {
+      const listing = body.action==="accounts";
+      if (!listing && (typeof body.accountId!=="string" || !ID.test(body.accountId)))
+        return reply(res,400,{error:"invalid_account"});
+      const records=await rpc("facebook_owner_accounts",{
+        p_user_id:userId,p_business_id:body.businessId,p_account:listing ? null : body.accountId
+      },key);
+      if (listing) return reply(res,200,{accounts:records.map(r=>r.account_id).filter(id=>ID.test(id))});
+      const record=records.find(r=>r.account_id===body.accountId);
+      if (!record?.access_token) return reply(res,403,{error:"account_unavailable"});
+      const profile=await fetch("https://graph.facebook.com/v23.0/me?fields=id,name",{
+        headers:{Authorization:"Bearer "+record.access_token},redirect:"error",signal:AbortSignal.timeout(10000)
+      });
+      if (!profile.ok) throw await graphError(profile,"profile_unavailable");
+      const person=await profile.json();
+      if (person.id!==body.accountId || typeof person.name!=="string" || !person.name.trim())
+        return reply(res,403,{error:"account_unavailable"});
+      const pages=await managedPages(record.access_token,true);
+      return reply(res,200,{name:person.name,pages:pages.map(({id,name})=>({id,name}))});
+    }
     if (["publications","setFormat","publish","remove","checkRemoval","verifyPost"].includes(body.action)) {
       const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key),Boolean(readOnlyPage));
       return reply(res,result.error ? 409 : 200,result);

@@ -10,3 +10,12 @@ const path = "/api/facebook/oauth/callback";
 // configuration independently of the trusted deployment's callback.
 const acceptsRedirect = value => value === legacy + path || value === origin + path;
 module.exports = {origin, redirect: origin + path, acceptsRedirect};
+
+// Only select literal approved hosts or the deployment's explicitly configured origin.
+// The callback must receive the same host-only state cookie as the start request.
+const loginOrigins = new Set([legacy, origin, "https://www.storenest.co.za"]);
+module.exports.loginOrigin = headers => {
+  const host = headers?.host;
+  return [...loginOrigins].find(value => (!host ? value === origin : new URL(value).host === host)
+    && (!headers?.origin || headers.origin === value));
+};

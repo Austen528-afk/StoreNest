@@ -13,6 +13,62 @@
   const panel = el("socialMediaPlatformsDashboard");
   if (!view || !panel || !business) return;
 
+  // The owner directory is separate from the business Page picker and product controls.
+  const directory = document.createElement("article");
+  directory.className = "panel settings-panel";
+  directory.hidden = true;
+  directory.style.overflowWrap = "anywhere";
+
+  const heading = document.createElement("h4");
+  heading.textContent = "Your Facebook accounts";
+  const hint = document.createElement("p");
+  hint.textContent = "These accounts belong to your StoreNest login. Adding one won’t change a store’s Page or publish anything. Switch profiles on Facebook first if it signs you in automatically.";
+  const accounts = document.createElement("div");
+  accounts.setAttribute("aria-live","polite");
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "button button-secondary";
+  add.textContent = "Connect another Facebook account";
+  directory.append(heading,hint,accounts,add);
+  el("fbCard").after(directory);
+
+  async function showAccounts(post,active,allowLogin) {
+    directory.hidden = false;
+    accounts.textContent = "Checking accounts…";
+    try {
+      const {accounts:ids} = await post("accounts");
+      if (!active()) return;
+      accounts.textContent = ids.length ? "" : "No saved accounts.";
+      void allowLogin(false,add);
+      for (const id of ids) {
+        const section = document.createElement("details");
+        const title = document.createElement("summary");
+        title.style.cursor = "pointer";
+        section.style.marginBlock = "12px";
+        title.textContent = "Facebook account …"+id.slice(-4);
+        const list = document.createElement("ul");
+        section.append(title,list);
+        accounts.append(section);
+        try {
+          const result = await post("accountPages",id);
+          if (!active()) return;
+          title.textContent = result.name+" · "+result.pages.length+(result.pages.length===1 ? " authorised Page" : " authorised Pages");
+          for (const page of result.pages) {
+            const item = document.createElement("li");
+            item.textContent = page.name+" · ID "+page.id;
+            list.append(item);
+          }
+        } catch (error) {
+          if (!active()) return;
+          title.textContent += error.message==="authorization_expired"
+            ? " · Access expired or revoked" : " · Pages unavailable. Refresh status to retry.";
+        }
+      }
+    } catch {
+      if (active()) accounts.textContent="Accounts unavailable. Refresh status to retry.";
+    }
+  }
+
   let client, subscription, revision = 0, signedOut = false;
   const url = new URL(location.href);
   let failure = url.searchParams.get("fb_error");
@@ -93,6 +149,9 @@
   }
   function reset() {
     revision++;
+    directory.hidden = add.disabled = true;
+    add.onclick = null;
+    accounts.replaceChildren();
     view.clear();
     clearChecks();
     warn("");
@@ -117,12 +176,13 @@
       const {data:{session}} = await client.auth.getSession();
       if (!active()) return;
       if (!session?.access_token) throw Error();
-      const post = async (action,pageId,reauthorize=false) => {
+      const post = async (action,pageId,reauthorize=false,addAccount=false) => {
         const start = action==="start";
         const response = await fetch(start ? "/api/facebook/oauth/start" : "/api/facebook/pages",{
           method:"POST",cache:"no-store",redirect:"error",
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
-          body:JSON.stringify(start ? {businessId:id,reauthorize} : {action,businessId:id,pageId})
+          body:JSON.stringify(start ? {businessId:id,reauthorize,addAccount}
+            : action==="accountPages" ? {action,businessId:id,accountId:pageId} : {action,businessId:id,pageId})
         });
         const result = await response.json();
         if (!response.ok) throw Error(result.error || "unavailable");
@@ -135,16 +195,18 @@
       if (!active()) return;
       const saved = row(auth);
       if (auth.error || typeof saved?.is_authorized!=="boolean") throw Error();
-      let returning = false;
+      let returning = false, adding = false;
       try {
         const pending = JSON.parse(sessionStorage.getItem("snFacebookReturn"));
         returning = pending?.owner===session.user.id && pending.business===id && Date.now()-pending.time<900000;
+        adding = returning && pending.addAccount===true;
         if (returning) sessionStorage.removeItem("snFacebookReturn");
       } catch {}
-      if (failure==="page") warn("Authorization saved. Select your Facebook Page again.");
+      if (failure==="duplicate") warn("That account is already connected. Switch to another Facebook profile and try again.");
+      else if (failure==="page") warn("Authorization saved. Select your Facebook Page again.");
       else if (failure==="persistence") warn("Connection save failed. Refresh to check the saved record before retrying.");
       else if (failure) warn("Authorization failed or was cancelled. Check Facebook access and try again.");
-      else if (returning && !saved.is_authorized) warn("No saved connection was found after login. Please try again.");
+      else if (returning && !saved.is_authorized && !adding) warn("No saved connection was found after login. Please try again.");
       failure = null;
 
       async function allowLogin(reconnect, target=connect) {
@@ -153,8 +215,9 @@
           connect.hidden = false;
           connect.textContent = reconnect ? "Reconnect Facebook" : "Connect Facebook";
         }
-        if (location.origin!=="https://storenest-eight.vercel.app") {
-          note.textContent += " Login requires the configured StoreNest domain.";
+        // The compatibility build substitutes the configured host for the legacy origin.
+        if (!["https://storenest-eight.vercel.app","https://www.storenest.co.za"].includes(location.origin)) {
+          note.textContent = "Open the configured StoreNest domain to connect Facebook.";
           return;
         }
         const available = await fetch("/api/facebook/oauth/start",{cache:"no-store"})
@@ -164,20 +227,20 @@
           note.textContent += " Facebook login is currently unavailable.";
           return;
         }
-        if (target===connect) connect.disabled = false;
+        if (target===connect || target===add) target.disabled = false;
         const begin = async () => {
           if (target.disabled || !active() || (reconnect && !confirm("Review Facebook permissions? Include your saved Page to keep it connected."))) return;
-          connect.disabled = disconnect.disabled = refresh.disabled = true;
+          add.disabled = connect.disabled = disconnect.disabled = refresh.disabled = true;
           warn("");
           view.clear();
           clearChecks();
           status("Connecting","Opening Facebook to request authorization…");
           try {
-            const result = await post("start",undefined,reconnect);
+            const result = await post("start",undefined,reconnect,target===add);
             if (!active()) return;
             if (new URL(result.authorization_url).origin!=="https://www.facebook.com") throw Error();
             try {
-              sessionStorage.setItem("snFacebookReturn",JSON.stringify({owner:session.user.id,business:id,time:Date.now()}));
+              sessionStorage.setItem("snFacebookReturn",JSON.stringify({owner:session.user.id,business:id,time:Date.now(),addAccount:target===add}));
             } catch {}
             location.assign(result.authorization_url);
           } catch {
@@ -187,9 +250,10 @@
             }
           }
         };
-        if (target===connect) connect.onclick=begin;
+        if (target===connect || target===add) target.onclick=begin;
         else if (!target.hidden) await begin();
       }
+      void showAccounts(post,active,allowLogin);
       if (!saved.is_authorized) {
         status("Not connected",notice || "Connect your Facebook account to choose a Page for this business.");
         return allowLogin(false);
@@ -202,6 +266,9 @@
         if (!active() || !confirm("Disconnect Facebook from " + el("fbBusiness").textContent +
           "? The saved Page and token for this business will be removed. Other businesses stay connected.")) return;
         const change = ++revision;
+        directory.hidden = true;
+  directory.style.overflowWrap = "anywhere";
+
         view.clear();
         clearChecks();
         disconnect.disabled = connect.disabled = refresh.disabled = true;
