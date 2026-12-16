@@ -76,10 +76,11 @@ with sync_playwright() as pw:
    for id,value in [('Total',7),('Published',k),('Unpublished',7-k)]:
     expect(p.locator('#fp'+id)).to_have_text(str(value))
   check(0)
-  destination='https://fixture.invalid/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
+  destination='https://fixture.invalid/storefront.html?slug=dinos&adItem=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
   expect(selector).to_have_value('standard')
   assert selector.evaluate('(s)=>s.getBoundingClientRect().right <= s.closest("article").getBoundingClientRect().right')
   card.get_by_text('Preview',exact=True).click()
+  expect(p.locator('#fpPost a img')).to_have_attribute('src','https://fixture.invalid/photo.jpg')
   expect(p.locator('#fpPost p')).to_contain_text('King Kota · R25.00')
   expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
   p.locator('#fpClose').click()
@@ -106,7 +107,7 @@ with sync_playwright() as pw:
     else: expect(selector).to_be_enabled()
    assert history[-4]['digest']==history[-2]['digest']
   assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
-  expect(card.locator('a').first).to_have_attribute('href',destination)
+  expect(card.locator('a').first).to_have_attribute('href',destination.replace('&adItem=', '&item='))
   # A legacy status cannot authorize a removal or imply a Premium post.
   state.update(format='standard',published=True)
   p.reload()

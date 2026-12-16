@@ -6,7 +6,7 @@ const items=new Set(list);
 function resolve(url) {
   const m=/^\/(shop|advert)\/dinos\/([0-9a-f-]+)(?:\/([0-9a-f]{64}\.jpg))?$/.exec(url.pathname);
   if(!m || !items.has(m[2]) || (m[1]==="advert")!==Boolean(m[3])) return;
-  return {slug:"dinos",item:m[2],art:m[3]};
+  return {slug:"dinos",item:m[2],art:m[3],format:url.searchParams.get("format") ?? undefined};
 }
 export default async function storenest(request) {
   const url = new URL(request.url);

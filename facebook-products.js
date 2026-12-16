@@ -82,7 +82,7 @@
         const extra={itemId:data.id,pageId:record.pageId,version:record.version,format};
         if (action==="publish") {
           const bytes=new TextEncoder().encode(JSON.stringify(
-            [format,data.shopPath,data.name,data.price,data.description,data.media.url]));
+            [format,data.shopPath+(format==="standard" ? "?format=standard" : ""),data.name,data.price,data.description,data.media.url]));
           const hash=await crypto.subtle.digest("SHA-256",bytes);
           extra.digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
         }
@@ -120,7 +120,7 @@
     byId("fpDecision").textContent=remove ?
       "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
       "Publish "+data.name+" · "+data.price+" to "+page+" using "+formatNames[format]+"? "+
-      (format==="standard" ? "Original photo with description and shopping link." :
+      (format==="standard" ? "Original photo and description linked to the storefront." :
         "Branded shopping link with the green Shop on StoreNest design. Facebook controls the final preview.");
     confirm.textContent=remove?"Remove post":"Publish now";
     confirm.dataset.kind=action;
@@ -161,11 +161,13 @@
     const price = record && typeof item.price==="number" ? "R"+item.price.toFixed(2) : ownerItemPriceLabel(item);
     const url = new URL("/storefront.html",location.origin);
     url.searchParams.set("slug",store.slug);
-    url.searchParams.set("item",item.id);
-    const link = store.is_published && store.slug && item.is_available ? url.href : null;
+    const visible = store.is_published && store.slug && item.is_available;
+    const productLink = visible ? url.href+"&item="+encodeURIComponent(item.id) : null;
+    url.searchParams.set("adItem",item.id);
+    const link = visible ? url.href : null;
     const description = item.description?.trim() || "";
     const shopPath = "/shop/"+store.slug+"/"+item.id;
-    return {id:item.id,name:item.name,price,media,description,link,shopPath};
+    return {id:item.id,name:item.name,price,media,description,link,productLink,shopPath};
   }
 
   function photo(parent, data) {
@@ -212,7 +214,7 @@
     post.append(header,status);
     byId("fpPreviewTitle").textContent=formatNames[format]+" preview";
     dialog.querySelector("p").textContent=format==="standard" ?
-      "Original photograph with a shopping link in the caption." :
+      "Original photo linked to the storefront. Facebook controls the final appearance and crop." :
       "Branded shopping link. Facebook controls the final appearance and crop.";
     dialog.showModal();
     dialog.scrollTop=0;
@@ -223,8 +225,10 @@
     }
     if (format==="standard") {
       status.textContent=[data.name+" · "+data.price,data.description].filter(Boolean).join("\n\n");
-      post.append(purchase(data));
-      photo(post,data);
+      const link=purchase(data);
+      link.replaceChildren();
+      photo(link,data);
+      post.append(link);
       return;
     }
     const path="/advert/"+encodeURIComponent(store.slug)+"/"+encodeURIComponent(data.id)+
@@ -255,7 +259,7 @@
       lastAd=null;
       status.textContent="Advertisement unavailable. Close and reopen Preview to try again.";
       photo(post,data);
-      post.append(purchase(data,"View product on StoreNest ↗"));
+      post.append(purchase(data,"Visit storefront ↗"));
     }
   }
 
@@ -292,7 +296,7 @@
       details.append(make("h5",data.name),make("strong",data.price),make("br"),
         make("span",unavailable ? "Unverified" : ["deleted","removing"].includes(record?.phase) ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
-        make("p",data.description || "No description provided."),purchase(data,"View product on StoreNest ↗"));
+        make("p",data.description || "No description provided."),purchase({link:data.productLink},"View product on StoreNest ↗"));
       const compatible=record && ["standard","premium"].includes(record.format);
       const format=compatible ? record.format : "premium";
       if (record && !compatible) {

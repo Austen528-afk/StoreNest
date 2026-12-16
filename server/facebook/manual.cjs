@@ -29,14 +29,13 @@ function content(item,owner,format,itemId) {
       !/^[\w-]{1,200}\.(?:jpe?g|png)$/i.test(url.slice(prefix.length))) return;
   // Bind confirmation to the current catalogue values and the link-post format.
   // Neither the destination nor any Open Graph overrides come from the browser.
-  const path="/shop/"+item.slug+"/"+itemId;
+  const path="/shop/"+item.slug+"/"+itemId+(format==="standard" ? "?format=standard" : "");
   const price="R"+Number(item.price).toFixed(2);
   const description=item.description?.trim() || "";
   const details=[format,path,item.name,price,description,url];
   const {origin}=require("./origin.cjs");
-  const destination=origin+"/storefront.html?"+new URLSearchParams({slug:item.slug,item:itemId});
-  const caption=[item.name+" · "+price,description,destination].filter(Boolean).join("\n\n");
-  return {link:origin+path,photo:{url,caption},
+  const message=[item.name+" · "+price,description].filter(Boolean).join("\n\n");
+  return {link:origin+path,message,
     digest:createHash("sha256").update(JSON.stringify(details)).digest("hex")};
 }
 
@@ -171,17 +170,18 @@ module.exports = async function manual(body,owner,rpc,readOnly=false) {
         await step("cancel");
         return {error:"product_changed"};
       }
-      const standard=format==="standard";
-      const payload=standard ? product.photo : {link:product.link};
-      const response=await graph(token,PAGE+(standard?"/photos":"/feed"),"POST",
+      // Native photos open Facebook's viewer. Use link cards for both formats.
+      const payload={link:product.link};
+      if (format==="standard") payload.message=product.message;
+      const response=await graph(token,PAGE+"/feed","POST",
         new URLSearchParams({...payload,published:"true"}));
       if (response.rejected) {
         if (!await step("cancel")) return pending;
         return {error:response.code===190?"access_required":"meta_rejected"};
       }
-      // The photo ID is not the Page post ID. An ambiguous reply locks both formats.
-      const id=standard ? response.data?.post_id : response.data?.id;
-      if ((!standard && response.data?.post_id!=null) || response.data?.success===false) return pending;
+      // Only an unambiguous feed response can complete the reservation.
+      const id=response.data?.id;
+      if (response.data?.post_id!=null || response.data?.success===false) return pending;
       if (!postId(id) || !await step("record",id)) return pending;
     }
     if (!postId(row.post)) return pending;
