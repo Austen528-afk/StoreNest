@@ -23,7 +23,7 @@ function resolve(url) {
   const match = /^\/(shop|advert)\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if (match && (match[1] === "advert") === Boolean(match[4])) {
     return {handler:api, query:{operation:"product-share", slug:match[2], item:match[3],
-      art:match[4], business:url.searchParams.get("business")}};
+      art:match[4], format:url.searchParams.get("format") ?? undefined, business:url.searchParams.get("business")}};
   }
   if (!operations.has(path)) return;
   const query = Object.create(null);

@@ -66,7 +66,7 @@ async function productImage(item, signal) {
   const version=createHash("sha256").update(JSON.stringify([
     "square-v1",item.business_id,item.id,item.name,item.price,item.description,url
   ])).update(bytes).digest("hex")+".jpg";
-  return {bytes,version};
+  return {bytes,version,url};
 }
 
 module.exports = async function productShare(req,res) {
@@ -81,6 +81,8 @@ module.exports = async function productShare(req,res) {
     return send(405,"Method not allowed.");
   }
   const {slug,item,art}=req.query;
+  const standard=req.query.format==="standard";
+  if (req.query.format!==undefined && (!standard || art!==undefined)) return missing();
   const preview=art==="preview";
   if (preview && (typeof req.query.business!=="string" || !UUID.test(req.query.business))) return missing();
   if (!preview && art!==undefined && (typeof art!=="string" || !/^[a-f0-9]{64}[.]jpg$/.test(art))) return missing();
@@ -126,12 +128,14 @@ module.exports = async function productShare(req,res) {
       res.setHeader("Content-Length",String(jpeg.length));
       return send(200,jpeg);
     }
-    const advert=ORIGIN+"/advert/"+slug+"/"+item+"/"+image.version;
-    const canonical=ORIGIN+"/shop/"+slug+"/"+item;
-    const destination=ORIGIN+"/storefront.html?"+new URLSearchParams({slug,item});
+    const advert=standard ? image.url : ORIGIN+"/advert/"+slug+"/"+item+"/"+image.version;
+    const canonical=ORIGIN+"/shop/"+slug+"/"+item+(standard ? "?format=standard" : "");
+    // Only "item" opens the gallery. Keep ad context separate from storefront state.
+    const destination=ORIGIN+"/storefront.html?"+new URLSearchParams({slug,adItem:item});
     const title=product.name.trim()+" · R"+product.price.toFixed(2);
     const description=product.description?.trim() || "Shop "+product.name.trim()+" on StoreNest.";
-    const fields={title,description,image:advert,"image:width":1200,"image:height":1200,
+    const fields={title,description,image:advert,
+      ...(standard ? {} : {"image:width":1200,"image:height":1200}),
       "image:alt":product.name.trim(),url:canonical,type:"website",site_name:"StoreNest"};
     const tags=Object.entries(fields).map(([key,value])=>
       '<meta property="og:'+key+'" content="'+escape(value)+'">').join("\n");

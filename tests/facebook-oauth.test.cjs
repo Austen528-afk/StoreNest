@@ -502,7 +502,7 @@ function manualFixture(t,scenario="",viaVercel=false) {
   const path="/shop/dinos/"+itemId;
   const link="https://storenest-eight.vercel.app"+path;
   const digestFor=format=>require("node:crypto").createHash("sha256")
-    .update(JSON.stringify([format,path,"King Kota","R25.00","Chips",image])).digest("hex");
+    .update(JSON.stringify([format,path+(format==="standard"?"?format=standard":""),"King Kota","R25.00","Chips",image])).digest("hex");
   const row={phase:"unpublished",version:"0",stamp:"now",format:scenario==="legacy"?"standard":"premium"};
   if (scenario==="legacy") {
     row.phase="published";
@@ -544,12 +544,6 @@ function manualFixture(t,scenario="",viaVercel=false) {
     if (path==="me") b.id=pageId;
     if (path==="permissions" && scenario==="missing") b.data[1].status="declined";
     if (path==="debug_token" && scenario==="expired") b.data.expires_at=1;
-    if (path==="photos") {
-      writes.push([o.method,[...o.body],o.headers.Authorization]);
-      removed=false;
-      post=pageId+"_"+(++sequence);
-      return Response.json(scenario==="missingPhotoPost"?{id:"91"}:{id:"91",post_id:post});
-    }
     if (path==="feed") {
       writes.push([o.method,[...o.body],o.headers.Authorization]);
       removed=false;
@@ -777,8 +771,8 @@ test("external removal still checks all pages before clearing",async t=>{
 });
 
 // Include the anonymous product page in the existing Facebook CI job.
-test("Standard sends one original photo and trusted caption, and survives removal and reload",async t=>{
-  const {call,calls,writes,image,digestFor}=manualFixture(t);
+test("Standard sends one original-photo link and trusted message, and survives removal and reload",async t=>{
+  const {call,calls,writes,link,digestFor}=manualFixture(t);
   for (const format of [undefined,"invalid",["standard"]])
     assert.equal((await call("setFormat",{format})).error,"refresh_required");
   assert.equal((await call("publish",{format:undefined})).error,"refresh_required");
@@ -795,14 +789,13 @@ test("Standard sends one original photo and trusted caption, and survives remova
   assert.equal((await call("remove")).format,"standard");
   assert.equal((await call("publications")).format,"standard");
   assert.ok((await call("publish")).url.endsWith("/posts/824"));
-  assert.deepEqual(writes[0],["POST",[["url",image],["caption",
-    "King Kota · R25.00\n\nChips\n\nhttps://storenest-eight.vercel.app/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9"],["published","true"]],"Bearer private-page"]);
+  assert.deepEqual(writes[0],["POST",[["link",link+"?format=standard"],["message","King Kota · R25.00\n\nChips"],["published","true"]],"Bearer private-page"]);
   assert.deepEqual(writes[2],writes[0]);
   assert.deepEqual(calls.filter(c=>c.method==="POST" && c.url.startsWith("https://graph.facebook.com/")).map(c=>c.url),
-    Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/photos"));
+    Array(2).fill("https://graph.facebook.com/v23.0/1420850784453881/feed"));
 });
-test("ambiguous photo ID prevents retries or switching to Premium",async t=>{
-  const {call,writes}=manualFixture(t,"missingPhotoPost");
+test("ambiguous Standard feed ID prevents retries or switching to Premium",async t=>{
+  const {call,writes}=manualFixture(t,"photoOnly");
   await call("setFormat",{format:"standard"});
   assert.equal((await call("publish")).error,"outcome_unknown");
   assert.equal((await call("publish")).error,"refresh_required");
@@ -937,7 +930,7 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   });
   async function call(action,r,extra={}) {
     const res=response();
-    const values=r && [r.format,"/shop/dinos/"+r.item,r.product.name,"R"+r.product.price+".00",r.product.description,r.product.media[1].url];
+    const values=r && [r.format,"/shop/dinos/"+r.item+(r.format==="standard"?"?format=standard":""),r.product.name,"R"+r.product.price+".00",r.product.description,r.product.media[1].url];
     const body={action,businessId:business,pageId,itemId:r?.item,version:r?.version,format:r?.format,
       digest:r && require("node:crypto").createHash("sha256").update(JSON.stringify(values)).digest("hex"),...extra};
     await permissionApi({method:"POST",headers,body},res);
@@ -951,10 +944,11 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   const results=await Promise.all([call("publish",a),call("publish",a),call("publish",b)]);
   assert.equal(results.filter(x=>x.published).length,2);
   assert.equal(writes.length,2);
-  const photo=writes.find(x=>x[0]==="photos")[1];
-  assert.equal(photo.url,a.product.media[1].url);
-  assert.ok(photo.caption.includes("Drink 0 · R10.00\n\nCold 0") && photo.caption.endsWith("item="+a.item));
-  assert.ok(writes.find(x=>x[0]==="feed")[1].link.endsWith("/shop/dinos/"+b.item));
+  assert.ok(writes.every(([path])=>path==="feed"));
+  const standard=writes.find(([,form])=>form.message)[1];
+  assert.equal(standard.message,"Drink 0 · R10.00\n\nCold 0");
+  assert.ok(standard.link.endsWith("/shop/dinos/"+a.item+"?format=standard"));
+  assert.ok(writes.some(([,form])=>form.link.endsWith("/shop/dinos/"+b.item)));
   const saved=(await list())[1], target=a.post;
   assert.equal((await call("remove",a,{version:b.version})).error,"refresh_required");
   assert.equal((await call("remove",a)).published,false);

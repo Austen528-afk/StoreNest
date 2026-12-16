@@ -76,7 +76,10 @@ test("Public crawler URL and JPEG follow trusted origin, business and availabili
   const page=await run(path+"?item=other&operation=publish",{headers:{host:"malicious.invalid"}});
   const html=await page.text();
   assert(html.includes('content="'+origin+path+'"'));
-  assert(html.includes(origin+"/storefront.html?slug=dinos&amp;item="+item));
+  assert(html.includes(origin+"/storefront.html?slug=dinos&amp;adItem="+item));
+  const standard=await (await run(path+"?format=standard")).text();
+  assert(standard.includes('property="og:image" content="'+f.product.image_url+'"'));
+  assert(standard.includes(origin+"/storefront.html?slug=dinos&amp;adItem="+item));
   const image=new URL(html.match(/property="og:image" content="([^"]+)"/)[1]);
   assert.equal(image.origin,origin);
   const response=await run(image.pathname);

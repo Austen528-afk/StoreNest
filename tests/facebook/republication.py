@@ -11,6 +11,10 @@ const catalogMediaEntries=x=>[{url:'https://fixture.invalid/photo.jpg'}], isProd
 window.StoreNestBusinessClient={auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}}),onAuthStateChange:()=>({data:{subscription:{}}})},from(){return {select(){return this},eq(){return this},order(){return this},single(){return {data:{id:'b',slug:'dinos',is_published:true}}},range(){return {data:Array.from({length:7},(_,i)=>({id:i?'other'+i:'8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',name:i?'Other':'King Kota',description:'Chips',item_type:'product',business_id:'b',is_available:true}))}}}}};
 </script><script>"""+Path('facebook-products.js').read_text()+"</script>"
 html='<!doctype html><meta charset="utf-8"><style>'+Path('facebook-products.css').read_text()+'</style>'+html
+photo=subprocess.check_output(['node','-e',"""
+require('sharp')({create:{width:480,height:640,channels:3,background:'#edb431'}})
+  .jpeg().toBuffer().then(bytes=>process.stdout.write(bytes));
+"""])
 art=subprocess.check_output(['node','-e',"""
 const sharp=require('sharp');
 const {render}=require('./server/facebook/advertisement.cjs');
@@ -35,6 +39,7 @@ with sync_playwright() as pw:
        phase='published' if current['published'] else 'unpublished',**current)
   def route(r):
    if r.request.url=='https://fixture.invalid/':return r.fulfill(content_type='text/html',body=html)
+   if r.request.url=='https://fixture.invalid/photo.jpg':return r.fulfill(content_type='image/jpeg',body=photo)
    if r.request.url.startswith('https://fixture.invalid/advert/dinos/8921b7dc-fa38-4a76-a2a9-ce12e2531bb9/preview?business=b'):
     return r.fulfill(content_type='image/jpeg',body=art)
    if r.request.url!='https://fixture.invalid/api/facebook/pages':return r.abort()
@@ -76,10 +81,12 @@ with sync_playwright() as pw:
    for id,value in [('Total',7),('Published',k),('Unpublished',7-k)]:
     expect(p.locator('#fp'+id)).to_have_text(str(value))
   check(0)
-  destination='https://fixture.invalid/storefront.html?slug=dinos&item=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
+  destination='https://fixture.invalid/storefront.html?slug=dinos&adItem=8921b7dc-fa38-4a76-a2a9-ce12e2531bb9'
   expect(selector).to_have_value('standard')
   assert selector.evaluate('(s)=>s.getBoundingClientRect().right <= s.closest("article").getBoundingClientRect().right')
   card.get_by_text('Preview',exact=True).click()
+  expect(p.locator('#fpPost a img')).to_have_attribute('src','https://fixture.invalid/photo.jpg')
+  p.wait_for_function("document.querySelector('#fpPost a img')?.naturalWidth === 480")
   expect(p.locator('#fpPost p')).to_contain_text('King Kota · R25.00')
   expect(p.locator('#fpPost a')).to_have_attribute('href',destination)
   p.locator('#fpClose').click()
@@ -106,7 +113,7 @@ with sync_playwright() as pw:
     else: expect(selector).to_be_enabled()
    assert history[-4]['digest']==history[-2]['digest']
   assert len(history)==9 and history[0]['digest']!=history[-2]['digest']
-  expect(card.locator('a').first).to_have_attribute('href',destination)
+  expect(card.locator('a').first).to_have_attribute('href',destination.replace('&adItem=', '&item='))
   # A legacy status cannot authorize a removal or imply a Premium post.
   state.update(format='standard',published=True)
   p.reload()

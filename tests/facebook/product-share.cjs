@@ -18,7 +18,7 @@ test("anonymous crawler receives exact HTML, scoped public read and no credentia
     url:"https://storenest-eight.vercel.app/shop/dinos/"+item};
   for (const [k,v] of Object.entries(tags))
     assert.ok(r.html.includes('<meta property="og:'+k+'" content="'+v+'">'),k);
-  assert.ok(r.html.includes('href="https://storenest-eight.vercel.app/storefront.html?slug=dinos&amp;item='+item+'"'));
+  assert.ok(r.html.includes('href="https://storenest-eight.vercel.app/storefront.html?slug=dinos&amp;adItem='+item+'"'));
   assert.doesNotMatch(r.html,/fake|attacker|sb_publishable/);
   assert.equal(f.calls.length,2);
   const [catalogue,photo]=f.calls;
@@ -33,6 +33,29 @@ test("anonymous crawler receives exact HTML, scoped public read and no credentia
   const head=await f.request("HEAD");
   assert.equal(head.statusCode,200);
   assert.equal(head.html,undefined);
+});
+
+test("both ad cards keep the advertised item on its own storefront without a gallery link",async t=>{
+  const f=fixture(t);
+  for (const slug of ["dinos","second-shop"]) {
+    const id=slug==="dinos"?business:business.replace(/^1/,"4");
+    const product=slug==="dinos"?item:item.replace(/^3/,"5");
+    Object.assign(f.store,{slug,id});
+    Object.assign(f.product,{business_id:id,id:product,media_urls:[image.replace(business,id)]});
+    for (const format of [undefined,"standard"]) {
+      const {html,statusCode}=await f.request("GET",{slug,item:product,format,adItem:owner});
+      assert.equal(statusCode,200);
+      const url=new URL(html.match(/id="product" href="([^"]+)"/)[1].replaceAll("&amp;","&"));
+      assert.equal(url.pathname,"/storefront.html");
+      assert.deepEqual([...url.searchParams],[["slug",slug],["adItem",product]]);
+      assert.ok(html.includes('/shop/'+slug+'/'+product+(format?'?format=standard':'')+'"'));
+      if (format) {
+        assert.ok(html.includes('property="og:image" content="'+f.product.media_urls[0]+'"'));
+        assert.doesNotMatch(html,/og:image:width|\/advert\//);
+      } else assert.ok(html.includes('/advert/'+slug+'/'+product+'/'));
+      assert.equal((await f.request("GET",{slug,item:owner,format})).statusCode,404);
+    }
+  }
 });
 
 test("PNG, object media, escaped quotes, markup and blank descriptions",async t=>{
@@ -55,7 +78,7 @@ test("PNG, object media, escaped quotes, markup and blank descriptions",async t=
 
 test("invalid paths and write methods fail before any request",async t=>{
   const f=fixture(t);
-  for (const q of [{slug:"../dinos"},{slug:["dinos"]},{item:"x"},{item:[item]},{item:item+"&select=*"}])
+  for (const q of [{format:"other"},{format:["standard"]},{format:"standard",art:"preview",business},{slug:"../dinos"},{slug:["dinos"]},{item:"x"},{item:[item]},{item:item+"&select=*"}])
     assert.equal((await f.request("GET",q)).statusCode,404);
   for(const method of ["POST","PUT","DELETE"]) assert.equal((await f.request(method)).statusCode,405);
   assert.equal(f.calls.length,0);
