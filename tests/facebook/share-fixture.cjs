@@ -13,7 +13,7 @@ const version=r=>r.html.match(/property="og:image" content="[^"]+\/([a-f0-9]{64}
 function fixture(t) {
   const product={id:item,business_id:business,name:"King Kota",item_type:"product",price:25,
     description:"Chips & bacon",is_available:true,image_url:image,media_urls:[image]};
-  const store={id:business,slug:"dinos",is_published:true,items:[product]};
+  const store={id:business,owner_id:owner,slug:"dinos",is_published:true,items:[product]};
   const f={rows:[store],product,store,calls:[],bytes:jpeg};
   t.mock.method(global,"fetch",async(url,opts)=>{
     f.calls.push({url,opts});

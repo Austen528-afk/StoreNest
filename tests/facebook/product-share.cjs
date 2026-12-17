@@ -131,3 +131,33 @@ test("service cards use their own store and respect range and quote pricing",asy
   Object.assign(f.product,{price:0,price_range_min:null,price_range_max:null});
   assert.ok((await f.request("GET",{slug})).html.includes("Request a quote"));
 });
+
+test("R2-only service cards verify ownership and never expose signed credentials",async t=>{
+  const f=fixture(t);
+  f.product.item_type="service";
+  const env={VERCEL_ENV:"production",R2_MEDIA_DELIVERY_ENABLED:"true",R2_ACCOUNT_ID:"a".repeat(32),
+    R2_ACCESS_KEY_ID:"test-access",R2_SECRET_ACCESS_KEY:"test-secret",R2_BUCKET_NAME:"storenest-media"};
+  for (const [key,value] of Object.entries(env)) {
+    const old=process.env[key];
+    t.after(()=>{if(old===undefined) delete process.env[key]; else process.env[key]=old});
+    process.env[key]=value;
+  }
+  let reads=0;
+  global.fetch.mock.mockImplementation(async(url,options)=>{
+    if (url.includes("/rest/v1/")) return Response.json(f.rows);
+    if (url===image) return new Response(null,{status:400});
+    assert.equal(options.redirect,"error");
+    assert.equal(new URL(url).pathname,"/storenest-media/r2-supabase-migration/storenest-product-media/"+owner+"/"+business+"/photo.jpg");
+    reads++;
+    return new Response(f.bytes);
+  });
+  for(const format of ["standard",undefined]) {
+    const r=await f.request("GET",{format});
+    assert.equal(r.statusCode,200);
+    assert.ok(r.html.includes(format?"/api/r2-media-url?bucket=storenest-product-media":"/advert/dinos/"));
+    assert.doesNotMatch(r.html,/X-Amz|test-access|test-secret|cloudflarestorage/);
+  }
+  f.store.owner_id=business;
+  assert.equal((await f.request()).statusCode,404);
+  assert.equal(reads,2);
+});

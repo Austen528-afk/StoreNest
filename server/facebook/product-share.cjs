@@ -49,16 +49,28 @@ async function readPhoto(response) {
   } finally { await reader.cancel(); }
 }
 
-async function productImage(item, signal) {
+async function productImage(item, owner, signal) {
   const media = Array.isArray(item.media_urls) ? item.media_urls : [];
   const url = media.map(m=>typeof m==="string"?m:m?.url)
     .find(u=>typeof u==="string" && !/\.(mp4|webm|mov)(\?|$)/i.test(u)) || item.image_url;
   const root=PUBLIC_STORE+"/storage/v1/object/public/storenest-product-media/";
   if (typeof url!=="string" || !url.startsWith(root)) return null;
   const parts=url.slice(root.length).split("/");
-  if (parts.length!==3 || !UUID.test(parts[0]) || parts[1]!==item.business_id ||
+  if (parts.length!==3 || !UUID.test(parts[0]) || parts[0]!==owner || parts[1]!==item.business_id ||
       !/^[a-z0-9_-]{1,200}\.(jpe?g|png)$/i.test(parts[2])) return null;
-  const response=await fetch(url,{signal,redirect:"error",cache:"no-store"});
+  const options={signal,redirect:"error",cache:"no-store"};
+  let response=await fetch(url,options), publicUrl=url;
+  // R2-only uploads retain a Supabase-shaped catalogue reference. Sign only
+  // the validated public item's exact owner/business key, never a client URL.
+  if ([400,404].includes(response.status) && process.env.VERCEL_ENV==="production" &&
+      process.env.R2_MEDIA_DELIVERY_ENABLED==="true") {
+    await response.body?.cancel();
+    const bucket="storenest-product-media", key=parts.join("/");
+    const signed=require("../r2/migration.cjs").createMigrationMediaUrl(process.env,bucket,key);
+    response=await fetch(signed,options);
+    // Keep the signed read server-side. Facebook needs a stable image URL.
+    publicUrl=ORIGIN+"/api/r2-media-url?"+new URLSearchParams({bucket,key});
+  }
   if (response.status===404) return null;
   if (response.status!==200) throw Error("Image unavailable");
   const bytes=await readPhoto(response);
@@ -66,7 +78,7 @@ async function productImage(item, signal) {
   const version=createHash("sha256").update(JSON.stringify([
     "square-v1",item.business_id,item.id,item.name,item.price,item.item_type,item.price_range_min,item.price_range_max,item.description,url
   ])).update(bytes).digest("hex")+".jpg";
-  return {bytes,version,url};
+  return {bytes,version,url:publicUrl};
 }
 
 module.exports = async function productShare(req,res) {
@@ -98,7 +110,7 @@ module.exports = async function productShare(req,res) {
   try {
     const signal=AbortSignal.timeout(7500);
     const query=new URLSearchParams({
-      select:"id,slug,is_published,items:business_items!inner(id,business_id,item_type,is_available,name,price,price_range_min,price_range_max,description,image_url,media_urls)",
+      select:"id,owner_id,slug,is_published,items:business_items!inner(id,business_id,item_type,is_available,name,price,price_range_min,price_range_max,description,image_url,media_urls)",
       slug:"eq."+slug,is_published:"eq.true","items.id":"eq."+item,
       "items.item_type":"in.(product,service)","items.is_available":"eq.true"
     });
@@ -114,7 +126,7 @@ module.exports = async function productShare(req,res) {
         product.is_available!==true || !product.name?.trim() || typeof product.price!=="number" ||
         !Number.isFinite(product.price) || product.price<0) return missing();
     if (preview && store.id!==req.query.business) return missing();
-    const image=await productImage(product,signal);
+    const image=await productImage(product,store.owner_id,signal);
     if (!image || (art && !preview && art!==image.version)) return missing();
     if (art) {
       // Only reuse the dashboard's last raster after rechecking visibility and photo bytes.
