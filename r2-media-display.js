@@ -3,7 +3,8 @@
 
   const branchPreview = location.hostname.endsWith('.vercel.app')
     && location.hostname.includes('git-feat-r2-storage-int-');
-  const productionSite = location.hostname === 'storenest-eight.vercel.app';
+  const productionSite = location.hostname === 'storenest-eight.vercel.app'
+    || (location.hostname === 'www.storenest.co.za' && /^\/(business-owner|storefront)(\.html)?\/?$/.test(location.pathname));
   if (!branchPreview && !productionSite) return;
 
   const params = new URLSearchParams(location.search);

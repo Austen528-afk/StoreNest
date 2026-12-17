@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
+      "fix/facebook-r2-listings": false,
       "feat/facebook-business-publishing": false,
       "feat/facebook-storefront-links": false,
       "feat/facebook-owner-accounts": false,
