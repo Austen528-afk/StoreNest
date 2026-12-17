@@ -23,19 +23,19 @@
   const confirmBox=byId("fpConfirm"), notice=byId("fpNotice");
   let busy=false, unavailable=false, feedbackItem=null;
   const errors={
-    version_changed:"The saved publication version changed. Refresh products.",
-    phase_changed:"This post is no longer in the published state. Refresh products.",
-    format_changed:"The saved advertisement format changed. Refresh products.",
+    version_changed:"The saved publication version changed. Refresh listings.",
+    phase_changed:"This post is no longer in the published state. Refresh listings.",
+    format_changed:"The saved advertisement format changed. Refresh listings.",
     sign_in_required:"Sign in again to check this post.",
     read_only:"Removal is unavailable on this read-only dashboard.",
     invalid_request:"The publisher did not recognize this request. Reload the dashboard.",
     access_required:"Check permissions and Page access before continuing.",
-    refresh_required:"The publication status or product changed. Refresh products and review the current post.",
+    refresh_required:"The publication status or product changed. Refresh listings and review the current post.",
     publisher_update_required:"This dashboard and Facebook publisher are out of sync. Open the latest StoreNest business dashboard before removing a post.",
     product_changed:"Product details changed or the photo is unavailable. Refresh and preview again.",
     meta_rejected:"Facebook rejected the request. Check permissions and review the product.",
     post_unverified:"Could not verify the saved Facebook post. Nothing was removed.",
-    outside_pilot:"This business, Page or product is outside the approved DINOS catalogue."
+    listing_unavailable:"Check the selected business, Facebook Page and listing eligibility."
   };
   async function manual(action,extra={},valid) {
     const businessId=picker.value;
@@ -118,7 +118,7 @@
     if (checking || selecting || action==="verifyPost") return run();
     byId("fpQuestion").textContent=remove ? "Remove Facebook post?" : "Publish to Facebook?";
     byId("fpDecision").textContent=remove ?
-      "Remove the post for "+data.name+" from "+page+"? The StoreNest product will stay in your catalogue." :
+      "Remove the post for "+data.name+" from "+page+"? The StoreNest listing will stay in your catalogue." :
       "Publish "+data.name+" · "+data.price+" to "+page+" using "+formatNames[format]+"? "+
       (format==="standard" ? "Original photo and description linked to the storefront." :
         "Branded shopping link with the green Shop on StoreNest design. Facebook controls the final preview.");
@@ -154,11 +154,20 @@
     for (const button of filters) button.disabled = true;
   }
 
+  function listingPrice(item) {
+    const money=value=>"R"+Number(value).toFixed(2);
+    if (item.item_type!=="service") return money(item.price);
+    const {price_range_min:min,price_range_max:max}=item;
+    if (min!=null && max!=null && Number(min)!==Number(max)) return money(min)+" – "+money(max);
+    const value=min ?? max ?? (Number(item.price)>0 ? item.price : null);
+    return value==null ? "Request a quote" : money(value);
+  }
+
   function content(item,record) {
     const media = catalogMediaEntries(item).find(entry=>!isProductVideo(entry.url) &&
       (!record || !/\.mov([?#]|$)/i.test(entry.url))) ||
       (!isProductVideo(item.image_url) && normalizeCatalogMedia(item.image_url));
-    const price = record && typeof item.price==="number" ? "R"+item.price.toFixed(2) : ownerItemPriceLabel(item);
+    const price = record && typeof item.price==="number" ? listingPrice(item) : ownerItemPriceLabel(item);
     const url = new URL("/storefront.html",location.origin);
     url.searchParams.set("slug",store.slug);
     const visible = store.is_published && store.slug && item.is_available;
@@ -219,7 +228,7 @@
     dialog.showModal();
     dialog.scrollTop=0;
     if (!data.link || !data.media || isPrivateR2Uri(data.media.url)) {
-      status.textContent="An advertisement needs a public store, available product and public photo.";
+      status.textContent="An advertisement needs a public store, available listing and public photo.";
       photo(post,data);
       return;
     }
@@ -274,12 +283,12 @@
       button.setAttribute("aria-pressed",String(button.dataset.filter===filter));
     }
     const visible = products.filter(row=>filter==="all" || Boolean(row.publication)===(filter==="published"));
-    state.textContent = !products.length ? "This business has no products yet." :
-      !visible.length ? "No "+filter+" products." : "";
+    state.textContent = !products.length ? "This business has no products or services yet." :
+      !visible.length ? "No "+filter+" listings." : "";
     if (unavailable) {
       byId("fpPublished").textContent=byId("fpUnpublished").textContent="—";
       for (const button of filters) button.disabled=true;
-      state.textContent="Facebook status unavailable. Refresh products before posting.";
+      state.textContent="Facebook status unavailable. Refresh listings before posting.";
     }
     for (const row of visible) {
       const {data,publication,record}=row;
@@ -296,7 +305,7 @@
       details.append(make("h5",data.name),make("strong",data.price),make("br"),
         make("span",unavailable ? "Unverified" : ["deleted","removing"].includes(record?.phase) ? "Removal pending verification" : pending ? (verify ? "Verification pending" : "Outcome unconfirmed") :
           publication ? "Published" : "Not published","fp-label"),
-        make("p",data.description || "No description provided."),purchase({link:data.productLink},"View product on StoreNest ↗"));
+        make("p",data.description || "No description provided."),purchase({link:data.productLink},"View listing on StoreNest ↗"));
       const compatible=record && ["standard","premium"].includes(record.format);
       const format=compatible ? record.format : "premium";
       if (record && !compatible) {
@@ -330,7 +339,7 @@
       else if (pending) action.textContent="Action locked";
       action.disabled = busy || !record || !compatible || (pending && !verify) || (!publication && !verify && (!data.link || !data.media));
       action.onclick=()=>prepare(row,operation);
-      if (pending && !verify) details.append(make("small","Refresh products and check the Page. Do not repeat this action."));
+      if (pending && !verify) details.append(make("small","Refresh listings and check the Page. Do not repeat this action."));
       action.setAttribute("aria-describedby","fpNote");
       action.title = byId("fpNote").textContent;
       buttons.append(show);
@@ -358,14 +367,14 @@
     const id = picker.value;
     const owner = currentUser?.id;
     if (!id || !owner || !client || currentBusiness?.id!==id) {
-      state.textContent = "Select a business to view its products.";
+      state.textContent = "Select a business to view its listings.";
       return;
     }
     const version = revision;
     const valid = ()=>revision===version && id===picker.value && owner===currentUser?.id && currentBusiness?.id===id;
     if (generation!==id) filter = "all";
     generation = id;
-    state.textContent = "Loading products…";
+    state.textContent = "Loading listings…";
     try {
       const result = await client.from("businesses").select("id,slug,is_published")
         .eq("id",id).eq("owner_id",owner).single();
@@ -375,12 +384,12 @@
       for (let offset=0;;) {
         const {data,error} = await client.from("business_items")
           .select("id,business_id,item_type,name,description,price,price_range_min,price_range_max,image_url,media_urls,fashion_color_sets,customization_options,is_available")
-          .eq("business_id",id).eq("item_type","product")
+          .eq("business_id",id).in("item_type",["product","service"])
           .order("display_order").order("created_at",{ascending:false}).order("id").range(offset,offset+99);
         if (!valid()) return;
         if (error || !Array.isArray(data)) throw Error();
         for (const row of data) {
-          if (row.business_id!==id || row.item_type!=="product" || !row.id) throw Error();
+          if (row.business_id!==id || !["product","service"].includes(row.item_type) || !row.id) throw Error();
           rows.set(row.id,row);
         }
         if (data.length<100) break;
@@ -403,7 +412,7 @@
             if (!valid()) return;
             if (!record.published) continue;
             try {
-              const next=await manual("publications",{itemId,reconcile:true},valid);
+              const next=await manual("publications",{itemId,pageId:record.pageId,reconcile:true},valid);
               if (next.itemId!==itemId || next.pageId!==record.pageId || !next.version ||
                   typeof next.published!=="boolean") throw Error();
               records.set(itemId,next);
@@ -434,7 +443,7 @@
       if (valid()) {
         clear();
         if (failedItem) notice.textContent=message;
-        state.textContent="Could not load products. Check your connection and choose Refresh products.";
+        state.textContent="Could not load listings. Check your connection and choose Refresh listings.";
       }
     }
   }

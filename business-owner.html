@@ -1062,20 +1062,20 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
           <small>This check is read-only. Automatic posting is disabled.</small>
         </article>
         <article id="fbProducts" class="panel settings-panel" aria-labelledby="fpTitle">
-          <div class="fp-heading"><h4 id="fpTitle">Facebook Product Management</h4>
-            <button type="button" id="fpRefresh">Refresh products</button></div>
+          <div class="fp-heading"><h4 id="fpTitle">Facebook Publishing</h4>
+            <button type="button" id="fpRefresh">Refresh listings</button></div>
           <div class="fp-counts">
-            <div>Products<strong id="fpTotal">—</strong></div>
+            <div>Products &amp; services<strong id="fpTotal">—</strong></div>
             <div>Published<strong id="fpPublished">—</strong></div>
             <div>Not published<strong id="fpUnpublished">—</strong></div>
           </div>
           <div class="fp-controls" role="group" aria-label="Facebook publication filter">
-            <button type="button" data-filter="all" aria-pressed="true">All products</button>
+            <button type="button" data-filter="all" aria-pressed="true">All listings</button>
             <button type="button" data-filter="published" aria-pressed="false">Published</button>
             <button type="button" data-filter="unpublished" aria-pressed="false">Unpublished</button>
           </div>
-          <p id="fpNote">Manual posting is available for eligible DINOS products. Counts reflect the last verified Facebook status.</p>
-          <p id="fpState" role="status">Loading products…</p>
+          <p id="fpNote">Manual posting is available for eligible products and services from this business. Counts reflect the last verified Facebook status.</p>
+          <p id="fpState" role="status">Loading listings…</p>
           <p id="fpNotice" role="status"></p>
           <dialog id="fpConfirm" aria-labelledby="fpQuestion" aria-describedby="fpDecision">
             <h4 id="fpQuestion"></h4><p id="fpDecision"></p>
@@ -3573,6 +3573,6 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/facebook-api-config.js"></script>
 <script src="/facebook-pages.js?v=5b"></script>
 <script src="/facebook-oauth.js?v=63"></script>
-<script src="/facebook-products.js?v=storefront1"></script>
+<script src="/facebook-products.js?v=business2"></script>
 </body>
 </html>

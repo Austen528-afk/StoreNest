@@ -44,7 +44,7 @@ function wrap(font,text,size,maxWidth,count) {
 function layout(product,h) {
   const compact = h < 900;
   const name = clean(product.name);
-  const price = "R"+product.price.toFixed(2);
+  const price = require("./listing-price.cjs")(product);
   const description = clean(product.description) || "View product details on StoreNest.";
   let amountSize = compact ? 46 : 58;
   while (amountSize>22 && measure(bold,price,amountSize)>410) amountSize-=2;

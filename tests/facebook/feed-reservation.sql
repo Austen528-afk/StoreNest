@@ -136,3 +136,58 @@ begin
   assert public.facebook_dinos_status(m.business_id,m.owner_id,m.page_id)='[]'::jsonb;
   assert public.facebook_manual_step(m.business_id,m.owner_id,m.page_id,b,'remove_v2',(y->>'version')::uuid,null,stamp) is null;
 end $$;
+
+-- Restore the synthetic grant and finish the reservation left by the pilot test.
+update private.facebook_user_authorizations set facebook_user_id='fixture';
+select public.facebook_manual_step(business_id,owner_id,page_id,item_id,'cancel',version,null,
+  (select authorized_at from private.facebook_user_authorizations))
+  from private.facebook_manual where phase='publishing';
+alter table public.business_items add column approval_status text default 'legacy',
+  add column price_range_min numeric, add column price_range_max numeric;
+\ir ../../server/facebook/removal-verification.sql
+\ir ../../server/facebook/business-publishing.sql
+do $$
+declare
+  pilot private.facebook_manual%rowtype;
+  shop uuid; service uuid:=gen_random_uuid(); other_owner uuid:=gen_random_uuid();
+  stamp timestamptz:=now(); x jsonb; old_version uuid;
+begin
+  select * into strict pilot from private.facebook_manual where phase='published';
+  select id into strict shop from public.businesses where slug='other';
+  assert not has_function_privilege('authenticated','public.facebook_catalogue_status(uuid,uuid)','execute');
+  assert not has_table_privilege('service_role','private.facebook_catalogue','select');
+  assert public.facebook_catalogue_status(shop,pilot.owner_id)='[]'::jsonb;
+  insert into private.facebook_user_authorizations
+    select shop,user_id,facebook_user_id,selected_page_id,stamp,stamp,gen_random_uuid()
+    from private.facebook_user_authorizations where business_id=pilot.business_id;
+  insert into vault.secrets select token_secret_id,stamp,'fixture' from private.facebook_user_authorizations where business_id=shop;
+  -- A copied photo URL from DINOS cannot authorize a second store's item.
+  assert public.facebook_catalogue_status(shop,pilot.owner_id)='[]'::jsonb;
+  insert into public.business_items values(service,shop,'Braids','service',80,true,'',
+    'https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/'||pilot.owner_id||'/'||shop||'/hair.png',
+    '[]','approved',null,null);
+  assert jsonb_array_length(public.facebook_catalogue_status(shop,pilot.owner_id))=1;
+  assert public.facebook_catalogue_status(shop,other_owner)='[]'::jsonb;
+  assert public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,pilot.item_id,'remove_v2',pilot.version,null,stamp) is null;
+  assert public.facebook_manual_step(pilot.business_id,pilot.owner_id,pilot.page_id,service,'publish_premium_v2',service,null,stamp) is null;
+  assert public.facebook_manual_step(shop,other_owner,pilot.page_id,service,'publish_premium_v2',service,null,stamp) is null;
+  assert public.facebook_manual_step(shop,pilot.owner_id,'99',service,'publish_premium_v2',service,null,stamp) is null;
+  update public.business_items set approval_status='pending' where id=service;
+  assert public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'publish_premium_v2',service,null,stamp) is null;
+  update public.business_items set approval_status='approved' where id=service;
+  x:=public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'publish_premium_v2',service,null,stamp);
+  assert x->'product'->>'slug'='other' and x->'product'->>'item_type'='service';
+  x:=public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'record',(x->>'version')::uuid,pilot.page_id||'_404',stamp);
+  x:=public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'verified',(x->>'version')::uuid,null,stamp);
+  assert x->>'phase'='published';
+  old_version:=(x->>'version')::uuid;
+  update private.facebook_user_authorizations set selected_page_id='99' where business_id=shop;
+  assert public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'remove_v2',old_version,null,stamp) is null;
+  update private.facebook_user_authorizations set selected_page_id=pilot.page_id where business_id=shop;
+  x:=public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'remove_v2',old_version,null,stamp);
+  x:=public.facebook_manual_step(shop,pilot.owner_id,pilot.page_id,service,'ack',(x->>'version')::uuid,null,stamp);
+  x:=public.facebook_manual_confirm_absent(shop,pilot.owner_id,pilot.page_id,service,(x->>'version')::uuid,x->>'post',stamp);
+  assert x->>'phase'='unpublished';
+  assert exists(select 1 from private.facebook_publication_history where item_id=service and business_id=shop);
+  assert exists(select 1 from private.facebook_manual where item_id=pilot.item_id and version=pilot.version and phase='published');
+end $$;
