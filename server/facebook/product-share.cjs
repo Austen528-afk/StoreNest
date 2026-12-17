@@ -64,7 +64,7 @@ async function productImage(item, signal) {
   const bytes=await readPhoto(response);
   if (!bytes || !["ffd8ff","89504e"].includes(bytes.toString("hex",0,3))) return null;
   const version=createHash("sha256").update(JSON.stringify([
-    "square-v1",item.business_id,item.id,item.name,item.price,item.description,url
+    "square-v1",item.business_id,item.id,item.name,item.price,item.item_type,item.price_range_min,item.price_range_max,item.description,url
   ])).update(bytes).digest("hex")+".jpg";
   return {bytes,version,url};
 }
@@ -98,9 +98,9 @@ module.exports = async function productShare(req,res) {
   try {
     const signal=AbortSignal.timeout(7500);
     const query=new URLSearchParams({
-      select:"id,slug,is_published,items:business_items!inner(id,business_id,item_type,is_available,name,price,description,image_url,media_urls)",
+      select:"id,slug,is_published,items:business_items!inner(id,business_id,item_type,is_available,name,price,price_range_min,price_range_max,description,image_url,media_urls)",
       slug:"eq."+slug,is_published:"eq.true","items.id":"eq."+item,
-      "items.item_type":"eq.product","items.is_available":"eq.true"
+      "items.item_type":"in.(product,service)","items.is_available":"eq.true"
     });
     const response=await fetch(PUBLIC_STORE+"/rest/v1/businesses?"+query,{
       signal,redirect:"error",cache:"no-store",headers:{apikey:PUBLIC_KEY}
@@ -110,7 +110,7 @@ module.exports = async function productShare(req,res) {
     const store=results?.[0], product=store?.items?.[0];
     if (!Array.isArray(results) || results.length!==1 || store?.slug!==slug ||
         store.is_published!==true || !UUID.test(store.id) || store.items?.length!==1 ||
-        product?.id!==item || product.business_id!==store.id || product.item_type!=="product" ||
+        product?.id!==item || product.business_id!==store.id || !["product","service"].includes(product.item_type) ||
         product.is_available!==true || !product.name?.trim() || typeof product.price!=="number" ||
         !Number.isFinite(product.price) || product.price<0) return missing();
     if (preview && store.id!==req.query.business) return missing();
@@ -132,7 +132,7 @@ module.exports = async function productShare(req,res) {
     const canonical=ORIGIN+"/shop/"+slug+"/"+item+(standard ? "?format=standard" : "");
     // Only "item" opens the gallery. Keep ad context separate from storefront state.
     const destination=ORIGIN+"/storefront.html?"+new URLSearchParams({slug,adItem:item});
-    const title=product.name.trim()+" · R"+product.price.toFixed(2);
+    const title=product.name.trim()+" · "+require("./listing-price.cjs")(product);
     const description=product.description?.trim() || "Shop "+product.name.trim()+" on StoreNest.";
     const fields={title,description,image:advert,
       ...(standard ? {} : {"image:width":1200,"image:height":1200}),

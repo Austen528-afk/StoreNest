@@ -8,7 +8,7 @@ panel=owner[start:owner.index('</article>',start)+10]
 html="""<section id="socialMediaPlatformsDashboard"><select id="businessSelect"><option value="b">DINOS</option></select><div id="fbSelected"><strong>StoreNest</strong> · 1420850784453881</div>"""+panel+"""</section><script>
 const currentUser={id:'o'},currentBusiness={id:'b'};
 const catalogMediaEntries=x=>[{url:'https://fixture.invalid/photo.jpg'}], isProductVideo=()=>false,isPrivateR2Uri=()=>false,ownerItemPriceLabel=x=>'R25.00';
-window.StoreNestBusinessClient={auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}}),onAuthStateChange:()=>({data:{subscription:{}}})},from(){return {select(){return this},eq(){return this},order(){return this},single(){return {data:{id:'b',slug:'dinos',is_published:true}}},range(){return {data:Array.from({length:7},(_,i)=>({id:i?'other'+i:'8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',name:i?'Other':'King Kota',description:'Chips',item_type:'product',business_id:'b',is_available:true}))}}}}};
+window.StoreNestBusinessClient={auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}}),onAuthStateChange:()=>({data:{subscription:{}}})},from(){return {select(){return this},in(){return this},eq(){return this},order(){return this},single(){return {data:{id:'b',slug:'dinos',is_published:true}}},range(){return {data:Array.from({length:7},(_,i)=>({id:i?'other'+i:'8921b7dc-fa38-4a76-a2a9-ce12e2531bb9',name:i?'Other':'King Kota',description:'Chips',item_type:i===1?'service':'product',business_id:'b',is_available:true}))}}}}};
 </script><script>"""+Path('facebook-products.js').read_text()+"</script>"
 html='<!doctype html><meta charset="utf-8"><style>'+Path('facebook-products.css').read_text()+'</style>'+html
 photo=subprocess.check_output(['node','-e',"""

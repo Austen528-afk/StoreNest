@@ -25,8 +25,9 @@ test("anonymous crawler receives exact HTML, scoped public read and no credentia
   assert.deepEqual(Object.keys(catalogue.opts.headers),["apikey"]);
   assert.match(catalogue.opts.headers.apikey,/^sb_publishable_/);
   const q=new URL(catalogue.url).searchParams;
+  assert.equal(q.get("items.item_type"),"in.(product,service)");
   for (const [k,v] of Object.entries({slug:"dinos",is_published:"true","items.id":item,
-    "items.item_type":"product","items.is_available":"true"})) assert.equal(q.get(k),"eq."+v);
+    "items.is_available":"true"})) assert.equal(q.get(k),"eq."+v);
   assert.equal(photo.url,image);
   assert.equal(photo.opts.headers,undefined);
   assert.ok(f.calls.every(c=>c.opts.redirect==="error" && !c.opts.method));
@@ -88,7 +89,7 @@ for (const [name,change] of Object.entries({
   deleted:f=>f.rows=[],
   private:f=>f.store.is_published=false,
   unavailable:f=>f.product.is_available=false,
-  service:f=>f.product.item_type="service",
+  unknown:f=>f.product.item_type="unknown",
   wrongSlug:f=>f.store.slug="another",
   wrongBusiness:f=>f.product.business_id=owner,
   wrongId:f=>f.product.id=owner,
@@ -113,4 +114,20 @@ test("corrupt images and upstream errors do not leak product data",async t=>{
   const r=await f.request();
   assert.equal(r.statusCode,503);
   assert.doesNotMatch(r.html,/credentials|King Kota|og:/);
+});
+
+test("service cards use their own store and respect range and quote pricing",async t=>{
+  const f=fixture(t),slug="second-shop";
+  f.store.slug=slug;
+  Object.assign(f.product,{item_type:"service",name:"Braids",price:80});
+  for(const format of ["standard",undefined]){
+    const r=await f.request("GET",{slug,format});
+    assert.equal(r.statusCode,200);
+    assert.ok(r.html.includes("Braids · R80.00"));
+    assert.ok(r.html.includes("slug=second-shop&amp;adItem="+item));
+  }
+  Object.assign(f.product,{price_range_min:80,price_range_max:150});
+  assert.ok((await f.request("GET",{slug})).html.includes("R80.00 – R150.00"));
+  Object.assign(f.product,{price:0,price_range_min:null,price_range_max:null});
+  assert.ok((await f.request("GET",{slug})).html.includes("Request a quote"));
 });

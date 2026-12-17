@@ -80,7 +80,7 @@ test("Deleted publication stays pending in the pilot without reconciliation or a
     actions.push([new URL(url).pathname,JSON.parse(opts.body).p_action]);
     return Response.json({phase:"deleted",post:page+"_123",version:"1"});
   });
-  const r=await legacy({action:"publications",businessId});
+  const r=await legacy({action:"publications",businessId,pageId:page,itemId:"8921b7dc-fa38-4a76-a2a9-ce12e2531bb9"});
   assert.equal((await r.json()).phase,"deleted");
   assert.deepEqual(actions,[["/rest/v1/rpc/facebook_manual_step","status"]]);
 });

@@ -375,7 +375,7 @@ test("Facebook controls use the authenticated server route and keep catalogue re
   const script=file("facebook-products.js");
   assert.doesNotMatch(script,/\.(?:rpc|insert|upsert|update|delete)\s*\(|graph\.facebook\.com/);
   assert.match(script,/\.eq\("owner_id",owner\)/);
-  assert.match(script,/\.eq\("business_id",id\)\.eq\("item_type","product"\)/);
+  assert.ok(script.includes('.eq("business_id",id).in("item_type",["product","service"])'));
   assert.match(script,/action\.disabled = busy \|\| !record/);
   assert.match(script,/confirmBox\.showModal\(\)/);
   assert.match(script,/fetch\("\/api\/facebook\/pages"/);
@@ -650,7 +650,7 @@ test("older ledger cannot cause a fallback to photo publishing",async t=>{
 test("manual requests reject substituted business, item, Page or changed preview",async t=>{
   const {call,writes}=manualFixture(t);
   for (const extra of [{businessId},{pageId:"99"},{itemId:ownerId}])
-    assert.equal((await call("publish",extra)).error,"outside_pilot");
+    assert.equal((await call("publish",extra)).error,"listing_unavailable");
   assert.equal((await call("publish",{digest:"stale"})).error,"product_changed");
   assert.equal(writes.length,0);
 });
@@ -884,17 +884,20 @@ test("removal check never archives a post missing from Facebook",async t=>{
   assert.ok(!calls.some(c=>c.path==="facebook_manual_confirm_absent"));
 });
 
-test("DINOS manual posts use independent photos, formats, links and removal targets",async t=>{
-  const business="ffb63b63-ecd0-4c34-8136-50af201c1f68", pageId="1420850784453881";
+for (const [slug,business,pageId,type] of [
+  ["dinos","ffb63b63-ecd0-4c34-8136-50af201c1f68","1420850784453881","product"],
+  ["salon","11111111-aaaa-4000-8000-111111111111","1420850784453881","service"],
+  ["other-shop","22222222-bbbb-4000-8000-222222222222","72345","product"]
+]) test(slug+" manual posts use independent photos, formats, links and removal targets",async t=>{
   const rows=Array.from({length:7},(_,i)=>({
     item:"00000000-0000-4000-8000-00000000000"+i,version:"v"+i,phase:"unpublished",format:"premium",
-    stamp:"fixture",eligible:true,post:null,product:{slug:"dinos",name:"Drink "+i,price:10+i,description:"Cold "+i,
+    stamp:"fixture",eligible:true,post:null,product:{slug,item_type:type,name:"Drink "+i,price:10+i,description:"Cold "+i,
       media:["video.mp4",{url:"https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/storenest-product-media/"+ownerId+"/"+business+"/"+i+".png"}]}
   }));
   const writes=[],archive=[];
   let seq=100;
   facebookFixture(t,(path,b,page,p,o)=>{
-    if (path==="facebook_dinos_status") return Response.json(rows);
+    if (path==="facebook_catalogue_status") return Response.json(rows.map(r=>({...r,page:pageId})));
     if (path==="facebook_manual_step" || path==="facebook_manual_confirm_absent") {
       const r=rows.find(x=>x.item===p.p_item);
       if (!r || p.p_business!==business || p.p_page!==pageId || p.p_owner!==ownerId) return Response.json(null);
@@ -930,7 +933,7 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   });
   async function call(action,r,extra={}) {
     const res=response();
-    const values=r && [r.format,"/shop/dinos/"+r.item+(r.format==="standard"?"?format=standard":""),r.product.name,"R"+r.product.price+".00",r.product.description,r.product.media[1].url];
+    const values=r && [r.format,"/shop/"+slug+"/"+r.item+(r.format==="standard"?"?format=standard":""),r.product.name,"R"+r.product.price+".00",r.product.description,r.product.media[1].url];
     const body={action,businessId:business,pageId,itemId:r?.item,version:r?.version,format:r?.format,
       digest:r && require("node:crypto").createHash("sha256").update(JSON.stringify(values)).digest("hex"),...extra};
     await permissionApi({method:"POST",headers,body},res);
@@ -947,8 +950,8 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   assert.ok(writes.every(([path])=>path==="feed"));
   const standard=writes.find(([,form])=>form.message)[1];
   assert.equal(standard.message,"Drink 0 · R10.00\n\nCold 0");
-  assert.ok(standard.link.endsWith("/shop/dinos/"+a.item+"?format=standard"));
-  assert.ok(writes.some(([,form])=>form.link.endsWith("/shop/dinos/"+b.item)));
+  assert.ok(standard.link.endsWith("/shop/"+slug+"/"+a.item+"?format=standard"));
+  assert.ok(writes.some(([,form])=>form.link.endsWith("/shop/"+slug+"/"+b.item)));
   const saved=(await list())[1], target=a.post;
   assert.equal((await call("remove",a,{version:b.version})).error,"refresh_required");
   assert.equal((await call("remove",a)).published,false);
@@ -962,7 +965,7 @@ test("DINOS manual posts use independent photos, formats, links and removal targ
   // Each remaining product requires its own explicit command and destination.
   for (const row of rows.slice(2)) {
     assert.equal((await call("publish",row)).itemId,row.item);
-    assert.ok(writes.at(-1)[1].link.endsWith("/shop/dinos/"+row.item));
+    assert.ok(writes.at(-1)[1].link.endsWith("/shop/"+slug+"/"+row.item));
   }
   const all=await list();
   assert.equal(all.filter(r=>r.published).length,7);

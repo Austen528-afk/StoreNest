@@ -30,7 +30,7 @@ const {fixture,business,image}=require('./tests/facebook/share-fixture.cjs');
    const id=slug==='dinos'?business:business.replace(/^1/,'4');
    Object.assign(f.store,{slug,id});
    for(const row of rows){
-     Object.assign(f.product,{id:row.id,name:row.name,business_id:id,media_urls:[image.replace(business,id)]});
+     Object.assign(f.product,{id:row.id,name:row.name,item_type:row.item_type||"product",business_id:id,media_urls:[image.replace(business,id)]});
      for(const format of ['standard',undefined]){
        const r=await f.request('GET',{slug,item:row.id,format});
        require('node:assert/strict').equal(r.statusCode,200);
@@ -40,7 +40,7 @@ const {fixture,business,image}=require('./tests/facebook/share-fixture.cjs');
  }
  console.log(JSON.stringify(cards));
 })();
-""", json.dumps(shops)], env={**os.environ, "STORENEST_PUBLIC_ORIGIN": origin}))
+""", json.dumps({**shops,"dinos":rows+[service]})], env={**os.environ, "STORENEST_PUBLIC_ORIGIN": origin}))
 
 
 def catalogue(slug, products):
@@ -116,7 +116,9 @@ with sync_playwright() as pw:
             a.goto(origin+path, wait_until="commit")
             check(a, slug, target)
         base = origin+"/storefront.html?slug=dinos"
-        for value in ["", "bad", product(99)["id"], hidden["id"], service["id"], shops["second-shop"][1]["id"],
+        a.goto(base+"&adItem="+service["id"])
+        check(a, target=service["id"])
+        for value in ["", "bad", product(99)["id"], hidden["id"], shops["second-shop"][1]["id"],
                       rows[-1]["id"]+"&adItem="+rows[-2]["id"]]:
             a.goto(base+("&adItem="+value if value else ""))
             check(a)

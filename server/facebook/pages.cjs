@@ -121,7 +121,7 @@ module.exports = async function facebookPages(req, res, readOnlyPage = null) {
       return reply(res,200,{name:person.name,pages:pages.map(({id,name})=>({id,name}))});
     }
     if (["publications","setFormat","publish","remove","checkRemoval","verifyPost"].includes(body.action)) {
-      const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key),Boolean(readOnlyPage));
+      const result = await require("./manual.cjs")(body,userId,(name,params)=>rpc(name,params,key),readOnlyPage);
       return reply(res,result.error ? 409 : 200,result);
     }
     if (body.action === "disconnect") {

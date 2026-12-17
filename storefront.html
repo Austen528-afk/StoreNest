@@ -3374,7 +3374,7 @@ const cardForItem=item=>{
    });
 
    const advertised=adItem && availableItems.find(row=>
-     row.id===adItem && row.item_type==="product" && row.is_available===true);
+     row.id===adItem && ["product","service"].includes(row.item_type) && row.is_available===true);
    let catalogueMarkup;
    if(!storefrontSections.length){
      // Show a simple product/service catalogue until the owner actually
