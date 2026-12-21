@@ -8,7 +8,9 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 
-origin = "https://fixture.invalid"
+# Run with TEST_R2_MEDIA=1 to exercise production routing with intercepted traffic.
+test_media = os.getenv("TEST_R2_MEDIA") == "1"
+origin = "https://www.storenest.co.za" if test_media else "https://fixture.invalid"
 
 
 def product(n, category=None, **values):
@@ -55,9 +57,21 @@ def catalogue(slug, products):
 stores = {slug: catalogue(slug, products) for slug, products in shops.items()}
 
 
+media_requests=[]
+for store in (stores.values() if test_media else []):
+    key="20000000-0000-4000-8000-000000000001/10000000-0000-4000-8000-000000000001/"
+    prefix="https://cypbjzbagezdelmemuhb.supabase.co/storage/v1/object/public/"
+    store['logo_url']=prefix+'storenest-brand-media/'+key+'logo.png'
+    for row in store['items']:
+        row['image_url']=prefix+'storenest-product-media/'+key+row['id']+'.jpg'
+        row['media_urls']=[row['image_url']]
+
 def route(request):
     url = urlsplit(request.request.url)
-    if url.hostname != "fixture.invalid":
+    if test_media and url.path.startswith(('/storage/', '/api/r2-media-url')):
+        media_requests.append(url.path)
+        return request.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"/>')
+    if url.hostname != urlsplit(origin).hostname:
         return request.abort()
     if url.path.startswith("/shop/"):
         return request.fulfill(content_type="text/html", body=cards[request.request.url[len(origin):]])
@@ -106,7 +120,7 @@ def check(page, slug="dinos", target=None, selected=None):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
     for width in [390, 1440]:
-        a, b = [browser.new_page(viewport={"width": width, "height": 850},
+        a, b = [browser.new_page(service_workers="block", viewport={"width": width, "height": 850},
                                  is_mobile=width == 390, has_touch=width == 390) for _ in range(2)]
         for page in (a, b):
             page.set_default_timeout(4000)
@@ -152,3 +166,8 @@ with sync_playwright() as pw:
         a.close()
         b.close()
         print(width, "PASS", len(cards), "ad arrivals, isolation, refresh, defaults, basket and payment selection")
+
+if test_media:
+    print("Media requests", len(media_requests), "direct Storage reads",
+          sum(path.startswith("/storage/") for path in media_requests))
+    assert media_requests and all(path == "/api/r2-media-url" for path in media_requests)

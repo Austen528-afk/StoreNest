@@ -128,7 +128,7 @@ function signRequest(cfg, method, key, body, mime, now = new Date()) {
 const PRESIGNED_READ_TTL_SECONDS = 900;
 const MEDIA_EXTENSIONS = new Set(Object.values(MIME_EXTENSIONS).flatMap(extensions => [...extensions]));
 
-function presignedReadUrl(cfg, key, now = new Date()) {
+function presignedReadUrl(cfg, key, now = new Date(), headOnly = false) {
   if (!validDestinationKey(key)) throw new ApiError(400, 'Invalid migration object key.');
   const host = cfg.account + '.r2.cloudflarestorage.com';
   const uri = '/' + cfg.bucket + '/' + key.split('/').map(encodedSegment).join('/');
@@ -148,7 +148,7 @@ function presignedReadUrl(cfg, key, now = new Date()) {
     .map(([name, value]) => encodedSegment(name) + '=' + encodedSegment(value))
     .join('&');
   const canonicalHeaders = 'host:' + host + '\n';
-  const canonicalRequest = ['GET', uri, query, canonicalHeaders, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const canonicalRequest = [headOnly ? 'HEAD' : 'GET', uri, query, canonicalHeaders, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
   const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, sha256(canonicalRequest)].join('\n');
   const signingKey = hmac(hmac(hmac(hmac('AWS4' + cfg.secret, day), 'auto'), 's3'), 'aws4_request');
   const signature = hmac(signingKey, stringToSign, 'hex');
@@ -260,7 +260,7 @@ async function verifyUploadedMedia({ env, owner, business, item }) {
   return { sourceBucket: source.sourceBucket, key: source.key, verified: true, bytes: bytes.length, sha256: actualHash };
 }
 
-function createMigrationMediaUrl(env, sourceBucket, key, now = new Date()) {
+function validatedMediaTarget(sourceBucket, key) {
   if (!SOURCE_BUCKETS.has(sourceBucket) || typeof key !== 'string' || key.length > 1500) {
     throw new ApiError(400, 'Invalid migrated media reference.');
   }
@@ -271,8 +271,12 @@ function createMigrationMediaUrl(env, sourceBucket, key, now = new Date()) {
   }
   const extension = parts[parts.length - 1].split('.').pop().toLowerCase();
   if (!MEDIA_EXTENSIONS.has(extension)) throw new ApiError(415, 'Unsupported media type.');
-  const target = destinationKey(sourceBucket, key);
-  return presignedReadUrl(config(env), target, now);
+  return destinationKey(sourceBucket, key);
+}
+
+function createMigrationMediaUrl(env, sourceBucket, key, now = new Date(), headOnly = false) {
+  const target = validatedMediaTarget(sourceBucket, key);
+  return presignedReadUrl(config(env), target, now, headOnly);
 }
 
 function nativeRequest(url, options, maxResponseBytes) {
@@ -452,5 +456,6 @@ module.exports = {
   createMediaUploadUrl,
   verifyUploadedMedia,
   copySupabaseMediaBatch,
+  validatedMediaTarget,
   createMigrationMediaUrl
 };

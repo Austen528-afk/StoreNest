@@ -58,23 +58,35 @@ async function productImage(item, owner, signal) {
   const parts=url.slice(root.length).split("/");
   if (parts.length!==3 || !UUID.test(parts[0]) || parts[0]!==owner || parts[1]!==item.business_id ||
       !/^[a-z0-9_-]{1,200}\.(jpe?g|png)$/i.test(parts[2])) return null;
+  // Only the public catalogue's validated owner/business path may be signed.
+  // Leave time in the existing request budget for the legacy public copy.
   const options={signal,redirect:"error",cache:"no-store"};
-  let response=await fetch(url,options), publicUrl=url;
-  // R2-only uploads retain a Supabase-shaped catalogue reference. Sign only
-  // the validated public item's exact owner/business key, never a client URL.
-  if ([400,404].includes(response.status) && process.env.VERCEL_ENV==="production" &&
-      process.env.R2_MEDIA_DELIVERY_ENABLED==="true") {
-    await response.body?.cancel();
+  let bytes, publicUrl=url;
+  const valid=data=>data && ["ffd8ff","89504e"].includes(data.toString("hex",0,3));
+  if (process.env.VERCEL_ENV==="production" && process.env.R2_MEDIA_DELIVERY_ENABLED==="true") {
     const bucket="storenest-product-media", key=parts.join("/");
-    const signed=require("../r2/migration.cjs").createMigrationMediaUrl(process.env,bucket,key);
-    response=await fetch(signed,options);
-    // Keep the signed read server-side. Facebook needs a stable image URL.
-    publicUrl=ORIGIN+"/api/r2-media-url?"+new URLSearchParams({bucket,key});
+    try {
+      const signed=require("../r2/migration.cjs").createMigrationMediaUrl(process.env,bucket,key);
+      const response=await fetch(signed,{...options,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])});
+      if (response.status===200) bytes=await readPhoto(response);
+      else await response.body?.cancel();
+      if (valid(bytes)) publicUrl=ORIGIN+"/api/r2-media-url?"+new URLSearchParams({bucket,key});
+    } catch {
+      signal.throwIfAborted();
+      // Missing configuration, timeout or failed R2 read. Never log a signed URL.
+    }
   }
-  if (response.status===404) return null;
-  if (response.status!==200) throw Error("Image unavailable");
-  const bytes=await readPhoto(response);
-  if (!bytes || !["ffd8ff","89504e"].includes(bytes.toString("hex",0,3))) return null;
+  if (!valid(bytes)) {
+    signal.throwIfAborted();
+    const response=await fetch(url,options);
+    if (response.status!==200) {
+      await response.body?.cancel();
+      if (response.status===404) return null;
+      throw Error("Image unavailable");
+    }
+    bytes=await readPhoto(response);
+    if (!valid(bytes)) return null;
+  }
   const version=createHash("sha256").update(JSON.stringify([
     "square-v1",item.business_id,item.id,item.name,item.price,item.item_type,item.price_range_min,item.price_range_max,item.description,url
   ])).update(bytes).digest("hex")+".jpg";
