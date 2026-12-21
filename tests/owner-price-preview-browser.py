@@ -1,0 +1,108 @@
+"""Offline Chromium UI checks. Run from the StoreNest repository root."""
+from pathlib import Path
+from urllib.parse import urlsplit
+import os
+from playwright.sync_api import sync_playwright
+
+ROOT = Path.cwd()
+URL = "https://owner-fixture.invalid/"
+
+
+def route(request):
+    u = urlsplit(request.request.url)
+    path = (ROOT / u.path.lstrip("/")).resolve()
+    if u.hostname == "owner-fixture.invalid" and path.is_relative_to(ROOT) and path.is_file():
+        return request.fulfill(path=path)
+    # No auth, remote assets, database writes, payment calls or live traffic.
+    return request.abort()
+
+
+def run(page, width, height, theme):
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(URL + "business-owner.html")
+    page.evaluate("""theme => {
+        document.documentElement.dataset.theme = theme;
+        currentUser = {id:"fixture-owner"};
+        businessItems = []; businessCategories = [];
+        showView("account");
+    }""", theme)
+
+    def open_item(category, item=None):
+        page.evaluate("""([category, item]) => {
+            closeModal(document.getElementById("itemModal"));
+            currentBusiness = {id:"fixture-store", name:"Fixture store", category};
+            openItemModal(item);
+        }""", [category, item])
+        assert page.locator("#itemModal").is_visible(), "Existing item modal did not open"
+
+    def outputs(field, adjustment, total):
+        panel = page.locator(field + " .owner-price-preview")
+        assert panel.is_visible(), field
+        assert panel.locator("output").all_text_contents() == [adjustment, total], field
+        assert panel.locator("input,textarea,[contenteditable=true]").count() == 0
+
+    def layout():
+        # All preview rows must fit their container in both themes and all viewports.
+        assert page.locator("#itemModal .owner-price-preview:visible").evaluate_all("""panels => panels.every(el => {
+            const rect=el.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= window.innerWidth+1 &&
+                   el.scrollWidth <= el.clientWidth+1;
+        })""")
+        assert page.locator("#itemModal .item-modal").evaluate("el => el.scrollWidth <= el.clientWidth+1")
+
+    open_item("food-drink")
+    field = page.locator("#itemPrice")
+    field.fill("25")
+    outputs("#itemPriceField", "+ R 1.25", "R 26.25")
+    assert field.input_value() == "25"
+    layout()
+    field.fill("0.10")
+    outputs("#itemPriceField", "+ R 0.01", "R 0.11")
+    field.fill("-1")
+    outputs("#itemPriceField", "—", "—")
+    field.fill("")
+    outputs("#itemPriceField", "—", "—")
+
+    open_item("beauty", {"id":"fixed-service", "item_type":"service", "name":"Haircut", "price":100})
+    outputs("#itemPriceField", "+ R 5.00", "R 105.00")
+    assert field.input_value() == "100"
+    layout()
+    open_item("local-services", {"id":"range-service", "item_type":"service", "name":"Repair",
+                               "price_range_min":200, "price_range_max":500, "price":200})
+    outputs("#bookingPricingFields .field:nth-child(1)", "+ R 10.00", "R 210.00")
+    outputs("#bookingPricingFields .field:nth-child(2)", "+ R 25.00", "R 525.00")
+    assert page.locator("#bookingPricingFields .owner-price-preview").count() == 2
+    assert not page.locator("#itemPriceField").is_visible()
+    page.locator("#itemPriceRangeMax").fill("")
+    outputs("#bookingPricingFields .field:nth-child(2)", "—", "—")
+    layout()
+
+    open_item("local-services")
+    outputs("#bookingPricingFields .field:nth-child(1)", "—", "—")
+    outputs("#bookingPricingFields .field:nth-child(2)", "—", "—")
+
+    open_item("fashion", {"id":"variant-item", "item_type":"product", "name":"Shirt", "price":100,
+        "fashion_color_sets":[{"id":"blue", "name":"Blue", "price":120,
+            "sharedBasePrice":100, "useSharedSizes":False, "sizes":[{"id":"small","name":"S","price":130}]}]})
+    outputs(".fashion-shared-base-price", "+ R 5.00", "R 105.00")
+    outputs(".owner-price-preview-field", "+ R 6.00", "R 126.00")
+    outputs(".owner-price-preview-chip", "+ R 6.50", "R 136.50")
+    page.locator("[data-fashion-size-price]").fill("150")
+    outputs(".owner-price-preview-chip", "+ R 7.50", "R 157.50")
+    layout()
+    print(f"PASS: {width} x {height}, {theme} mode")
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
+    for width, height in [(1440, 900), (390, 844), (320, 640)]:
+        for theme in ["light", "dark"]:
+            page = browser.new_page(service_workers="block")
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("**/*", route)
+            run(page, width, height, theme)
+            assert not errors, errors
+            page.close()
+    browser.close()

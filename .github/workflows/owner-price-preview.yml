@@ -1,0 +1,24 @@
+name: Owner price preview UI
+on:
+  push:
+    branches: [feat/automatic-price-adjustment-ui]
+permissions:
+  contents: read
+jobs:
+  offline-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preview and owner restoration tests
+        run: node --test tests/owner-price-preview.test.cjs tests/owner-restore.test.cjs
+      - name: Install Chromium test runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/owner-preview"
+          "$RUNNER_TEMP/owner-preview/bin/pip" install playwright==1.56.0
+          "$RUNNER_TEMP/owner-preview/bin/python" -m playwright install --with-deps chromium
+      - name: Isolated desktop and mobile UI
+        run: '"$RUNNER_TEMP/owner-preview/bin/python" tests/owner-price-preview-browser.py'
