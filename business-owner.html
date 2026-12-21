@@ -1310,7 +1310,7 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
     </section>
   </div>
   <div class="modal-backdrop" id="profileModal" hidden><div class="modal-card profile-setup-modal" role="dialog" aria-modal="true" aria-labelledby="setupTitle"><div class="modal-head"><div><span class="eyebrow">YOUR STOREFRONT STARTS HERE</span><h3 id="setupTitle">Set up your business</h3></div><button class="close-modal" type="button" data-close-modal aria-label="Close">×</button></div><p class="modal-subtitle">Share the details customers need to recognize and contact your business.</p><form id="setupForm" class="business-form"><div class="form-grid"><div class="field"><label for="setupName">Business name <em>*</em></label><input id="setupName" maxlength="120" required placeholder="e.g. Molo & Co."></div><div class="field"><label for="setupCategory">Business category <em>*</em></label><select id="setupCategory" required><option value="">Choose a category</option></select><small class="category-help">Choose the main StoreNest marketplace category for your business. You can still sell different products and services.</small></div><div class="field full-field"><label for="setupDescription">Business description</label><textarea id="setupDescription" maxlength="500" rows="3" placeholder="Tell customers what you offer"></textarea></div><div class="field"><label for="setupLocation">Location</label><input id="setupLocation" placeholder="Town, province"></div><div class="field"><label for="setupPhone">Contact number</label><input id="setupPhone" type="tel" placeholder="e.g. 060 000 0000"></div><div class="field"><label for="setupEmail">Contact email</label><input id="setupEmail" type="email" placeholder="Business email"></div><div class="field"><label for="setupWebsite">Website or social link</label><input id="setupWebsite" type="url" placeholder="https://"></div><div class="field"><label for="setupHours">Operating hours</label><input id="setupHours" placeholder="e.g. Mon–Sat, 08:00–17:00"></div></div><div class="message" id="setupMessage" role="status" aria-live="polite" hidden></div><div class="modal-actions"><button class="outline-button" type="button" data-close-modal>Do this later</button><button class="primary-button" type="submit">Save and continue <span>→</span></button></div></form></div></div>
-  <div class="modal-backdrop" id="itemModal" hidden><div class="modal-card item-modal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle"><div class="modal-head"><div><span class="eyebrow">YOUR CATALOGUE</span><h3 id="itemModalTitle">Add an item</h3></div><button class="close-modal" type="button" data-close-modal aria-label="Close">×</button></div><p id="itemModalSubtitle" class="modal-subtitle">Add a product or service to your business catalogue.</p><p class="owner-price-preview-note">Price adjustment preview only. The 5% is not applied when saving yet.</p><form id="itemForm" class="business-form"><input type="hidden" id="itemId"><div class="form-grid"><input type="hidden" id="itemType"><div class="field"><label for="itemName">Name <em>*</em></label><input id="itemName" maxlength="120" required placeholder="e.g. Kota combo, jacket or phone"></div><div class="field" id="itemPriceField"><label for="itemPrice">Normal price (ZAR) <em>*</em></label><div class="price-input"><span>R</span><input id="itemPrice" type="number" min="0" step="0.01" required placeholder="0.00"></div><small id="itemPriceHelp" class="item-price-help" hidden>Calculated from the size prices below. Store listings show the lowest price.</small></div>
+  <div class="modal-backdrop" id="itemModal" hidden><div class="modal-card item-modal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle"><div class="modal-head"><div><span class="eyebrow">YOUR CATALOGUE</span><h3 id="itemModalTitle">Add an item</h3></div><button class="close-modal" type="button" data-close-modal aria-label="Close">×</button></div><p id="itemModalSubtitle" class="modal-subtitle">Add a product or service to your business catalogue.</p><p class="owner-price-preview-note">Storefront prices include the 5% StoreNest adjustment.</p><form id="itemForm" class="business-form"><input type="hidden" id="itemId"><div class="form-grid"><input type="hidden" id="itemType"><div class="field"><label for="itemName">Name <em>*</em></label><input id="itemName" maxlength="120" required placeholder="e.g. Kota combo, jacket or phone"></div><div class="field" id="itemPriceField"><label for="itemPrice">Normal price (ZAR) <em>*</em></label><div class="price-input"><span>R</span><input id="itemPrice" type="number" min="0" step="0.01" required placeholder="0.00"></div><small id="itemPriceHelp" class="item-price-help" hidden>Calculated from the size prices below. Store listings show the lowest price.</small></div>
 <div id="bookingPricingFields" class="booking-pricing-fields full-field" hidden>
  <div class="booking-pricing-heading"><strong id="bookingPricingTitle">Booking pricing (optional)</strong><small id="bookingPricingHelp">Enter one amount for a single price or both for a range. Price and booking fee are optional; leave prices blank to quote after discussing the event.</small></div>
  <div class="booking-pricing-grid">
@@ -2390,7 +2390,7 @@ function loadFashionColorSets(item){
  if(!editedFashionColorSets.length){
   const set=newFashionColorSet();set.price=String(item?.price??"");set.useSharedSizes=Boolean(hasSharedGroup);editedFashionColorSets=[set];
  }
- if(!hasSharedGroup&&source.length&&source.every(raw=>typeof raw?.useSharedSizes!=="boolean")&&editedFashionColorSets.every(set=>set.sizes.length)){
+ if(item?.normal_price==null&&!hasSharedGroup&&source.length&&source.every(raw=>typeof raw?.useSharedSizes!=="boolean")&&editedFashionColorSets.every(set=>set.sizes.length)){
   const first=editedFashionColorSets[0],firstPrices=first.sizes.map(size=>fashionPriceValue(size.price)??fashionPriceValue(first.price));
   const canShare=firstPrices.every(price=>price!==null)&&editedFashionColorSets.every(set=>set.sizes.length===first.sizes.length&&set.sizes.every((size,index)=>{
    const price=fashionPriceValue(size.price)??fashionPriceValue(set.price);
@@ -2414,7 +2414,7 @@ function ownerItemPriceLabel(item){
  const fashionSets=Array.isArray(item?.fashion_color_sets)?item.fashion_color_sets:[];
  const sharedSizeGroup=(Array.isArray(item?.customization_options)?item.customization_options:[]).find(group=>group?.id===FASHION_SIZE_GROUP_ID&&group?.priceMode==="fixed");
  const variantPrices=fashionSets.flatMap(set=>{
-  const base=fashionPriceValue(set?.price)??fashionPriceValue(set?.sharedBasePrice);
+  const base=set?.price??set?.sharedBasePrice??null;
   const fallback=base!==null?base:null;
   if(Array.isArray(set?.sizes)&&set.sizes.length)return set.sizes.map(size=>{
    const raw=String(size?.price??"").trim(),price=raw?Number(raw):null;
@@ -2430,7 +2430,21 @@ function ownerItemPriceLabel(item){
  const single=min??max??(Number(item.price)>0?item.price:null);
  return single!=null?formatOrderMoney(single):"Request a quote";
 }
-function nextItemDisplayOrder(excludeId=null){const remaining=businessItems.filter(candidate=>excludeId==null||String(candidate.id)!==String(excludeId));const orders=remaining.map(candidate=>candidate.display_order).filter(value=>value!=null&&String(value).trim()!=="").map(Number).filter(order=>Number.isFinite(order)&&order>=0);return Math.max(remaining.length,orders.length?Math.max(...orders)+1:0)} function openItemModal(item){
+function nextItemDisplayOrder(excludeId=null){const remaining=businessItems.filter(candidate=>excludeId==null||String(candidate.id)!==String(excludeId));const orders=remaining.map(candidate=>candidate.display_order).filter(value=>value!=null&&String(value).trim()!=="").map(Number).filter(order=>Number.isFinite(order)&&order>=0);return Math.max(remaining.length,orders.length?Math.max(...orders)+1:0)} function ownerNormalListing(item){
+ if(item?.normal_price==null)return item;
+ return {...item,price:item.normal_price,price_range_min:item.normal_price_range_min??null,
+  price_range_max:item.normal_price_range_max??null,fashion_color_sets:item.normal_fashion_color_sets,
+  customization_options:item.normal_customization_options};
+}
+// Only normal inputs cross the write boundary. PostgreSQL owns the public price fields.
+function ownerCatalogueWrite(row){
+ const {price,price_range_min,price_range_max,fashion_color_sets,customization_options,...details}=row;
+ return {...details,normal_price:price,normal_price_range_min:price_range_min,
+  normal_price_range_max:price_range_max,normal_fashion_color_sets:fashion_color_sets,
+  normal_customization_options:customization_options};
+}
+function openItemModal(item){
+ item=ownerNormalListing(item);
  try{
   const form=$("itemForm");if(!form)throw new Error("Item editor is unavailable.");
   form.reset();fashionSizePricesEnabled=false;fashionSharedBasePrice="";$("fashionSharedBasePrice").value="";editedFashionSharedSizes=[];$("itemId").value=item?.id||"";$("itemModalTitle").textContent=item?"Edit item":"Add an item";
@@ -3296,7 +3310,7 @@ function serializeFashionColorSets(savedEntries){
   return {
    id:set.id,name:String(set.name||"").trim().slice(0,80),
    description:String(set.description||"").trim().slice(0,500),
-   price:usesShared?null:fashionPriceValue(set.price),
+   price:fashionPriceValue(set.price),useSharedSizes:usesShared,
    sharedBasePrice:fashionSharedBasePriceValue(),
    priceBySize:!usesShared&&sizePrices.some(Boolean),
    sizes,media_urls
@@ -3546,12 +3560,12 @@ $("itemForm").addEventListener("submit",async event=>{
   }
   const primaryImage=entries.find(entry=>!isProductVideo(entry.url))?.url||null;
   const decorColorSets=isDecorItem?serializeDecorColorSets(entries):[],fashionColorSets=isFashionItem?serializeFashionColorSets(entries):[];
-  const prior=businessItems.find(item=>item.id===itemId);
+  const prior=ownerNormalListing(businessItems.find(item=>item.id===itemId));
   const customizationOptions=optionsForSave();
   const sharedSizeGroup=isFashionItem?fashionSharedSizeGroup():null;
   if(sharedSizeGroup)customizationOptions.unshift(sharedSizeGroup);
   if(fashionColorSets.length>1)customizationOptions.unshift(fashionColourOptionGroup(fashionColorSets));
-  const row={image_url:primaryImage,media_urls:entries,decor_color_sets:decorColorSets,fashion_color_sets:fashionColorSets,customization_options:customizationOptions,business_id:currentBusiness.id,item_type:$("itemType").value,name:$("itemName").value.trim(),description:$("itemDescription").value.trim(),price:bookingPricing?(priceRangeMin??priceRangeMax??0):isFashionItem?minimumFashionPrice:Number($("itemPrice").value),price_range_min:bookingPricing?priceRangeMin:(prior?.price_range_min??null),price_range_max:bookingPricing?priceRangeMax:(prior?.price_range_max??null),booking_fee:bookingPricing?((bookingFeeMin===null)!==(bookingFeeMax===null)?(bookingFeeMin??bookingFeeMax):null):(prior?.booking_fee??null),booking_fee_min:bookingPricing?bookingFeeMin:(prior?.booking_fee_min??prior?.booking_fee??null),booking_fee_max:bookingPricing?bookingFeeMax:(prior?.booking_fee_max??null),category_id:$("itemCategory").value||null,is_available:$("itemAvailability").value==="true",display_order:Number($("itemOrder").value)||0,updated_at:new Date().toISOString()};
+  const row=ownerCatalogueWrite({image_url:primaryImage,media_urls:entries,decor_color_sets:decorColorSets,fashion_color_sets:fashionColorSets,customization_options:customizationOptions,business_id:currentBusiness.id,item_type:$("itemType").value,name:$("itemName").value.trim(),description:$("itemDescription").value.trim(),price:bookingPricing?(priceRangeMin??priceRangeMax??0):isFashionItem?minimumFashionPrice:Number($("itemPrice").value),price_range_min:bookingPricing?priceRangeMin:(prior?.price_range_min??null),price_range_max:bookingPricing?priceRangeMax:(prior?.price_range_max??null),booking_fee:bookingPricing?((bookingFeeMin===null)!==(bookingFeeMax===null)?(bookingFeeMin??bookingFeeMax):null):(prior?.booking_fee??null),booking_fee_min:bookingPricing?bookingFeeMin:(prior?.booking_fee_min??prior?.booking_fee??null),booking_fee_max:bookingPricing?bookingFeeMax:(prior?.booking_fee_max??null),category_id:$("itemCategory").value||null,is_available:$("itemAvailability").value==="true",display_order:Number($("itemOrder").value)||0,updated_at:new Date().toISOString()});
   if(r2DraftMode){
    if(currentBusiness?.id!==draftContext.business||currentUser?.id!==draftContext.owner)throw Error("Business changed during save.");
    localStorage.setItem(draftLocalKey(draftContext.owner,draftContext.business),JSON.stringify({row,keys:draftKeys,savedAt:new Date().toISOString()}));

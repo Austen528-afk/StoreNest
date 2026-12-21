@@ -5,9 +5,9 @@
  "use strict";
  const clean=(v,max=90)=>String(v??"").trim().slice(0,max);
  const safeId=v=>clean(v,90).replace(/[^a-zA-Z0-9_-]/g,"");
- const price=v=>{
+ const price=(v,limit=100000)=>{
   const n=Number(v);
-  return Number.isFinite(n)&&n>=0?Math.min(100000,Math.round(n*100)/100):0;
+  return Number.isFinite(n)&&n>=0?Math.min(limit,Math.round(n*100)/100):0;
  };
  function normalize(raw){
   if(!Array.isArray(raw))return [];
@@ -15,7 +15,7 @@
    const options=Array.isArray(group?.options)?group.options.slice(0,16).map((item,i)=>({
     id:safeId(item?.id)||"option-"+gIndex+"-"+i,
     name:clean(item?.name,75),
-    price:price(item?.price)
+    price:price(item?.price,group?.priceMode==='fixed'?105000:100000)
    })).filter(option=>option.name):[];
    const selection=group?.selection==="scale"?"scale":group?.selection==="multiple"?"multiple":"single";
    const max=selection==="multiple"?Math.min(Math.max(1,Number(group?.max)||options.length||1),options.length||1):1;
@@ -40,7 +40,7 @@
  function quote(item,selection={}){
   const groups=normalize(item?.customization_options);
   const summary=[];
-  const basePrice=price(item?.price);
+  const basePrice=price(item?.price,9999999999.99);
   let fixedPrice=null,additionalPrice=0,error=null;
   for(const group of groups){
    const selected=selection[group.id];

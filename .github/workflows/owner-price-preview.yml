@@ -1,4 +1,4 @@
-name: Owner price preview UI
+name: Owner pricing operation
 on:
   push:
     branches: [feat/automatic-price-adjustment-ui]
@@ -15,6 +15,8 @@ jobs:
           node-version: '24'
       - name: Preview and owner restoration tests
         run: node --test tests/owner-price-preview.test.cjs tests/owner-restore.test.cjs
+      - name: Disposable PostgreSQL catalogue and server checkout
+        run: pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f tests/postgres/owner-pricing.sql
       - name: Install Chromium test runner
         run: |
           python3 -m venv "$RUNNER_TEMP/owner-preview"

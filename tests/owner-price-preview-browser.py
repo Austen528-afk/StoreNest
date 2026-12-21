@@ -74,12 +74,12 @@ def run(page, width, height, theme):
     field.fill("")
     outputs("#itemPriceField", "—", "—")
 
-    open_item("beauty", {"id":"fixed-service", "item_type":"service", "name":"Haircut", "price":100})
+    open_item("beauty", {"id":"fixed-service", "item_type":"service", "name":"Haircut", "price":105, "normal_price":100})
     outputs("#itemPriceField", "+ R 5.00", "R 105.00")
     assert field.input_value() == "100"
     layout()
     open_item("local-services", {"id":"range-service", "item_type":"service", "name":"Repair",
-                               "price_range_min":200, "price_range_max":500, "price":200})
+                               "price_range_min":210, "price_range_max":525, "price":210, "normal_price":200, "normal_price_range_min":200, "normal_price_range_max":500})
     outputs("#bookingPricingFields .field:nth-child(1)", "+ R 10.00", "R 210.00")
     outputs("#bookingPricingFields .field:nth-child(2)", "+ R 25.00", "R 525.00")
     assert page.locator("#bookingPricingFields .owner-price-preview").count() == 2
@@ -106,6 +106,18 @@ def run(page, width, height, theme):
     page.locator("[data-fashion-size-price]").fill("150")
     outputs(".owner-price-preview-chip", "+ R 7.50", "R 157.50")
     layout()
+    open_item("food-drink", {"id":"edit", "item_type":"product", "name":"Kota", "normal_price":25, "price":26.25})
+    assert field.input_value() == "25"
+    outputs("#itemPriceField", "+ R 1.25", "R 26.25")
+    page.evaluate("""() => {
+        window.savedRows=[];
+        loadAuth=async()=>({from:()=>({update(row){savedRows.push(row); return this},eq(){return this},select:async()=>({data:[{id:'edit'}]})})});
+        loadBusinessData=async()=>{};
+    }""")
+    page.locator('#itemForm button[type=submit]').click()
+    page.wait_for_function("savedRows.length === 1")
+    saved = page.evaluate("savedRows[0]")
+    assert saved["normal_price"] == 25 and "price" not in saved
     print(f"PASS: {width} x {height}, {theme} mode")
 
 
