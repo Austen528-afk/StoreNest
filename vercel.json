@@ -2,6 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
+      "feat/automatic-price-operation": false,
+      "feat/automatic-price-adjustment-ui": false,
       "fix/facebook-r2-listings": false,
       "feat/facebook-business-publishing": false,
       "feat/facebook-storefront-links": false,
