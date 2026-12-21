@@ -1,6 +1,10 @@
 -- Run once, in a transaction. Existing unadjusted catalogue prices are the initial normal prices.
 -- Never touch orders, receipts, booking fees or payment records.
 begin;
+set local lock_timeout='5s';
+lock table public.business_items in access exclusive mode;
+create temporary table sn_original_catalogue on commit drop as
+select id,to_jsonb(b) as original from public.business_items b;
 alter table public.business_items
   add column normal_price numeric(12,2),
   add column normal_price_range_min numeric(12,2),
@@ -71,10 +75,37 @@ create trigger storenest_catalogue_prices before insert or update of
   price,price_range_min,price_range_max,fashion_color_sets,customization_options
 on public.business_items for each row execute function public.storenest_prepare_catalogue_prices();
 
+-- This one-time rewrite must not submit approved items for a fresh review.
+-- The exclusive lock prevents concurrent edits. All owner writes retain their review rules.
+do $guard$
+begin
+ if exists(select from pg_trigger where tgrelid='public.business_items'::regclass and tgname='guard_item_approval' and tgenabled='O') then
+   alter table public.business_items disable trigger guard_item_approval;
+   perform set_config('storenest.restore_item_guard','yes',true);
+ end if;
+end $guard$;
 update public.business_items set normal_price=price,normal_price_range_min=price_range_min,
   normal_price_range_max=price_range_max,normal_fashion_color_sets=coalesce(fashion_color_sets,'[]'),
   normal_customization_options=coalesce(customization_options,'[]')
 where normal_price is null;
+do $verify$
+begin
+ if current_setting('storenest.restore_item_guard',true)='yes' then
+   alter table public.business_items enable trigger guard_item_approval;
+ end if;
+ if exists (
+   select from public.business_items b full join sn_original_catalogue o using(id)
+   where o.id is null or b.id is null or
+   (to_jsonb(b)-array['normal_price','normal_price_range_min','normal_price_range_max','normal_fashion_color_sets','normal_customization_options','price','price_range_min','price_range_max','fashion_color_sets','customization_options'])
+    is distinct from (o.original-array['price','price_range_min','price_range_max','fashion_color_sets','customization_options'])
+   or b.normal_price is distinct from (o.original->>'price')::numeric
+   or b.price is distinct from round((o.original->>'price')::numeric*1.05,2)
+   or b.price_range_min is distinct from round((o.original->>'price_range_min')::numeric*1.05,2)
+   or b.price_range_max is distinct from round((o.original->>'price_range_max')::numeric*1.05,2)
+   or b.normal_fashion_color_sets is distinct from coalesce(nullif(o.original->'fashion_color_sets','null'::jsonb),'[]'::jsonb)
+   or b.normal_customization_options is distinct from coalesce(nullif(o.original->'customization_options','null'::jsonb),'[]'::jsonb)
+ ) then raise exception 'Catalogue verification failed, rolling back'; end if;
+end $verify$;
 alter table public.business_items alter column normal_price set not null,
   alter column normal_fashion_color_sets set default '[]', alter column normal_fashion_color_sets set not null,
   alter column normal_customization_options set default '[]', alter column normal_customization_options set not null;
