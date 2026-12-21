@@ -37,7 +37,7 @@ begin
  assert public.storenest_store_price(0.10)=0.11 and public.storenest_store_price(19.99)=20.99;
  insert into public.business_items(id,business_id,name,normal_price,normal_fashion_color_sets,normal_customization_options)
  values(v,b,'Synthetic variants',50,
- '[{"id":"a","media_urls":["blue"],"name":"Blue","sharedBasePrice":100,"sizes":[{"id":"s","price":null},{"id":"m","price":50}]},{"id":"b","media_urls":["black"],"name":"Black","price":120,"sharedBasePrice":100,"sizes":[]}]',
+ '[{"id":"a","media_urls":["blue"],"name":"Blue","sharedBasePrice":100,"sizes":[{"id":"s","name":"Small","price":null},{"id":"m","name":"Medium","price":50}]},{"id":"b","media_urls":["black"],"name":"Black","price":120,"sharedBasePrice":100,"sizes":[]}]',
  '[{"id":"fashion-size","name":"Size","selection":"single","required":true,"priceMode":"fixed","options":[{"id":"l","name":"L","price":null},{"id":"xl","name":"XL","price":150}]}]');
  update public.business_items set normal_fashion_color_sets=normal_fashion_color_sets where id=v returning * into r;
  assert r.normal_fashion_color_sets#>>'{0,sizes,1,price}'='50';
