@@ -36,6 +36,7 @@ def run(page, width, height, theme):
         assert page.locator("#itemModal").is_visible(), "Existing item modal did not open"
         # The original desktop modal focuses the name field on a short timer.
         if width > 768:
+            page.wait_for_timeout(100)
             expect(page.locator("#itemName")).to_be_focused()
 
     def outputs(field, adjustment, total):
@@ -76,8 +77,12 @@ def run(page, width, height, theme):
     outputs("#bookingPricingFields .field:nth-child(2)", "+ R 25.00", "R 525.00")
     assert page.locator("#bookingPricingFields .owner-price-preview").count() == 2
     assert not page.locator("#itemPriceField").is_visible()
-    page.locator("#itemPriceRangeMax").fill("")
-    expect(page.locator("#itemPriceRangeMax")).to_have_value("")
+    range_max = page.locator("#itemPriceRangeMax")
+    range_max.fill("300")
+    outputs("#bookingPricingFields .field:nth-child(2)", "+ R 15.00", "R 315.00")
+    range_max.press("ControlOrMeta+a")
+    range_max.press("Backspace")
+    expect(range_max).to_have_value("")
     outputs("#bookingPricingFields .field:nth-child(2)", "—", "—")
     layout()
 
