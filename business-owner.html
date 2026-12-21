@@ -2381,7 +2381,7 @@ function loadFashionColorSets(item){
   const useSharedSizes=typeof raw?.useSharedSizes==="boolean"?raw.useSharedSizes:Boolean(hasSharedGroup&&!sizes.length);
   return {
    id,name:String(raw?.name||"").trim().slice(0,80),description:String(raw?.description||"").slice(0,500),
-   price:raw?.price==null?(useSharedSizes?"":hasSizePrices?"":String(item?.price??"")):String(raw.price),
+   price:raw?.price==null?(useSharedSizes||hasSizePrices||savedSharedBase!=null?"":String(item?.price??"")):String(raw.price),
    priceBySize:hasSizePrices||raw?.priceBySize===true,
    sizes,useSharedSizes,
    media_urls:(Array.isArray(raw?.media_urls)?raw.media_urls:[]).map(value=>typeof value==="string"?value:value?.url).filter(url=>typeof url==="string"&&mediaByUrl.has(url))
@@ -3315,7 +3315,7 @@ function serializeFashionColorSets(savedEntries){
    priceBySize:!usesShared&&sizePrices.some(Boolean),
    sizes,media_urls
   };
- }).filter(set=>set.media_urls.length);
+ });
 }
 function validateDecorColorSets(){
  if(!isDecorOffering())return;
