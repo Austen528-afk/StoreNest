@@ -2,7 +2,7 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 import os
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path.cwd()
 URL = "https://owner-fixture.invalid/"
@@ -34,11 +34,14 @@ def run(page, width, height, theme):
             openItemModal(item);
         }""", [category, item])
         assert page.locator("#itemModal").is_visible(), "Existing item modal did not open"
+        # The original desktop modal focuses the name field on a short timer.
+        if width > 768:
+            expect(page.locator("#itemName")).to_be_focused()
 
     def outputs(field, adjustment, total):
         panel = page.locator(field + " .owner-price-preview")
         assert panel.is_visible(), field
-        assert panel.locator("output").all_text_contents() == [adjustment, total], field
+        expect(panel.locator("output")).to_have_text([adjustment, total])
         assert panel.locator("input,textarea,[contenteditable=true]").count() == 0
 
     def layout():
@@ -74,6 +77,7 @@ def run(page, width, height, theme):
     assert page.locator("#bookingPricingFields .owner-price-preview").count() == 2
     assert not page.locator("#itemPriceField").is_visible()
     page.locator("#itemPriceRangeMax").fill("")
+    expect(page.locator("#itemPriceRangeMax")).to_have_value("")
     outputs("#bookingPricingFields .field:nth-child(2)", "—", "—")
     layout()
 
