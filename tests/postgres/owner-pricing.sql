@@ -37,7 +37,7 @@ begin
  assert public.storenest_store_price(0.10)=0.11 and public.storenest_store_price(19.99)=20.99;
  insert into public.business_items(id,business_id,name,normal_price,normal_fashion_color_sets,normal_customization_options)
  values(v,b,'Synthetic variants',50,
- '[{"id":"a","name":"Blue","sharedBasePrice":100,"sizes":[{"id":"s","price":null},{"id":"m","price":50}]},{"id":"b","name":"Black","price":120,"sharedBasePrice":100,"sizes":[]}]',
+ '[{"id":"a","media_urls":["blue"],"name":"Blue","sharedBasePrice":100,"sizes":[{"id":"s","price":null},{"id":"m","price":50}]},{"id":"b","media_urls":["black"],"name":"Black","price":120,"sharedBasePrice":100,"sizes":[]}]',
  '[{"id":"fashion-size","name":"Size","selection":"single","required":true,"priceMode":"fixed","options":[{"id":"l","name":"L","price":null},{"id":"xl","name":"XL","price":150}]}]');
  update public.business_items set normal_fashion_color_sets=normal_fashion_color_sets where id=v returning * into r;
  assert r.normal_fashion_color_sets#>>'{0,sizes,1,price}'='50';
@@ -57,3 +57,6 @@ begin
  end loop;
  raise notice 'PASS catalogue backfill, edits, ranges, variants, original orders, six checkout cases';
 end $test$;
+
+update public.business_items set normal_price=100,normal_price_range_min=100,normal_price_range_max=200 where name='Synthetic service';
+\copy (select json_agg(t) from (select name,price,price_range_min,price_range_max,fashion_color_sets,customization_options from public.business_items) t) to '/tmp/owner-price-fixture.json'

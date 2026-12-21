@@ -1,7 +1,7 @@
 name: Owner pricing operation
 on:
   push:
-    branches: [feat/automatic-price-adjustment-ui]
+    branches: [feat/automatic-price-operation]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,8 @@ jobs:
         run: node --test tests/owner-price-preview.test.cjs tests/owner-restore.test.cjs
       - name: Disposable PostgreSQL catalogue and server checkout
         run: pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f tests/postgres/owner-pricing.sql
+      - name: Compare real storefront quotes with synthetic checkout prices
+        run: node tests/storefront-pricing.cjs /tmp/owner-price-fixture.json
       - name: Install Chromium test runner
         run: |
           python3 -m venv "$RUNNER_TEMP/owner-preview"
