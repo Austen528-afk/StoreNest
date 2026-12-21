@@ -1412,7 +1412,7 @@ function storefrontDecorColorSets(item){
   const urls=(Array.isArray(set?.media_urls)?set.media_urls:[]).map(value=>typeof value==="string"?value:value?.url).filter(url=>typeof url==="string");
   const setEntries=urls.map(url=>byUrl.get(url)).filter(Boolean);
   return {id:String(set?.id||"colour-set-"+(index+1)),name:String(set?.name||"Colour set "+(index+1)),description:String(set?.description||""),entries:setEntries};
- }).filter(set=>set.entries.length);
+ }).filter(set=>set.entries.length||source.length===1);
  if(sets.length){
   const assigned=new Set(sets.flatMap(set=>set.entries.map(entry=>entry.url)));
   sets[0].entries.push(...entries.filter(entry=>!assigned.has(entry.url)));
