@@ -52,7 +52,14 @@ def run(page, width, height, theme):
             return rect.left >= 0 && rect.right <= window.innerWidth+1 &&
                    el.scrollWidth <= el.clientWidth+1;
         })""")
-        assert page.locator("#itemModal .item-modal").evaluate("el => el.scrollWidth <= el.clientWidth+1")
+        modal_overflow = page.locator("#itemModal .item-modal").evaluate("""el => {
+            const r=el.getBoundingClientRect();
+            if(el.scrollWidth <= el.clientWidth+1)return null;
+            return {width:el.clientWidth,scroll:el.scrollWidth,overflow:[...el.querySelectorAll("*")].filter(n=>{
+                const b=n.getBoundingClientRect();return b.width>0&&(b.right>r.right+1||n.scrollWidth>n.clientWidth+3);
+            }).slice(0,30).map(n=>({tag:n.tagName,id:n.id,cls:n.className,left:n.getBoundingClientRect().left,right:n.getBoundingClientRect().right,scroll:n.scrollWidth,width:n.clientWidth,text:n.textContent.slice(0,80)}))};
+        }""")
+        assert modal_overflow is None, modal_overflow
 
     open_item("food-drink")
     field = page.locator("#itemPrice")
