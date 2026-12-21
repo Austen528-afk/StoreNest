@@ -59,4 +59,4 @@ begin
 end $test$;
 
 update public.business_items set normal_price=100,normal_price_range_min=100,normal_price_range_max=200 where name='Synthetic service';
-\copy (select json_agg(t) from (select name,price,price_range_min,price_range_max,fashion_color_sets,customization_options from public.business_items) t) to '/tmp/owner-price-fixture.json'
+\copy (select jsonb_agg(t) from (select name,price,price_range_min,price_range_max,fashion_color_sets,customization_options from public.business_items) t) to '/tmp/owner-price-fixture.json'
