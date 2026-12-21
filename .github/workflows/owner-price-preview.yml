@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   offline-ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +19,10 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/owner-preview"
           "$RUNNER_TEMP/owner-preview/bin/pip" install playwright==1.56.0
-          "$RUNNER_TEMP/owner-preview/bin/python" -m playwright install --with-deps chromium
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            "$RUNNER_TEMP/owner-preview/bin/python" -m playwright install --with-deps chromium
+          fi
       - name: Isolated desktop and mobile UI
         run: '"$RUNNER_TEMP/owner-preview/bin/python" tests/owner-price-preview-browser.py'
