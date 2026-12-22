@@ -738,6 +738,13 @@ html[data-theme="dark"] .dashboard-header-reopen{
 html[data-theme="dark"] .dashboard-header-reopen:hover{background:#2d4540}
 
 /* Facebook connection */
+.section-heading.facebook-heading{flex-wrap:wrap;gap:12px}
+#fbSettingsToggle{width:auto;max-width:100%;margin:0;min-height:42px;padding:10px 15px;font-size:13px;cursor:pointer}
+#fbSettingsToggle:focus-visible{outline:3px solid #198e75;outline-offset:3px}
+#fbSettingsToggle[aria-expanded=true]{background:#60d6bd;color:#122c24;border-color:#60d6bd}
+#fbSettingsToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+#fbSettings>.panel{margin-bottom:12px}
+@media(max-width:600px){#fbSettingsToggle{width:100%}}
 #fbCard{padding:clamp(14px,3vw,24px);font-size:14px;overflow-wrap:anywhere}
 #fbCard{container-type:inline-size;display:flex;flex-wrap:wrap}
 #fbCard .fb-column{min-width:0;width:100%}
@@ -1036,8 +1043,14 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
 </form></article></section>
       <section class="dashboard-section" data-section-view="settings" hidden><div class="section-heading"><div><h3>Business Settings</h3><p>Manage your business profile and storefront details.</p></div></div><article class="panel settings-panel"><div class="settings-top"><div class="store-logo-preview" id="settingsLogoPreview">SN</div><div><strong>Business profile</strong><p>Your details appear on your public storefront.</p></div></div><form id="businessForm" class="business-form"><div class="form-grid"><div class="field"><label for="businessName">Business name <em>*</em></label><input id="businessName" maxlength="120" placeholder="e.g. Molo & Co." required></div><div class="field"><label for="businessCategory">Business category <em>*</em></label><select id="businessCategory" required><option value="">Choose a category</option></select><small class="category-help">Choose the main category customers will find you under. You can create other offering sections within your storefront.</small></div><div class="field full-field"><label for="businessDescription">Business description</label><textarea id="businessDescription" maxlength="500" rows="3" placeholder="Tell customers what makes your business special"></textarea></div><div class="field"><label for="businessCountry">Country</label><select id="businessCountry" required><option value="South Africa">South Africa</option></select></div><div class="field"><label for="businessProvince">Province</label><select id="businessProvince"><option value="">Select province</option></select></div><div class="field"><label for="businessLocation">Exact Location</label><input id="businessLocation" placeholder="Village, township, town or area"></div><div class="field"><label for="businessPhone">Contact number</label><input id="businessPhone" type="tel" placeholder="e.g. 060 000 0000"></div><div class="field"><label for="businessEmail">Contact email</label><input id="businessEmail" type="email" placeholder="business@example.com"></div><div class="field"><label for="businessWebsite">Website or social link</label><input id="businessWebsite" type="url" placeholder="https://"></div><div class="field"><label for="businessHours">Operating hours</label><input id="businessHours" placeholder="e.g. Mon–Sat, 08:00–17:00"></div><fieldset class="field full-field shop-hours-fields"><legend>Working hours</legend><div class="shop-times"><label>Opening time <input type="time" id="shopOpening"></label><label>Closing time <input type="time" id="shopClosing"></label><label>Business time zone <input id="shopTimeZone" list="shopZones" value="Africa/Johannesburg"><datalist id="shopZones"></datalist></label></div><div class="shop-days" id="shopDays" aria-label="Open days"></div></fieldset><div class="field full-field"><label for="businessLogo">Business logo</label><div class="upload-box"><input id="businessLogo" type="file" accept="image/*"><span>＋</span><div><strong>Upload your logo</strong><small>Choose a photo up to 20 MB · resized automatically (GIF max 2 MB)</small></div></div><div class="upload-note" id="logoUploadNote">Select a logo and save changes to upload.</div></div></div><div class="form-actions"><span id="profileSavedNote">Changes save to your private business profile.</span><button class="primary-button" type="submit">Save changes <span>→</span></button></div><div class="message" id="businessFormMessage" role="status" aria-live="polite" hidden></div></form></article></section>
       <section class="dashboard-section" data-section-view="social-media-platforms" id="socialMediaPlatformsDashboard" hidden>
-        <div class="section-heading"><div><h3>Social Media Platforms</h3><p>Manage Facebook access for this business. Automatic posting is disabled.</p></div></div>
-
+        <div class="section-heading facebook-heading">
+          <div><h3>Social Media Platforms</h3><p>Publish listings manually or manage Facebook access.</p></div>
+          <button type="button" class="button button-secondary" id="fbSettingsToggle" aria-controls="fbSettings" aria-expanded="false">
+            Facebook settings
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 5 5 5-5"/></svg>
+          </button>
+        </div>
+        <div id="fbSettings" hidden>
         <article class="panel settings-panel social-flow-card" id="fbCard" aria-labelledby="facebookAuthorizationHeading">
           <div class="fb-column">
             <header><div class="fb-brand" aria-hidden="true">f</div>
@@ -1075,6 +1088,25 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
           <button id="fbRequest" type="button" hidden>Reauthorize Facebook</button>
           <small>This check is read-only. Automatic posting is disabled.</small>
         </article>
+        <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
+          <div class="social-card-heading">
+            <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Platform credentials are managed by authorized StoreNest administrators.</p></div>
+            <span class="social-preview-label">ADMIN ONLY</span>
+          </div>
+          <p id="facebookAdminConfigNotice" class="social-demo-notice">Facebook API credentials are managed by authorized StoreNest administrators.</p>
+          <div id="facebookAdminConfigEditor" hidden>
+            <div class="social-config-status" role="status"><span id="facebookConfigStatusIndicator" class="social-status-indicator status-not-connected"></span><strong id="facebookConfigStatusText">Not Configured</strong><span id="facebookConfigStatusCaption" class="social-preview-caption">Checking access…</span></div>
+            <div class="form-grid social-config-fields">
+              <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter Meta App ID"></div>
+              <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="new-password" placeholder="Enter Meta App Secret"></div>
+              <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="text" readonly placeholder="Loading configured redirect URL"></div>
+            </div>
+            <p class="social-security-note">The App Secret is stored in Supabase Vault and never returned to this page. Leave it blank to keep the currently saved secret. OAuth is not active; this production redirect URI is reserved for the next step.</p>
+            <button id="facebookSaveConfiguration" type="button" class="button button-secondary social-action-button" disabled>Save Configuration</button>
+            <p id="facebookConfigMessage" class="message" role="status" hidden></p>
+          </div>
+        </article>
+        </div>
         <article id="fbProducts" class="panel settings-panel" aria-labelledby="fpTitle">
           <div class="fp-heading"><h4 id="fpTitle">Facebook Publishing</h4>
             <button type="button" id="fpRefresh">Refresh listings</button></div>
@@ -1102,24 +1134,6 @@ html[data-theme="dark"] .social-account-actions{border-color:#344a3f}
             <p>Shopping link preview · Facebook controls the final appearance and crop.</p>
             <div id="fpPost"></div>
           </dialog>
-        </article>
-        <article class="panel settings-panel social-config-card" aria-labelledby="facebookConfigHeading">
-          <div class="social-card-heading">
-            <div><h4 id="facebookConfigHeading">Facebook API Configuration</h4><p>Platform credentials are managed by authorized StoreNest administrators.</p></div>
-            <span class="social-preview-label">ADMIN ONLY</span>
-          </div>
-          <p id="facebookAdminConfigNotice" class="social-demo-notice">Facebook API credentials are managed by authorized StoreNest administrators.</p>
-          <div id="facebookAdminConfigEditor" hidden>
-            <div class="social-config-status" role="status"><span id="facebookConfigStatusIndicator" class="social-status-indicator status-not-connected"></span><strong id="facebookConfigStatusText">Not Configured</strong><span id="facebookConfigStatusCaption" class="social-preview-caption">Checking access…</span></div>
-            <div class="form-grid social-config-fields">
-              <div class="field"><label for="facebookAppId">Meta App ID</label><input id="facebookAppId" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter Meta App ID"></div>
-              <div class="field"><label for="facebookAppSecret">Meta App Secret</label><input id="facebookAppSecret" type="password" autocomplete="new-password" placeholder="Enter Meta App Secret"></div>
-              <div class="field full-field"><label for="facebookRedirect">OAuth Redirect URL</label><input id="facebookRedirect" type="text" readonly placeholder="Loading configured redirect URL"></div>
-            </div>
-            <p class="social-security-note">The App Secret is stored in Supabase Vault and never returned to this page. Leave it blank to keep the currently saved secret. OAuth is not active; this production redirect URI is reserved for the next step.</p>
-            <button id="facebookSaveConfiguration" type="button" class="button button-secondary social-action-button" disabled>Save Configuration</button>
-            <p id="facebookConfigMessage" class="message" role="status" hidden></p>
-          </div>
         </article>
 
       </section>
@@ -3636,6 +3650,19 @@ document.getElementById("pageRefreshButton")?.addEventListener("click",()=>{
 <script src="/customer-dashboard.js"></script>
 <script src="/overview-dashboard.js?v=2"></script>
 <script src="/chat-launcher.js" defer></script>
+<script>
+(() => {
+  const button = document.getElementById("fbSettingsToggle");
+  const settings = document.getElementById("fbSettings");
+  function setExpanded(open) {
+    settings.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  }
+  button.addEventListener("click", () => setExpanded(settings.hidden));
+  // Keep Page selection and any authorization errors visible on return from Facebook.
+  if (location.hash === "#facebook") setExpanded(true);
+})();
+</script>
 <script src="/facebook-api-config.js"></script>
 <script src="/facebook-pages.js?v=5b"></script>
 <script src="/facebook-oauth.js?v=63"></script>
